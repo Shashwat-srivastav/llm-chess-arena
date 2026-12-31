@@ -1,0 +1,4 @@
+Stockfish chess engine, build from npm package stockfish.js@10.0.2 (stockfish.wasm + stockfish.wasm.js,
+unmodified, embedded in stockfish-bundle.js). Licence: GPL-3.0 (Copying.txt).
+Corresponding source: https://github.com/niklasf/stockfish.js (tag matching 10.0.2).
+Regenerate with tools/build-stockfish-bundle.js.

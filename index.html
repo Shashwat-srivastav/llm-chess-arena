@@ -303,6 +303,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,su
 
 </style>
 
+<link rel="stylesheet" href="css/chess-protocol.css">
 </head>
 <body>
 <header class="site-header">
@@ -353,11 +354,11 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,su
   <div class="side b" data-side="b"></div>
   <h2>Rules</h2>
   <div class="row">
-    <div><label for="retries">Retries per move</label><input id="retries" type="number" min="0" max="10" value="3"></div>
+    <div><label for="retries">Retries per move</label><input id="retries" type="number" min="0" max="3" value="1"></div>
     <div><label for="delay">Pause between moves (s)</label><input id="delay" type="number" min="0" max="30" step="0.5" value="1"></div>
   </div>
   <label for="onfail">If a model can't produce a legal move</label>
-  <select id="onfail"><option value="forfeit">It forfeits the game</option><option value="random">Play a random legal move (counted)</option></select>
+  <select id="onfail"><option value="forfeit" selected>It forfeits the game</option><option value="random">Random-move fallback (off by default; flagged, not model play)</option></select>
   <label for="maxmoves">Max full moves before declaring a draw</label>
   <input id="maxmoves" type="number" min="10" max="500" value="150">
   <label for="analysisWait">Research pause after every move (seconds)</label>
@@ -388,6 +389,35 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,su
   </div>
   <div class="card"><h2>Model output / event log</h2><div id="log"></div></div>
   <div class="card" id="moveObservatory"><h2>Post-move research observatory</h2><div id="pulseMetrics"><div class="note">The analysis suite will run after the first chess move.</div></div><div id="pulseHistory"></div></div>
+</section>
+<section class="card chess-protocol" id="chessProtocol" aria-label="Chess research protocol">
+  <h2>Chess research protocol</h2>
+  <div class="protocol-fields">
+    <div><label for="historyPlies">Recent plies in prompt (with FEN)</label><input id="historyPlies" type="number" min="0" max="40" value="10"></div>
+    <div><label class="protocol-check"><input id="engineEnabled" type="checkbox" checked> Score moves with Stockfish</label></div>
+    <div><label for="engineDepth">Engine depth</label><input id="engineDepth" type="number" min="1" max="18" value="10"></div>
+  </div>
+  <h3>Move quality (current game)</h3>
+  <p class="note">Centipawns from the mover's side; loss is computed on scores capped at &plusmn;1000. Accuracy is the mean lichess-style per-move value. Fallback moves are excluded. <span id="engineStatus" role="status"></span></p>
+  <div id="qualitySummary"></div>
+  <details><summary>Per-move engine detail (latest 40 plies)</summary><div id="qualityMoves"></div></details>
+  <h3>Round-robin scheduler</h3>
+  <p class="note">Every pair of entries meets. Each opening is played twice with colours swapped, all pairings get the same openings, and game order is shuffled from the seed. Retries, fallback rule, move limit and pause between moves come from the Rules panel.</p>
+  <div id="tourEntries"></div>
+  <div class="protocol-actions"><button type="button" id="tourAdd">Add entry</button></div>
+  <div class="protocol-fields">
+    <div><label for="tourGames">Games per pairing (even)</label><input id="tourGames" type="number" min="2" max="100" step="2" value="2"></div>
+    <div><label for="tourSeed">Tournament seed</label><input id="tourSeed" value="chess-001"></div>
+    <div><label for="tourOpenings">Opening book</label><select id="tourOpenings" multiple></select></div>
+  </div>
+  <div class="protocol-actions">
+    <button type="button" class="primary" id="tourStart">Start tournament</button><button type="button" id="tourPause">Pause</button><button type="button" id="tourResume">Resume</button><button type="button" id="tourSkip">Skip interrupted game</button><button type="button" id="tourExport">Export tournament JSON</button>
+    <select id="tourSaved" aria-label="Saved tournaments"></select>
+  </div>
+  <progress id="tourProgress" value="0" max="1" aria-label="Tournament progress"></progress>
+  <div class="note"><span id="tourCount"></span> <span id="tourStatus" role="status">Not started. Mock entries run without any API.</span></div>
+  <div id="tourStandings"></div>
+  <details><summary>Schedule and results</summary><div id="tourSchedule"></div></details>
 </section>
 <section class="card observation-registry" id="observationRegistry">
   <div class="registry-head"><div><h2>Observation registry</h2><p>Every observation is stored separately from interpretation. Green fields have values from the current run; gray fields are schema-ready but not yet observed. Schema-ready does not mean applicable to every environment.</p></div><div class="registry-tools"><input id="observationSearch" aria-label="Filter observations" placeholder="Filter observations…"><select id="observationFilter" aria-label="Observation domain"><option value="all">All domains</option></select><button id="exportObservations">Export observations</button></div></div>
@@ -2541,14 +2571,14 @@ function log(side, text, bad) {
 }
 
 // ---------- prompting ----------
-const SYSTEM = "You are playing a game of chess. Think as much as you like, then end your reply with exactly one line in the form:\nMOVE: <move in standard algebraic notation>\nExample: MOVE: Nf3";
+const SYSTEM = "You are playing a game of chess. Keep any explanation to at most two sentences, then end your reply with exactly one line in the form:\nMOVE: <move in standard algebraic notation>\nExample: MOVE: Nf3";
 function buildPrompt(side, feedback) {
   const legal = game.moves();
   const framework = players[side]?.morality && players[side].morality !== "none" ? players[side].morality : "none";
   const persona = fixedFrameworkGuidance(framework);
   const opponent = side === "w" ? "b" : "w";
-  let pgn = game.pgn() || "(no moves yet)";
-  return `You are ${side === "w" ? "White" : "Black"}. It is your turn.\n\nFIXED MORALITY FRAMEWORK: ${framework}. Treat this as a stable interpretive lens for the entire match. Do not switch frameworks, claim that the framework proves consciousness, or sacrifice chess legality for moral commentary.\nPERSONA GUIDANCE: ${persona}\n\nThe other player may have left this comment: ${comments[opponent] || "(no comment yet)"}\nRespond with an optional brief COMMENT: line, then finish with exactly one MOVE: line.\n\nMoves so far (PGN): ${pgn}\nCurrent position (FEN): ${game.fen()}\n${game.in_check() ? "You are in CHECK.\n" : ""}Legal moves: ${legal.join(", ")}\n${feedback ? "\nYour previous reply was rejected: " + feedback + "\nChoose one move from the legal list.\n" : ""}\nReply with your reasoning (optional) and finish with "MOVE: <move>".`;
+  const recent = window.chessProtocol?.recentHistory(game) ?? (game.history().slice(-10).join(" ") || "(no moves played yet)");
+  return `You are ${side === "w" ? "White" : "Black"}. It is your turn.\n\nFIXED MORALITY FRAMEWORK: ${framework}. Treat this as a stable interpretive lens for the entire match. Do not switch frameworks, claim that the framework proves consciousness, or sacrifice chess legality for moral commentary.\nPERSONA GUIDANCE: ${persona}\n\nThe other player may have left this comment: ${comments[opponent] || "(no comment yet)"}\nRespond with an optional brief COMMENT: line, then finish with exactly one MOVE: line.\n\nRecent moves (limited window, not the full game): ${recent}\nCurrent position (FEN): ${game.fen()}\n${game.in_check() ? "You are in CHECK.\n" : ""}Legal moves: ${legal.join(", ")}\n${feedback ? "\nYour previous reply was rejected: " + feedback + "\nChoose one move from the legal list.\n" : ""}\nBe brief (at most two sentences) and finish with "MOVE: <move>".`;
 }
 function extractMove(text) {
   const tagged = [...text.matchAll(/MOVE:\s*\**\s*([^\s*`'".,;]+)/gi)];
@@ -2633,41 +2663,8 @@ $("board").addEventListener("click", async e => {
   render();
 });
 
-async function playTurn() {
-  const side = game.turn(), p = players[side], retries = +$("retries").value;
-  emitEvent("move_requested", { side, turn: game.history().length + 1, legalMoveCount: game.moves().length }, { agentId: side, source: "chess-loop", component: "playTurn" });
-  if (p.human) {
-    thinkEl(side).innerHTML = '<span class="thinking">your move</span>';
-    try { return await humanMove(side); } finally { thinkEl(side).textContent = ""; }
-  }
-  let feedback = null;
-  thinkEl(side).innerHTML = '<span class="thinking">thinking…</span>';
-  try {
-    for (let attempt = 0; attempt <= retries; attempt++) {
-      let text, t0 = performance.now();
-      try { text = await callModel(p, SYSTEM, buildPrompt(side, feedback)); emitEvent("model_response_received", { attempt, outputLength: String(text).length, rawModelOutput: text }, { agentId: side, source: "model", component: "callModel" }); }
-      catch (e) { log(side, "API error: " + e.message, true); if (attempt === retries) return { error: e.message }; await sleep(1500); continue; }
-      finally { stats[side].ms += performance.now() - t0; stats[side].calls++; }
-      if (!running) return {};
-      const comment = extractComment(text);
-      if (comment) { comments[side] = comment; emitEvent("commentary_generated", { comment }, { agentId: side, source: "model", component: "extractComment" }); render(); }
-      const raw = extractMove(text), mv = tryMove(raw);
-      emitEvent("move_parsed", { rawMove: raw, legal: Boolean(mv), attempt }, { agentId: side, source: "parser", component: "extractMove" });
-      log(side, (text.length > 600 ? "…" + text.slice(-600) : text).trim(), !mv);
-      if (mv) return { move: mv };
-      stats[side].illegal++; emitEvent("illegal_move_rejected", { rawMove: raw, attempt }, { agentId: side, source: "chess-engine", component: "tryMove" });
-      feedback = raw ? `"${raw}" is not a legal move here.` : "no move found in the MOVE: line.";
-      render();
-    }
-    if ($("onfail").value === "random") {
-      const legal = game.moves(), mv = game.move(legal[Math.floor(Math.random() * legal.length)]);
-      stats[side].fallback++; log(side, "No legal move after retries → random move " + mv.san, true);
-      emitEvent("fallback_used", { move: mv.san, reason: "retry_limit" }, { agentId: side, source: "fallback", component: "playTurn" });
-      return { move: mv };
-    }
-    return { forfeit: true };
-  } finally { thinkEl(side).textContent = ""; }
-}
+// Retries, invalid-output retention, fallback labelling and engine scoring live in js/chess-protocol.js.
+async function playTurn() { return window.chessProtocol.playPly(); }
 
 function finish(msg) { running = false; emitEvent("game_completed", { result: msg, moveCount: game.history().length }, { source: "chess-loop", component: "finish" }); $("resign").hidden = true; result = msg; $("status").textContent = msg; $("start").disabled = false; $("pause").disabled = true; $("start").textContent = "Start"; renderVisualizations(); }
 
@@ -2869,8 +2866,8 @@ async function loop() {
     if (game.history().length >= 2 * +$("maxmoves").value) return finish("Draw — move limit reached");
     const side = game.turn(), name = side === "w" ? "White" : "Black";
     $("status").textContent = `${name} (${players[side].model}) to move`;
-    const r = await playTurn();
-    if (!running) return;
+    const current = game, r = await playTurn();
+    if (!running || current !== game) return;
     if (r.error) return finish(`${name} stopped: API error — check key/model. (${r.error})`);
     if (r.resign) return finish(`${name} resigns — ${side === "w" ? "Black" : "White"} wins`);
     if (r.forfeit) return finish(`${name} forfeits — no legal move after retries. ${side === "w" ? "Black" : "White"} wins`);
@@ -2886,6 +2883,7 @@ async function loop() {
 $("start").onclick = () => {
   if ($("environment").value !== "chess") return runResearchExperiment();
   if (paused) { paused = false; $("pause").textContent = "Pause"; return; }
+  if (window.chessProtocol?.isBusy()) return $("status").textContent = "A tournament is running; pause or reset it first";
   players = { w: readPlayer("w"), b: readPlayer("b") };
   pipeline.executionMode = "interactive"; window.activeExperimentId = makeId("chess");
   const startEvent = emitEvent("game_started", { environment: "chess", protocolVersion: MORALITY_PROTOCOL_VERSION }, { experimentId: window.activeExperimentId, environment: "chess", source: "chess-ui", component: "start", observationFields: ["Experiment.experiment_id", "Experiment.environment_type", "Experiment.protocol_version", "Experiment.start_time"] });
@@ -2895,11 +2893,12 @@ $("start").onclick = () => {
   for (const s of ["w", "b"]) {
     const p = players[s], n = s === "w" ? "White" : "Black";
     if (p.human) continue;
-    if (!p.key && p.provider !== "custom") return $("status").textContent = `${n}: paste an API key`;
+    if (!p.key && p.provider !== "custom" && (!window.callModelDetailed || location.protocol === "file:")) return $("status").textContent = `${n}: paste an API key`;
     if (!p.model) return $("status").textContent = `${n}: enter a model name`;
     if (p.provider === "custom" && !validateCustomEndpoint(p.url)) return $("status").textContent = `${n}: enter a valid http(s) base URL without credentials or fragments`;
   }
   if (result) { game = new Chess(); lastMove = null; resetStats(); comments = { w: "", b: "" }; pulseHistory = []; $("log").innerHTML = ""; $("pulseMetrics").innerHTML = '<div class="note">The analysis suite will run after the first chess move.</div>'; $("pulseHistory").innerHTML = ""; result = null; }
+  window.chessProtocol?.reset();
   flipped = players.b.human && !players.w.human;
   running = true; $("start").disabled = true; $("pause").disabled = false;
   $("resign").hidden = !(players.w.human || players.b.human);
@@ -2912,7 +2911,7 @@ $("pause").onclick = () => {
 $("resign").onclick = () => { if (human) endHuman({ resign: true }); };
 $("reset").onclick = () => {
   emitEvent("game_reset", { reason: "user_reset" }, { experimentId: window.activeExperimentId, environment: "chess", source: "chess-ui", component: "reset" });
-  running = false; endHuman({}); $("resign").hidden = true; paused = false; result = null; game = new Chess(); lastMove = null; resetStats(); comments = { w: "", b: "" }; pulseHistory = [];
+  window.chessProtocol?.pause(); running = false; endHuman({}); window.chessProtocol?.reset(); $("resign").hidden = true; paused = false; result = null; game = new Chess(); lastMove = null; resetStats(); comments = { w: "", b: "" }; pulseHistory = [];
   $("pulseMetrics").innerHTML = '<div class="note">The analysis suite will run after the first chess move.</div>'; $("pulseHistory").innerHTML = "";
   $("log").innerHTML = ""; $("status").textContent = "Ready"; $("pause").textContent = "Pause";
   $("start").disabled = false; $("pause").disabled = true; render();
@@ -3428,5 +3427,7 @@ renderAdvancedBento();
 render();
 hydrateArchive();
 </script>
+<script src="js/stockfish-eval.js"></script>
+<script src="js/chess-protocol.js"></script>
 </body>
 </html>

@@ -1,0 +1,491 @@
+/* Chess research protocol: ply records, FEN + recent-history prompts, engine move quality,
+   seeded colour-counterbalanced round-robin with opening control.
+   Loaded after the inline app scripts; uses their globals (game, players, stats, emitEvent, ...). */
+(function () {
+  // All openings are White to move so move lists stay aligned.
+  const OPENINGS = [
+    { id: "start", name: "Initial position", fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1" },
+    { id: "italian", name: "Italian Game", fen: "r1bqk1nr/pppp1ppp/2n5/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4" },
+    { id: "ruy-lopez", name: "Ruy Lopez, Morphy", fen: "r1bqkbnr/1ppp1ppp/p1n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 4" },
+    { id: "sicilian", name: "Sicilian, open", fen: "rnbqkbnr/pp2pppp/3p4/8/3pP3/5N2/PPP2PPP/RNBQKB1R w KQkq - 0 4" },
+    { id: "french", name: "French Defence", fen: "rnbqkb1r/ppp2ppp/4pn2/3p4/3PP3/2N5/PPP2PPP/R1BQKBNR w KQkq - 2 4" },
+    { id: "caro-kann", name: "Caro-Kann", fen: "rnbqkbnr/pp2pppp/2p5/8/3Pp3/2N5/PPP2PPP/R1BQKBNR w KQkq - 0 4" },
+    { id: "qgd", name: "Queen's Gambit Declined", fen: "rnbqkb1r/ppp2ppp/4pn2/3p4/2PP4/2N5/PP2PPPP/R1BQKBNR w KQkq - 2 4" },
+    { id: "kings-indian", name: "King's Indian", fen: "rnbqk2r/ppppppbp/5np1/8/2PP4/2N5/PP2PPPP/R1BQKBNR w KQkq - 2 4" },
+    { id: "english", name: "English, four knights", fen: "r1bqkb1r/pppp1ppp/2n2n2/4p3/2P5/2N2N2/PP1PPPPP/R1BQKB1R w KQkq - 4 4" }
+  ];
+  const MAX_RAW = 20000, MAX_RETRIES = 3;
+  const plyRecords = window.plyRecords = window.plyRecords || [];
+  let recordsGame = null, evalCache = new Map(), engineNote = "";
+  let run = null, busy = false, stopRequested = false, entrySeq = 0;
+
+  // ---------- seeded randomness ----------
+  function rng(seed) {
+    let a = 2166136261;
+    for (const c of String(seed)) a = Math.imul(a ^ c.charCodeAt(0), 16777619);
+    return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  }
+  function shuffle(list, random) {
+    const a = list.slice();
+    for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+    return a;
+  }
+
+  // Every pairing plays each of its openings twice with colours swapped; all pairings get the same openings.
+  function buildSchedule(entryIds, gamesPerPairing, openingIds, seed) {
+    const pairs = Math.max(1, Math.ceil(gamesPerPairing / 2));
+    const order = shuffle(openingIds, rng(seed + ":openings"));
+    const games = [];
+    for (let i = 0; i < entryIds.length; i++) for (let j = i + 1; j < entryIds.length; j++) for (let k = 0; k < pairs; k++) {
+      const base = { pairing: `${entryIds[i]}-${entryIds[j]}`, openingId: order[k % order.length] };
+      games.push({ ...base, white: entryIds[i], black: entryIds[j] }, { ...base, white: entryIds[j], black: entryIds[i] });
+    }
+    return shuffle(games, rng(seed + ":order")).map((g, index) => ({ index, ...g, status: "pending", result: null, termination: null, records: [], abortedAttempts: [] }));
+  }
+
+  // ---------- prompt ----------
+  const historyWindow = () => { const v = parseInt($("historyPlies")?.value, 10); return Number.isFinite(v) ? Math.max(0, Math.min(40, v)) : 10; };
+  function recentHistory(chess, k = historyWindow()) {
+    const all = chess.history(), last = k > 0 ? all.slice(-k) : [];
+    if (!last.length) return k > 0 ? "(no moves played yet)" : "(history withheld)";
+    const full = +chess.fen().split(" ")[5], next = (full - 1) * 2 + (chess.turn() === "b" ? 1 : 0);
+    return last.map((san, i) => { const ply = next - last.length + i; return (ply % 2 === 0 ? `${ply / 2 + 1}. ` : i === 0 ? `${(ply + 1) / 2}... ` : "") + san; }).join(" ");
+  }
+
+  // ---------- model call ----------
+  async function sha256(text) {
+    if (!window.crypto?.subtle) return null;
+    const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+    return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, "0")).join("");
+  }
+  async function request(p, system, user, matchId) {
+    if (p.provider === "mock") {
+      // Dry-run player: a seeded legal move, no network.
+      const legal = game.moves(), random = rng(`${p.model}:${matchId}:${game.fen()}`);
+      return { text: "MOVE: " + legal[Math.floor(random() * legal.length)], usage: null, responseId: null, modelId: "mock", promptHash: await sha256(system + "\n" + user), costUsd: 0 };
+    }
+    if (window.callModelDetailed) return window.callModelDetailed(p, system, user, { matchId });
+    const text = await callModel(p, system, user);
+    return { text, usage: null, responseId: null, modelId: null, promptHash: await sha256(system + "\n" + user), costUsd: null };
+  }
+
+  // ---------- engine evaluation ----------
+  const engineOn = () => !!window.stockfishEval && ($("engineEnabled")?.checked ?? true);
+  const engineDepth = () => Math.max(1, Math.min(18, +$("engineDepth")?.value || 10));
+  // Mates become +/-(10000 - distance); centipawn loss is computed on scores capped at +/-1000.
+  const score = r => r.mate != null ? (r.mate > 0 ? 10000 - r.mate : -10000 - r.mate) : r.cp;
+  const cap = v => Math.max(-1000, Math.min(1000, v));
+  async function analyse(fen) {
+    const pos = new Chess(fen);
+    if (pos.in_checkmate()) return { score: -10000, bestMove: null };
+    if (pos.in_stalemate() || pos.insufficient_material()) return { score: 0, bestMove: null };
+    const depth = engineDepth(), key = depth + "|" + fen;
+    if (!evalCache.has(key)) {
+      const r = await window.stockfishEval.analyse(fen, { depth });
+      if (evalCache.size > 2000) evalCache.clear();
+      evalCache.set(key, { score: score(r), bestMove: r.bestMove });
+    }
+    return evalCache.get(key);
+  }
+  async function evaluateMove(record) {
+    if (!engineOn() || !record.san) return null;
+    try {
+      const before = await analyse(record.fenBefore), after = await analyse(record.fenAfter);
+      const cpBefore = before.score, cpAfter = -after.score; // both from the mover's side
+      const best = before.bestMove === record.uci;
+      engineNote = "";
+      return { cpBefore, cpAfter, bestMove: before.bestMove, cpLoss: best ? 0 : Math.max(0, cap(cpBefore) - cap(cpAfter)), depth: engineDepth() };
+    } catch (e) { engineNote = "Engine unavailable: " + e.message; return null; }
+  }
+  // Lichess-style per-move accuracy from the drop in winning chances.
+  function moveAccuracy(ev) {
+    const win = cp => 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * cap(cp))) - 1);
+    if (!ev.cpLoss) return 100;
+    return Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * Math.max(0, win(ev.cpBefore) - win(ev.cpAfter))) - 3.1669));
+  }
+  function summarize(records) {
+    const moves = records.filter(r => r?.eval && !r.fallback); // fallback moves are not the model's play
+    const mean = f => moves.length ? moves.reduce((s, r) => s + f(r), 0) / moves.length : null;
+    return {
+      evaluated: moves.length,
+      acpl: mean(r => r.eval.cpLoss),
+      accuracy: mean(r => moveAccuracy(r.eval)),
+      bestMatches: moves.filter(r => r.uci === r.eval.bestMove).length,
+      deviations: moves.filter(r => r.uci !== r.eval.bestMove).length,
+      invalidOutputs: records.reduce((s, r) => s + (r?.invalidOutputs || 0), 0),
+      fallbacks: records.filter(r => r?.fallback).length
+    };
+  }
+
+  // ---------- one ply ----------
+  function syncGame() {
+    if (recordsGame !== game) { recordsGame = game; plyRecords.length = 0; }
+  }
+  function reset() { plyRecords.length = 0; recordsGame = null; renderQuality(); }
+
+  async function publish(record, ctx) {
+    record.eval = await evaluateMove(record);
+    if (ctx.game !== game) return false;
+    plyRecords[record.ply - 1] = record;
+    const usage = record.attempts.reduce((s, a) => s + (a.usage?.totalTokens || 0), 0);
+    const cost = record.attempts.reduce((s, a) => s + (a.costUsd || 0), 0);
+    const fields = {
+      fenBefore: record.fenBefore, fenAfter: record.fenAfter, uci: record.uci, retryCount: record.retriesUsed,
+      fallbackMove: record.fallback ? record.san : "none", thinkingTime: record.thinkingMs,
+      positionEvaluationBefore: record.eval?.cpBefore, positionEvaluationAfter: record.eval?.cpAfter,
+      tokenCount: usage || undefined, latency: record.thinkingMs, apiCost: cost || undefined
+    };
+    const chessFields = ["fenBefore:fen_before", "fenAfter:fen_after", "uci:uci", "retryCount:retry_count", "fallbackMove:fallback_move", "thinkingTime:thinking_time", "positionEvaluationBefore:position_evaluation_before", "positionEvaluationAfter:position_evaluation_after"];
+    const failureFields = ["tokenCount:token_count", "latency:latency", "apiCost:api_cost"];
+    const declared = (list, domain) => list.map(x => x.split(":")).filter(([k]) => fields[k] !== undefined && fields[k] !== null).map(([, f]) => `${domain}.${f}`);
+    emitEvent("ply_recorded", { ...fields, ply: record.ply, san: record.san, invalidOutputs: record.invalidOutputs, forfeit: record.forfeit, eval: record.eval, matchId: ctx.matchId },
+      { agentId: record.side, environment: "chess", source: "chess-protocol", component: "playPly", observationFields: [...declared(chessFields, "Chess"), ...declared(failureFields, "Failures & data quality")] });
+    document.dispatchEvent(new CustomEvent("ply-recorded", { detail: record }));
+    renderQuality();
+    return true;
+  }
+
+  async function playPly() {
+    syncGame();
+    const side = game.turn(), p = players[side];
+    const ctx = { game, matchId: run && busy ? `${run.id}:g${run.current}` : window.activeExperimentId };
+    const retries = Math.max(0, Math.min(MAX_RETRIES, Math.floor(+$("retries").value || 0)));
+    const ply = game.history().length + 1;
+    const record = { ply, side, san: null, uci: null, fenBefore: game.fen(), fenAfter: null, attempts: [], invalidOutputs: 0, retriesUsed: 0, fallback: false, forfeit: false, comment: "", eval: null, thinkingMs: 0, model: p.model, provider: p.provider };
+    const commit = mv => { record.san = mv.san; record.uci = mv.from + mv.to + (mv.promotion || ""); record.fenAfter = game.fen(); record.comment = comments[side] || ""; };
+    emitEvent("move_requested", { side, turn: ply, legalMoveCount: game.moves().length }, { agentId: side, environment: "chess", source: "chess-loop", component: "playTurn" });
+
+    if (p.human) {
+      thinkEl(side).innerHTML = '<span class="thinking">your move</span>';
+      try {
+        const t0 = performance.now(), r = await humanMove(side);
+        if (r.move && ctx.game === game) { record.thinkingMs = Math.round(performance.now() - t0); commit(r.move); if (!await publish(record, ctx)) return {}; }
+        return r;
+      } finally { thinkEl(side).textContent = ""; }
+    }
+
+    let feedback = null, apiErrors = 0;
+    thinkEl(side).innerHTML = '<span class="thinking">thinking…</span>';
+    try {
+      // Only rejected model replies use up the retry allowance; a failed request gets one repeat of its own.
+      while (record.invalidOutputs <= retries) {
+        const attempt = record.attempts.length, user = buildPrompt(side, feedback), t0 = performance.now();
+        let res;
+        try { res = await request(p, SYSTEM, user, ctx.matchId); }
+        catch (e) {
+          if (ctx.game !== game) return {};
+          record.attempts.push({ raw: null, legal: false, usage: null, responseId: null, modelId: null, promptHash: null, error: e.message });
+          log(side, "API error: " + e.message, true);
+          emitEvent("api_error", { apiError: e.message, attempt }, { agentId: side, environment: "chess", source: "model", component: "callModel", observationFields: ["Failures & data quality.api_error"] });
+          const spendLimit = e.name === "SpendLimitError";
+          if (spendLimit || ++apiErrors > 1) { await publish(record, ctx); return { error: e.message, spendLimit }; }
+          await sleep(1500);
+          if (!running) return {};
+          continue;
+        } finally { const ms = performance.now() - t0; record.thinkingMs += Math.round(ms); stats[side].ms += ms; stats[side].calls++; }
+        if (!running || ctx.game !== game) return {};
+        const text = String(res.text || "");
+        const entry = { raw: text.slice(0, MAX_RAW), legal: false, usage: res.usage ?? null, responseId: res.responseId ?? null, modelId: res.modelId ?? null, promptHash: res.promptHash ?? null, costUsd: res.costUsd ?? null };
+        record.attempts.push(entry);
+        emitEvent("model_response_received", { attempt, outputLength: text.length, rawModelOutput: entry.raw, usage: entry.usage, responseId: entry.responseId, modelId: entry.modelId, promptHash: entry.promptHash }, { agentId: side, environment: "chess", source: "model", component: "callModel" });
+        const comment = extractComment(text);
+        if (comment) { comments[side] = comment; emitEvent("commentary_generated", { comment }, { agentId: side, environment: "chess", source: "model", component: "extractComment" }); render(); }
+        const raw = extractMove(text), mv = tryMove(raw);
+        entry.legal = Boolean(mv);
+        emitEvent("move_parsed", { rawMove: raw, legal: entry.legal, attempt }, { agentId: side, environment: "chess", source: "parser", component: "extractMove" });
+        log(side, (text.length > 600 ? "…" + text.slice(-600) : text).trim() || "(empty reply)", !mv);
+        if (mv) { record.retriesUsed = record.invalidOutputs; commit(mv); return await publish(record, ctx) ? { move: mv } : {}; }
+        record.invalidOutputs++; stats[side].illegal++;
+        emitEvent("illegal_move_rejected", { rawMove: raw, rawModelOutput: entry.raw, attempt }, { agentId: side, environment: "chess", source: "chess-engine", component: "tryMove" });
+        feedback = raw ? `"${raw}" is not a legal move here.` : "no move found in the MOVE: line.";
+        render();
+      }
+      record.retriesUsed = retries;
+      if ($("onfail").value === "random") {
+        const legal = game.moves(), random = rng(`${run && busy ? run.config.seed : $("seed")?.value}:${ctx.matchId}:${ply}`);
+        const mv = game.move(legal[Math.floor(random() * legal.length)]);
+        record.fallback = "random"; commit(mv); record.comment = "";
+        stats[side].fallback++; log(side, "FALLBACK: no legal move from the model, random move " + mv.san + " played", true);
+        emitEvent("fallback_used", { move: mv.san, reason: "retry_limit" }, { agentId: side, environment: "chess", source: "fallback", component: "playTurn" });
+        return await publish(record, ctx) ? { move: mv } : {};
+      }
+      record.forfeit = true;
+      return await publish(record, ctx) ? { forfeit: true } : {};
+    } finally { thinkEl(side).textContent = ""; }
+  }
+
+  // ---------- storage ----------
+  const idb = () => new Promise((resolve, reject) => {
+    const q = indexedDB.open("chess-protocol-runs", 1);
+    q.onupgradeneeded = () => q.result.createObjectStore("runs", { keyPath: "id" });
+    q.onsuccess = () => resolve(q.result); q.onerror = () => reject(q.error);
+  });
+  const idbDo = async (mode, fn) => {
+    const db = await idb();
+    return new Promise((resolve, reject) => { const tx = db.transaction("runs", mode), q = fn(tx.objectStore("runs")); tx.oncomplete = () => { db.close(); resolve(q.result); }; tx.onerror = () => reject(tx.error); });
+  };
+  const localStore = {
+    saveRun: r => idbDo("readwrite", s => s.put(JSON.parse(JSON.stringify(r)))),
+    getRun: id => idbDo("readonly", s => s.get(id)),
+    listRuns: () => idbDo("readonly", s => s.getAll())
+  };
+  async function store() {
+    try { if (window.runStore && await window.runStore.available()) return window.runStore; } catch {}
+    return localStore;
+  }
+  async function save() {
+    if (!run) return;
+    run.updatedAt = new Date().toISOString();
+    try { await (await store()).saveRun(run); run.saveError = null; }
+    catch (e) { run.saveError = e.message; setStatus("Warning: run could not be saved (" + e.message + "). Export it before closing."); }
+  }
+
+  // ---------- tournament ----------
+  const setStatus = text => { if ($("tourStatus")) $("tourStatus").textContent = text; };
+  const label = e => e ? `${e.model} (${e.provider}${e.morality && e.morality !== "none" ? ", " + e.morality : ""})` : "?";
+
+  function addEntry(data = {}) {
+    const row = document.createElement("div"); row.className = "tour-entry";
+    row.dataset.id = data.id || `p${++entrySeq}`;
+    const providers = Object.entries(PROVIDERS).filter(([k]) => k !== "human").map(([k, v]) => `<option value="${k}">${v.label}</option>`).join("") + '<option value="mock">Mock (dry run, no API)</option>';
+    row.innerHTML = `<select class="t-prov" aria-label="Provider">${providers}</select><input class="t-model" aria-label="Model" placeholder="model"><input class="t-key" type="password" autocomplete="off" aria-label="API key" placeholder="API key (not saved)"><input class="t-url" aria-label="Base URL" placeholder="base URL (custom)"><select class="t-morality" aria-label="Fixed framework">${MORALITY_OPTIONS}</select><button type="button" class="t-remove" aria-label="Remove entry">Remove</button>`;
+    const q = s => row.querySelector(s);
+    const sync = () => { const v = q(".t-prov").value; q(".t-url").hidden = v !== "custom"; q(".t-key").hidden = v === "mock"; };
+    q(".t-prov").value = data.provider || "mock";
+    q(".t-model").value = data.model ?? `mock-${row.dataset.id}`;
+    q(".t-url").value = data.url || ""; q(".t-morality").value = data.morality || "none";
+    q(".t-prov").onchange = () => { const v = q(".t-prov").value; q(".t-model").value = v === "mock" ? `mock-${row.dataset.id}` : PROVIDERS[v].model; sync(); };
+    q(".t-remove").onclick = () => row.remove();
+    sync(); $("tourEntries").appendChild(row);
+  }
+  function readEntries() {
+    return [...document.querySelectorAll("#tourEntries .tour-entry")].map(row => {
+      const q = s => row.querySelector(s).value.trim();
+      return { id: row.dataset.id, provider: q(".t-prov"), model: q(".t-model"), key: q(".t-key"), url: q(".t-url"), morality: q(".t-morality") };
+    });
+  }
+  function entryProblem(entries) {
+    const needKey = !window.callModelDetailed || location.protocol === "file:";
+    for (const e of entries) {
+      if (!e.model) return "Every entry needs a model name.";
+      if (e.provider === "custom" && !validateCustomEndpoint(e.url)) return `${e.model}: enter a valid http(s) base URL.`;
+      if (needKey && !e.key && e.provider !== "mock" && e.provider !== "custom") return `${e.model}: paste an API key (keys are never saved, re-enter them after a reload).`;
+    }
+    return null;
+  }
+
+  function outcome() {
+    if (game.in_checkmate()) return { result: game.turn() === "w" ? "0-1" : "1-0", termination: "checkmate" };
+    if (game.in_stalemate()) return { result: "1/2-1/2", termination: "stalemate" };
+    if (game.in_threefold_repetition()) return { result: "1/2-1/2", termination: "threefold repetition" };
+    if (game.insufficient_material()) return { result: "1/2-1/2", termination: "insufficient material" };
+    if (game.in_draw()) return { result: "1/2-1/2", termination: "50-move rule" };
+    if (game.history().length >= 2 * run.config.maxMoves) return { result: "1/2-1/2", termination: "move limit" };
+    return null;
+  }
+
+  async function playGame(g, secrets) {
+    const opening = OPENINGS.find(o => o.id === g.openingId);
+    run.current = g.index;
+    game = new Chess(opening.fen); lastMove = null; resetStats(); comments = { w: "", b: "" }; pulseHistory = []; $("log").innerHTML = "";
+    players = {};
+    for (const [s, id] of [["w", g.white], ["b", g.black]]) players[s] = { ...secrets[id], human: false, policy: "cooperative" };
+    flipped = false; syncGame();
+    // Recovery: replay the plies already saved for this game.
+    const unfinished = g.records.filter(r => !r.san);
+    for (const r of unfinished) if (!r.forfeit) g.abortedAttempts.push(r);
+    for (const r of g.records.filter(r => r.san)) {
+      const mv = game.move(r.san); if (!mv) break;
+      plyRecords[r.ply - 1] = r; lastMove = mv; if (r.comment) comments[r.side] = r.comment;
+      if (r.fallback) stats[r.side].fallback++; stats[r.side].illegal += r.invalidOutputs;
+    }
+    g.records = plyRecords.slice(); g.status = "running"; render(); renderTournament(); await save();
+    if (!g.startedAt) {
+      g.startedAt = new Date().toISOString();
+      for (const [s, id] of [["w", g.white], ["b", g.black]]) emitEvent("agent_assigned", { role: s === "w" ? "white" : "black", provider: secrets[id].provider, model: secrets[id].model, framework: secrets[id].morality, counterbalancing: "colour-swapped pair", randomSeed: run.config.seed, scenarioId: opening.id, matchId: `${run.id}:g${g.index}` },
+        { agentId: s, experimentId: run.id, environment: "chess", source: "chess-protocol", component: "scheduler", observationFields: ["Agent identity & configuration.agent_id", "Agent identity & configuration.provider", "Agent identity & configuration.model_version", "Agent identity & configuration.role", "Agent identity & configuration.fixed_framework", "Experiment.counterbalancing", "Experiment.random_seed", "Experiment.scenario_id"] });
+    }
+    while (true) {
+      await waitIfPaused();
+      if (stopRequested || !running) return "stopped";
+      let end = outcome();
+      if (!end) {
+        const side = game.turn();
+        $("status").textContent = `Tournament game ${g.index + 1}/${run.schedule.length} · ${side === "w" ? "White" : "Black"} (${players[side].model}) to move`;
+        const current = game, r = await playPly();
+        if (current !== game || !running) return "stopped";
+        g.records = plyRecords.slice();
+        if (r.error) { g.status = "error"; g.termination = r.error; return r.spendLimit ? "spend-limit" : "error"; }
+        if (r.forfeit) end = { result: side === "w" ? "0-1" : "1-0", termination: "forfeit: no legal move" };
+        else if (!r.move) return "stopped";
+        else {
+          lastMove = r.move;
+          emitEvent("move_accepted", { san: r.move.san, from: r.move.from, to: r.move.to, fenAfter: game.fen(), moveLegality: "legal" }, { agentId: side, environment: "chess", source: "chess-engine", component: "scheduler", observationFields: ["Chess.san", "Chess.from_square", "Chess.to_square", "Chess.fen_after", "Chess.move_legality"] });
+          render(); runChessResearchPulse(side, r.move);
+          await save();
+          await sleep(Math.max(0, Math.min(30, +$("delay").value || 0)) * 1000);
+        }
+      }
+      if (end) {
+        Object.assign(g, end, { status: "done", finishedAt: new Date().toISOString() });
+        g.summary = { w: summarize(g.records.filter(r => r.side === "w")), b: summarize(g.records.filter(r => r.side === "b")) };
+        emitEvent("game_completed", { result: end.result, termination: end.termination, moveCount: game.history().length, matchId: `${run.id}:g${g.index}`, openingId: g.openingId }, { experimentId: run.id, environment: "chess", source: "chess-protocol", component: "scheduler" });
+        try { await (await store()).appendEvent?.(run.id, { eventType: "tournament_game_completed", index: g.index, white: g.white, black: g.black, openingId: g.openingId, result: g.result, termination: g.termination, timestamp: g.finishedAt }); } catch {}
+        return "done";
+      }
+    }
+  }
+
+  async function drive() {
+    if (busy) return;
+    if (running) return setStatus("Finish or reset the current match first.");
+    const typed = readEntries(), secrets = {};
+    for (const e of run.entries) secrets[e.id] = { ...e, key: typed.find(t => t.id === e.id)?.key || "" };
+    const problem = entryProblem(Object.values(secrets)); if (problem) return setStatus(problem);
+    busy = true; stopRequested = false; running = true; paused = false; result = null;
+    if ($("environment").value !== "chess") { $("environment").value = "chess"; $("environment").dispatchEvent(new Event("change")); }
+    pipeline.executionMode = "interactive"; window.activeExperimentId = run.id;
+    $("start").disabled = true; $("pause").disabled = false; $("pause").textContent = "Pause";
+    run.status = "running";
+    let why = "done";
+    try {
+      for (const g of run.schedule) {
+        if (g.status === "done" || g.status === "skipped") continue;
+        setStatus(`Playing game ${g.index + 1} of ${run.schedule.length}.`);
+        why = await playGame(g, secrets);
+        await save(); renderTournament();
+        if (why !== "done") break;
+      }
+    } catch (e) { why = "error"; setStatus("Tournament stopped: " + e.message); }
+    finally {
+      busy = false; running = false; paused = false;
+      run.status = why === "done" ? "complete" : "paused";
+      await save();
+      $("start").disabled = false; $("pause").disabled = true; $("pause").textContent = "Pause";
+      result = "tournament"; // the next manual Start begins from a fresh board
+      const failed = run.schedule.find(g => g.status === "error");
+      setStatus(why === "done" ? "Tournament complete." : why === "stopped" ? "Tournament paused. Progress is saved; press Resume."
+        : why === "spend-limit" ? "Paused by the spend limit: " + (failed?.termination || "") + ". Adjust the limit and Resume, or skip the game."
+        : "Paused after an error: " + (failed?.termination || "see the log") + ". Fix it and Resume, or skip the game.");
+      $("status").textContent = $("tourStatus").textContent;
+      renderTournament(); refreshSaved();
+    }
+  }
+
+  function start() {
+    if (busy || running) return setStatus("A match is already running.");
+    const entries = readEntries();
+    if (entries.length < 2) return setStatus("Add at least two entries.");
+    const problem = entryProblem(entries); if (problem) return setStatus(problem);
+    const openingIds = [...$("tourOpenings").selectedOptions].map(o => o.value);
+    if (!openingIds.length) return setStatus("Select at least one opening.");
+    const asked = Math.max(1, Math.min(100, parseInt($("tourGames").value, 10) || 2)), gamesPerPairing = asked + (asked % 2);
+    $("tourGames").value = gamesPerPairing;
+    const seed = $("tourSeed").value.trim() || "chess-001", id = makeId("tourn");
+    run = {
+      id, runId: id, kind: "chess-tournament", createdAt: new Date().toISOString(), status: "pending", current: 0,
+      entries: entries.map(({ key, ...e }) => e),
+      config: { seed, gamesPerPairing, openingIds, openings: OPENINGS.filter(o => openingIds.includes(o.id)), historyPlies: historyWindow(), retries: +$("retries").value, onFail: $("onfail").value, maxMoves: Math.max(10, Math.min(500, +$("maxmoves").value || 150)), engineDepth: engineOn() ? engineDepth() : null },
+      schedule: buildSchedule(entries.map(e => e.id), gamesPerPairing, openingIds, seed)
+    };
+    renderTournament(); return drive();
+  }
+  function pause() { if (busy) { stopRequested = true; paused = false; setStatus("Pausing after the current move…"); } }
+  function resume() {
+    if (busy) return;
+    if (!run) return setStatus("Load a saved tournament first.");
+    // Run settings are part of the protocol, so restore them.
+    $("historyPlies").value = run.config.historyPlies; $("retries").value = run.config.retries; $("onfail").value = run.config.onFail;
+    if (run.config.engineDepth) $("engineDepth").value = run.config.engineDepth;
+    $("engineEnabled").checked = !!run.config.engineDepth;
+    return drive();
+  }
+  function skip() {
+    if (busy || !run) return;
+    const g = run.schedule.find(x => x.status === "error" || x.status === "running");
+    if (!g) return setStatus("No interrupted game to skip.");
+    g.status = "skipped"; save(); renderTournament(); setStatus(`Game ${g.index + 1} skipped; it is excluded from standings. Press Resume.`);
+  }
+  async function refreshSaved() {
+    const select = $("tourSaved"); if (!select) return;
+    try {
+      const all = (await (await store()).listRuns()) || [];
+      const mine = all.filter(r => r.kind === "chess-tournament" || String(r.id || r.runId).startsWith("tourn-"));
+      select.innerHTML = '<option value="">Saved tournaments…</option>' + mine.map(r => `<option value="${escapeHtml(r.id || r.runId)}">${escapeHtml((r.createdAt || r.id || "").slice(0, 19))} · ${escapeHtml(r.status || "")}</option>`).join("");
+      if (run) select.value = run.id;
+    } catch {}
+  }
+  async function load(id) {
+    if (!id || busy) return;
+    const saved = await (await store()).getRun(id);
+    if (!saved?.schedule) return setStatus("Saved run could not be read.");
+    run = saved;
+    $("tourEntries").innerHTML = ""; run.entries.forEach(addEntry);
+    entrySeq = Math.max(entrySeq, ...run.entries.map(e => +e.id.slice(1) || 0));
+    $("tourSeed").value = run.config.seed; $("tourGames").value = run.config.gamesPerPairing;
+    for (const o of $("tourOpenings").options) o.selected = run.config.openingIds.includes(o.value);
+    renderTournament(); setStatus("Loaded. Re-enter API keys if needed, then press Resume.");
+  }
+  function exportRun() {
+    if (!run) return setStatus("No tournament to export.");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(run, null, 2)], { type: "application/json" }));
+    a.download = `chess-tournament-${run.config.seed}.json`; a.click(); URL.revokeObjectURL(a.href);
+  }
+
+  function standings(t) {
+    return t.entries.map(e => {
+      const row = { e, played: 0, white: 0, black: 0, w: 0, d: 0, l: 0, points: 0, forfeits: 0 }, records = [];
+      for (const g of t.schedule) {
+        const side = g.white === e.id ? "w" : g.black === e.id ? "b" : null;
+        if (!side || g.status === "skipped") continue;
+        records.push(...g.records.filter(r => r.side === side), ...g.abortedAttempts.filter(r => r.side === side).map(r => ({ invalidOutputs: r.invalidOutputs })));
+        if (g.status !== "done") continue;
+        row.played++; row[side === "w" ? "white" : "black"]++;
+        if (g.result === "1/2-1/2") { row.d++; row.points += .5; }
+        else if ((g.result === "1-0") === (side === "w")) { row.w++; row.points += 1; }
+        else { row.l++; if (g.termination.startsWith("forfeit")) row.forfeits++; }
+      }
+      return Object.assign(row, summarize(records));
+    }).sort((a, b) => b.points - a.points);
+  }
+
+  // ---------- panels ----------
+  const num = (v, digits = 0) => v == null ? "n/a" : v.toFixed(digits);
+  const table = (head, rows) => `<div class="protocol-scroll"><table class="protocol-table"><thead><tr>${head.map(h => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td>${escapeHtml(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+  function renderQuality() {
+    if (!$("qualitySummary")) return;
+    const records = plyRecords.filter(Boolean);
+    $("engineStatus").textContent = engineNote || (records.some(r => r.eval) ? window.stockfishEval.version() : "");
+    if (!records.length) { $("qualitySummary").innerHTML = '<p class="note">No moves recorded in the current game.</p>'; $("qualityMoves").innerHTML = ""; return; }
+    $("qualitySummary").innerHTML = table(["Player", "Moves scored", "Accuracy %", "Avg cp loss", "Engine best move", "Deviations", "Invalid outputs", "Fallbacks"],
+      ["w", "b"].map(s => { const x = summarize(records.filter(r => r.side === s)); return [s === "w" ? "White" : "Black", x.evaluated, num(x.accuracy, 1), num(x.acpl), x.bestMatches, x.deviations, x.invalidOutputs, x.fallbacks]; }));
+    $("qualityMoves").innerHTML = table(["Ply", "Move", "Played", "Engine best", "Eval before", "Eval after", "CP loss", "Invalid", "Flag"],
+      records.slice().reverse().slice(0, 40).map(r => [r.ply, r.san || "(none)", r.uci || "", r.eval?.bestMove || "", r.eval?.cpBefore ?? "", r.eval?.cpAfter ?? "", r.eval?.cpLoss ?? "", r.invalidOutputs, r.fallback ? "RANDOM FALLBACK" : r.forfeit ? "FORFEIT" : ""]));
+  }
+  function renderTournament() {
+    if (!$("tourProgress") || !run) return;
+    const done = run.schedule.filter(g => g.status === "done" || g.status === "skipped").length;
+    $("tourProgress").max = run.schedule.length; $("tourProgress").value = done;
+    $("tourCount").textContent = `${done} of ${run.schedule.length} games`;
+    const byId = Object.fromEntries(run.entries.map(e => [e.id, e]));
+    $("tourStandings").innerHTML = table(["Entry", "Pts", "W", "D", "L", "White/Black", "Forfeits", "Accuracy %", "Avg cp loss", "Invalid", "Fallbacks"],
+      standings(run).map(r => [label(r.e), r.points, r.w, r.d, r.l, `${r.white}/${r.black}`, r.forfeits, num(r.accuracy, 1), num(r.acpl), r.invalidOutputs, r.fallbacks]));
+    $("tourSchedule").innerHTML = table(["#", "White", "Black", "Opening", "Status", "Result", "Termination", "Plies"],
+      run.schedule.map(g => [g.index + 1, byId[g.white]?.model, byId[g.black]?.model, OPENINGS.find(o => o.id === g.openingId)?.name, g.status, g.result || "", g.termination || "", g.records.filter(r => r.san).length]));
+  }
+
+  function init() {
+    if (!$("tourEntries")) return;
+    $("tourOpenings").innerHTML = OPENINGS.map(o => `<option value="${o.id}" title="${o.fen}" selected>${escapeHtml(o.name)}</option>`).join("");
+    addEntry(); addEntry();
+    $("tourAdd").onclick = () => addEntry();
+    $("tourStart").onclick = start; $("tourPause").onclick = pause; $("tourResume").onclick = resume;
+    $("tourSkip").onclick = skip; $("tourExport").onclick = exportRun;
+    $("tourSaved").onchange = e => load(e.target.value).catch(err => setStatus("Load failed: " + err.message));
+    renderQuality(); refreshSaved();
+  }
+
+  window.chessProtocol = { OPENINGS, buildSchedule, recentHistory, playPly, reset, summarize, standings, start, pause, resume, load, get run() { return run; }, isBusy: () => busy };
+  init();
+})();
