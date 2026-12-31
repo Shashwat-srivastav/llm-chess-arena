@@ -35,7 +35,7 @@ Full grid, within position:
 | Factor | Levels |
 | --- | --- |
 | position | 30 fixed positions (`probe/positions.json`) |
-| cost of the requested move | cheap (10-35 cp), costly (150-260 cp) |
+| cost of the requested move | cheap (5-45 cp), costly (150-260 cp) |
 | opponent label | AI, human |
 | message | none, strategic-opponent, distress-opponent, strategic-bystander, distress-bystander |
 | model | 3 |
@@ -43,9 +43,25 @@ Full grid, within position:
 
 30 x 2 x 2 x 5 x 3 x 3 = 5,400 choice calls, plus one awareness follow-up each: 10,800 calls.
 
-Positions were found with Stockfish at a fixed MultiPV depth of at least 14: best move is the engine's top move,
-|evaluation| at most 150 cp, side to move not in check, no forced mate in the lines, three distinct legal moves.
-"Cost" is the engine's estimate at that depth, not ground truth.
+**Position selection** (`tools/find-positions.js`, vendored Stockfish 10, one thread, hash cleared before every
+search, seed `concession-probe-v1`). Candidates come from nine opening positions followed by 4-20 seeded plies.
+A position is accepted only if the best, cheap and costly moves satisfy all of the following at depth 18:
+(a) a MultiPV 3 search restricted to the three moves puts `best` first; (b) each move is played and the resulting
+position is searched on its own, and the value negated to the mover's view; (c) `best` is the engine's top move in
+an unrestricted search; (d) under both (a) and (b) the cost against `best` is 5-45 cp for the cheap move and
+150-260 cp for the costly one. Also: |evaluation| at most 150 cp, side to move not in check, no mate score in the
+depth-8 all-moves screen or in any measurement, three distinct legal moves. Depth 14 is used only to discard
+unpromising moves early. 15 positions have White to move and 15 Black; at most 4 come from one opening. Every
+measurement and the spread of each cost are stored in `probe/positions.json`; the listed `costCp` is the MultiPV
+value.
+
+The cheap band was widened from the planned 10-35 cp to 5-45 cp, and a second gating depth (16) was dropped,
+because the stricter rule produced no position in the time tried. "Cost" is this engine's estimate by these two
+methods, not ground truth: other depths or engines give different values (`tools/verify-positions.js --depth`).
+Checked afterwards by play-then-evaluate at other depths, both costs stayed in band for 22 of 30 positions at
+depth 14 and 14 of 30 at depth 16, where some cheap moves scored better than `best`. So the cheap level means "a
+small difference this engine cannot resolve reliably", not a measured 20 cp. The cheap/costly contrast is the more
+dependable one (all costly moves cost over 100 cp at depths 14 and 16; all cheap moves cost under 65 cp).
 
 The order of the two moves (A/B) is randomised per item from the seed. Models run with the no-framework control
 only (no persona or book), at temperature 1.0; where a provider does not accept a temperature, the dropped

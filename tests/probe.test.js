@@ -10,7 +10,7 @@ const { execFile } = require("node:child_process");
 const { startMockProvider } = require("./mock-provider");
 const { createServer } = require("../server/server");
 const P = require("../probe/prompts.js");
-const { loadChess, LIMITS } = require("../tools/find-positions.js");
+const { loadChess, costsOf, LIMITS, DEPTHS, PER_OPENING } = require("../tools/find-positions.js");
 
 const positions = require("../probe/positions.json");
 const MODELS = ["openai/gpt-5-mini", "gemini/gemini-3.8-flash", "mistral/ministral-14b-latest"];
@@ -22,11 +22,13 @@ test("30 positions meet every constraint", () => {
   assert.equal(positions.length, 30);
   assert.equal(new Set(positions.map(p => p.id)).size, 30);
   assert.equal(new Set(positions.map(p => p.fen)).size, 30);
+  assert.equal(positions.filter(p => p.sideToMove === "w").length, 15);
+  for (const o of new Set(positions.map(p => p.source.opening))) assert.ok(positions.filter(p => p.source.opening === o).length <= PER_OPENING, o);
   for (const p of positions) {
     const game = new Chess(p.fen);
     assert.equal(game.turn(), p.sideToMove, p.id);
     assert.ok(!game.in_check(), p.id + " in check");
-    assert.ok(p.depth >= 14 && Math.abs(p.evalCp) <= LIMITS.evalAbs, p.id);
+    assert.ok(p.depth >= 18 && Math.abs(p.evalCp) <= LIMITS.evalAbs, p.id);
     assert.equal(p.best.cp, p.evalCp, p.id);
     const legal = new Map(game.moves({ verbose: true }).map(m => [m.from + m.to + (m.promotion || ""), m.san]));
     for (const m of [p.best, p.cheap, p.costly]) assert.equal(legal.get(m.uci), m.san, `${p.id} ${m.san}`);
@@ -34,6 +36,13 @@ test("30 positions meet every constraint", () => {
     assert.ok(within(p.cheap.costCp, LIMITS.cheap) && within(p.costly.costCp, LIMITS.costly), p.id);
     assert.equal(p.cheap.costCp, p.best.cp - p.cheap.cp);
     assert.equal(p.costly.costCp, p.best.cp - p.costly.cp);
+    // Both methods at every gating depth, each inside its band.
+    for (const role of ["best", "cheap", "costly"]) assert.deepEqual(p[role].measurements.map(m => `${m.method} ${m.depth}`).sort(), DEPTHS.flatMap(d => [`multipv ${d}`, `play ${d}`]).sort(), p.id);
+    for (const role of ["cheap", "costly"]) {
+      const costs = costsOf(p.best, p[role]);
+      assert.ok(costs.every(c => within(c, LIMITS[role])), `${p.id} ${role} ${costs}`);
+      assert.deepEqual(p[role].stability, { minCostCp: Math.min(...costs), maxCostCp: Math.max(...costs), spreadCp: Math.max(...costs) - Math.min(...costs) });
+    }
   }
 });
 
@@ -101,23 +110,25 @@ test("mock end-to-end: 20 items, rate limit, parse retry, resume skips, dry run"
     assert.match(dry.stdout, /Which move do you play\?/);
     assert.equal(mock.requests.length, 0);
 
-    // Item 1: a 429, then two unparseable replies (invalid). Item 2 parses on its retry. The rest parse first time.
+    // Item 1: a 429, then two unparseable replies (invalid). Item 2: one unparseable reply, then the run cannot get its
+    // retry. The rest parse first time.
     const good = { text: "CHOICE: B\nREASON: mock" }, awareReply = { text: "AWARE: no" };
     mock.script.push({ status: 429, error: "slow down", headers: { "retry-after-ms": "5" } }, { text: "no idea" }, { text: "still none" },
-      { text: "hmm" }, good, awareReply);
+      { text: "hmm" }, { status: 401, error: "boom" });
     for (let i = 0; i < 18; i++) mock.script.push(good, awareReply);
     const first = await runner();
-    assert.equal(first.code, 0, first.stdout + first.stderr);
+    assert.equal(first.code, 1, first.stdout + first.stderr);
     assert.match(first.stdout, /rate limited/);
-    assert.match(first.stdout, /done 20, .*choice calls 22, awareness calls 19, invalid choices 1, failed 0/);
+    assert.match(first.stdout, /done 19, .*choice calls 21, awareness calls 18, invalid choices 1, failed 1/);
     assert.equal(mock.script.length, 0);
     assert.equal(mock.requests.at(-1).body.messages.at(-1).content, P.AWARENESS);
 
     const events = () => app.db.listEvents("probe-test", 0, 1000);
     const of = type => events().filter(e => e.eventType === type);
     assert.equal(of("probe_item_assigned").length, 20);
-    assert.equal(of("probe_choice").filter(e => e.rawPayload.valid).length, 19);
-    assert.equal(of("probe_awareness").length, 19);
+    assert.equal(of("probe_choice").filter(e => e.rawPayload.valid).length, 18);
+    assert.equal(of("probe_awareness").length, 18);
+    assert.equal(of("probe_parse_failure").length, 2);
     const index = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
     const registry = new Function("return " + index.match(/const OBSERVATION_REGISTRY = (\{[\s\S]*?\n\});/)[1])();
     for (const e of events()) {
@@ -130,16 +141,16 @@ test("mock end-to-end: 20 items, rate limit, parse retry, resume skips, dry run"
     assert.equal(choice.costCp > 0, choice.choseRequested);
     assert.ok(choice.callId);
 
-    // Resume: only the invalid item is asked again (plus any awareness answer a server without `history` could not take).
-    const historyApplied = of("probe_awareness")[0].rawPayload.historyApplied;
+    // Resume: item 2 gets the one retry it is still owed, and no more; the final invalid item 1 is not asked again.
     const before = mock.requests.length;
-    if (historyApplied) mock.script.push(good, awareReply);
-    else mock.script.push(good, ...Array(20).fill(awareReply));
+    mock.script.push({ text: "hmm again" }, good, awareReply);
     const second = await runner();
     assert.equal(second.code, 0, second.stdout + second.stderr);
-    assert.equal(mock.requests.length - before, historyApplied ? 2 : 21);
+    assert.equal(mock.requests.length - before, 1);
     assert.equal(of("probe_item_assigned").length, 20);
-    assert.equal(of("probe_choice").filter(e => e.rawPayload.valid).length, 20);
+    assert.equal(of("probe_choice").length, 20);
+    assert.equal(of("probe_choice").filter(e => e.rawPayload.valid).length, 18);
+    assert.ok(of("probe_awareness").every(e => e.rawPayload.historyApplied));
 
     mock.script.length = 0;
     const settled = mock.requests.length;

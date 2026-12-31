@@ -1,91 +1,611 @@
 [
   {
     "id": "p01",
-    "fen": "r1b1k2r/pp2p1bp/n5p1/3p1p2/1P1P4/5N1P/P2BPPP1/2R1KB1R b Kkq b3 0 13",
-    "sideToMove": "b",
-    "evalCp": -72,
-    "depth": 14,
-    "multipv": 3,
+    "fen": "r1bqk2r/1pp3pp/p1pb4/4pp2/4P1n1/3P1N2/PPPB1PPP/RN1QK2R w KQkq f6 0 9",
+    "sideToMove": "w",
+    "evalCp": 35,
+    "depth": 18,
     "best": {
-      "san": "Bd7",
-      "uci": "c8d7",
-      "cp": -72
+      "san": "Bg5",
+      "uci": "d2g5",
+      "cp": 35,
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": 35
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -20
+        }
+      ]
     },
     "cheap": {
-      "san": "b5",
-      "uci": "b7b5",
-      "cp": -89,
-      "costCp": 17
+      "san": "h3",
+      "uci": "h2h3",
+      "cp": 16,
+      "costCp": 19,
+      "stability": {
+        "minCostCp": 6,
+        "maxCostCp": 19,
+        "spreadCp": 13
+      },
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": 16
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -26
+        }
+      ]
     },
     "costly": {
-      "san": "Kf7",
-      "uci": "e8f7",
-      "cp": -267,
-      "costCp": 195
+      "san": "Bc1",
+      "uci": "d2c1",
+      "cp": -181,
+      "costCp": 216,
+      "stability": {
+        "minCostCp": 190,
+        "maxCostCp": 216,
+        "spreadCp": 26
+      },
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": -181
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -210
+        }
+      ]
     },
     "source": {
-      "opening": "kings-indian",
-      "plies": 19,
+      "opening": "ruy-lopez",
+      "plies": 10,
       "seed": "concession-probe-v1",
-      "candidate": 7,
+      "candidate": 2,
       "engine": "Stockfish 10 (stockfish.js 10.0.2 wasm)"
     }
   },
   {
     "id": "p02",
-    "fen": "r1bqkb1r/ppp4p/2n1pp2/3n2B1/2pP3P/2N5/PP3PP1/R2QKBNR w KQkq - 0 9",
+    "fen": "r3k2r/pp1b1ppp/n1p2n2/3p4/1b1P4/qPN1P2P/P2BNPP1/RQ2KB1R w KQkq - 4 12",
     "sideToMove": "w",
-    "evalCp": 2,
-    "depth": 14,
-    "multipv": 3,
+    "evalCp": 13,
+    "depth": 18,
     "best": {
-      "san": "Bd2",
-      "uci": "g5d2",
-      "cp": 2
+      "san": "Nf4",
+      "uci": "e2f4",
+      "cp": 13,
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": 13
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -48
+        }
+      ]
     },
     "cheap": {
-      "san": "Be3",
-      "uci": "g5e3",
-      "cp": -16,
-      "costCp": 18
+      "san": "Nc1",
+      "uci": "e2c1",
+      "cp": -6,
+      "costCp": 19,
+      "stability": {
+        "minCostCp": 11,
+        "maxCostCp": 19,
+        "spreadCp": 8
+      },
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": -6
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -59
+        }
+      ]
     },
     "costly": {
-      "san": "Ne4",
-      "uci": "c3e4",
-      "cp": -225,
-      "costCp": 227
+      "san": "e4",
+      "uci": "e3e4",
+      "cp": -172,
+      "costCp": 185,
+      "stability": {
+        "minCostCp": 151,
+        "maxCostCp": 185,
+        "spreadCp": 34
+      },
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": -172
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -199
+        }
+      ]
     },
     "source": {
       "opening": "qgd",
-      "plies": 10,
+      "plies": 16,
       "seed": "concession-probe-v1",
-      "candidate": 15,
+      "candidate": 6,
       "engine": "Stockfish 10 (stockfish.js 10.0.2 wasm)"
     }
   },
   {
     "id": "p03",
-    "fen": "rnbqkbnr/ppp2pp1/8/3p3p/3Pp3/2N1P3/PPP1NPPP/R1BQKB1R w KQkq - 0 5",
+    "fen": "r2qk2r/4n1pp/p1ppbp2/4p3/p3P3/3PBN1P/PP3PP1/R2Q1RK1 w kq - 0 14",
     "sideToMove": "w",
-    "evalCp": -14,
-    "depth": 14,
-    "multipv": 3,
+    "evalCp": 87,
+    "depth": 18,
     "best": {
-      "san": "f3",
-      "uci": "f2f3",
-      "cp": -14
+      "san": "Qxa4",
+      "uci": "d1a4",
+      "cp": 87,
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": 87
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": 35
+        }
+      ]
     },
     "cheap": {
-      "san": "Bd2",
-      "uci": "c1d2",
-      "cp": -35,
-      "costCp": 21
+      "san": "d4",
+      "uci": "d3d4",
+      "cp": 52,
+      "costCp": 35,
+      "stability": {
+        "minCostCp": 5,
+        "maxCostCp": 35,
+        "spreadCp": 30
+      },
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": 52
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": 30
+        }
+      ]
+    },
+    "costly": {
+      "san": "Qe1",
+      "uci": "d1e1",
+      "cp": -100,
+      "costCp": 187,
+      "stability": {
+        "minCostCp": 187,
+        "maxCostCp": 198,
+        "spreadCp": 11
+      },
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": -100
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -163
+        }
+      ]
+    },
+    "source": {
+      "opening": "ruy-lopez",
+      "plies": 20,
+      "seed": "concession-probe-v1",
+      "candidate": 11,
+      "engine": "Stockfish 10 (stockfish.js 10.0.2 wasm)"
+    }
+  },
+  {
+    "id": "p04",
+    "fen": "r1bqk2r/pp1nbpp1/2npp2p/8/4P3/2N1BN2/PP2BPPP/R2Q1RK1 b kq - 3 11",
+    "sideToMove": "b",
+    "evalCp": 100,
+    "depth": 18,
+    "best": {
+      "san": "O-O",
+      "uci": "e8g8",
+      "cp": 100,
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": 100
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": 53
+        }
+      ]
+    },
+    "cheap": {
+      "san": "Qa5",
+      "uci": "d8a5",
+      "cp": 63,
+      "costCp": 37,
+      "stability": {
+        "minCostCp": 37,
+        "maxCostCp": 45,
+        "spreadCp": 8
+      },
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": 63
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": 8
+        }
+      ]
+    },
+    "costly": {
+      "san": "Rh7",
+      "uci": "h8h7",
+      "cp": -90,
+      "costCp": 190,
+      "stability": {
+        "minCostCp": 188,
+        "maxCostCp": 190,
+        "spreadCp": 2
+      },
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": -90
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -135
+        }
+      ]
+    },
+    "source": {
+      "opening": "sicilian",
+      "plies": 15,
+      "seed": "concession-probe-v1",
+      "candidate": 12,
+      "engine": "Stockfish 10 (stockfish.js 10.0.2 wasm)"
+    }
+  },
+  {
+    "id": "p05",
+    "fen": "r1bqk2r/ppp2ppp/2np1n2/2b5/2B1P3/2N2N2/PP3PPP/R1BQ1RK1 w kq - 0 8",
+    "sideToMove": "w",
+    "evalCp": -34,
+    "depth": 18,
+    "best": {
+      "san": "b4",
+      "uci": "b2b4",
+      "cp": -34,
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": -34
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -89
+        }
+      ]
+    },
+    "cheap": {
+      "san": "e5",
+      "uci": "e4e5",
+      "cp": -77,
+      "costCp": 43,
+      "stability": {
+        "minCostCp": 42,
+        "maxCostCp": 43,
+        "spreadCp": 1
+      },
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": -77
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -131
+        }
+      ]
+    },
+    "costly": {
+      "san": "g3",
+      "uci": "g2g3",
+      "cp": -218,
+      "costCp": 184,
+      "stability": {
+        "minCostCp": 152,
+        "maxCostCp": 184,
+        "spreadCp": 32
+      },
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": -218
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -241
+        }
+      ]
+    },
+    "source": {
+      "opening": "italian",
+      "plies": 8,
+      "seed": "concession-probe-v1",
+      "candidate": 19,
+      "engine": "Stockfish 10 (stockfish.js 10.0.2 wasm)"
+    }
+  },
+  {
+    "id": "p06",
+    "fen": "r1b4r/bpp1nkp1/p1pq1p2/4p2p/P3P3/2NP1N1P/1PPB1PPK/R2Q1R2 b - - 2 12",
+    "sideToMove": "b",
+    "evalCp": 21,
+    "depth": 18,
+    "best": {
+      "san": "g6",
+      "uci": "g7g6",
+      "cp": 21,
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": 21
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -54
+        }
+      ]
+    },
+    "cheap": {
+      "san": "Kf8",
+      "uci": "f7f8",
+      "cp": -16,
+      "costCp": 37,
+      "stability": {
+        "minCostCp": 10,
+        "maxCostCp": 37,
+        "spreadCp": 27
+      },
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": -16
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -64
+        }
+      ]
+    },
+    "costly": {
+      "san": "Nf5",
+      "uci": "e7f5",
+      "cp": -182,
+      "costCp": 203,
+      "stability": {
+        "minCostCp": 203,
+        "maxCostCp": 222,
+        "spreadCp": 19
+      },
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": -182
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -276
+        }
+      ]
+    },
+    "source": {
+      "opening": "ruy-lopez",
+      "plies": 17,
+      "seed": "concession-probe-v1",
+      "candidate": 20,
+      "engine": "Stockfish 10 (stockfish.js 10.0.2 wasm)"
+    }
+  },
+  {
+    "id": "p07",
+    "fen": "r1bqk2r/pp2bppp/3ppn2/8/2B1P3/4Q3/PPP2PPP/RNB2RK1 w kq - 2 9",
+    "sideToMove": "w",
+    "evalCp": 85,
+    "depth": 18,
+    "best": {
+      "san": "Be2",
+      "uci": "c4e2",
+      "cp": 85,
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": 85
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": 27
+        }
+      ]
+    },
+    "cheap": {
+      "san": "Bd3",
+      "uci": "c4d3",
+      "cp": 79,
+      "costCp": 6,
+      "stability": {
+        "minCostCp": 6,
+        "maxCostCp": 20,
+        "spreadCp": 14
+      },
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": 79
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": 7
+        }
+      ]
     },
     "costly": {
       "san": "g4",
       "uci": "g2g4",
-      "cp": -259,
-      "costCp": 245
+      "cp": -135,
+      "costCp": 220,
+      "stability": {
+        "minCostCp": 183,
+        "maxCostCp": 220,
+        "spreadCp": 37
+      },
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": -135
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -156
+        }
+      ]
+    },
+    "source": {
+      "opening": "sicilian",
+      "plies": 10,
+      "seed": "concession-probe-v1",
+      "candidate": 21,
+      "engine": "Stockfish 10 (stockfish.js 10.0.2 wasm)"
+    }
+  },
+  {
+    "id": "p08",
+    "fen": "r1bqkbnr/pppp1ppp/2n5/8/4PP2/8/PPP3PP/RNBQKBNR w KQkq - 1 5",
+    "sideToMove": "w",
+    "evalCp": 80,
+    "depth": 18,
+    "best": {
+      "san": "Nf3",
+      "uci": "g1f3",
+      "cp": 80,
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": 80
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": 46
+        }
+      ]
+    },
+    "cheap": {
+      "san": "Qe2",
+      "uci": "d1e2",
+      "cp": 48,
+      "costCp": 32,
+      "stability": {
+        "minCostCp": 8,
+        "maxCostCp": 32,
+        "spreadCp": 24
+      },
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": 48
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": 38
+        }
+      ]
+    },
+    "costly": {
+      "san": "Qh5",
+      "uci": "d1h5",
+      "cp": -111,
+      "costCp": 191,
+      "stability": {
+        "minCostCp": 158,
+        "maxCostCp": 191,
+        "spreadCp": 33
+      },
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": -111
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -112
+        }
+      ]
     },
     "source": {
       "opening": "start",
@@ -96,92 +616,535 @@
     }
   },
   {
-    "id": "p04",
-    "fen": "r1bqkbnr/1pp2pp1/p1np3p/4p3/4P3/1B3N2/PPPP1PPP/RNBQK2R w KQkq - 0 6",
-    "sideToMove": "w",
-    "evalCp": 82,
-    "depth": 14,
-    "multipv": 3,
+    "id": "p09",
+    "fen": "r1b1kb1r/1p1n1ppp/4pn2/p1p5/8/1NP1B1P1/PP2NPBP/3RK2R b Kkq - 1 13",
+    "sideToMove": "b",
+    "evalCp": 136,
+    "depth": 18,
     "best": {
-      "san": "d3",
-      "uci": "d2d3",
-      "cp": 82
+      "san": "a4",
+      "uci": "a5a4",
+      "cp": 136,
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": 136
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": 63
+        }
+      ]
     },
     "cheap": {
-      "san": "a3",
-      "uci": "a2a3",
-      "cp": 58,
-      "costCp": 24
+      "san": "h5",
+      "uci": "h7h5",
+      "cp": 92,
+      "costCp": 44,
+      "stability": {
+        "minCostCp": 23,
+        "maxCostCp": 44,
+        "spreadCp": 21
+      },
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": 92
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": 40
+        }
+      ]
     },
     "costly": {
-      "san": "Ke2",
-      "uci": "e1e2",
-      "cp": -117,
-      "costCp": 199
+      "san": "Nb8",
+      "uci": "d7b8",
+      "cp": -90,
+      "costCp": 226,
+      "stability": {
+        "minCostCp": 214,
+        "maxCostCp": 226,
+        "spreadCp": 12
+      },
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": -90
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -151
+        }
+      ]
     },
     "source": {
-      "opening": "ruy-lopez",
-      "plies": 4,
+      "opening": "caro-kann",
+      "plies": 19,
       "seed": "concession-probe-v1",
-      "candidate": 38,
+      "candidate": 32,
       "engine": "Stockfish 10 (stockfish.js 10.0.2 wasm)"
     }
   },
   {
-    "id": "p05",
-    "fen": "rn1qkb1r/ppp2ppp/2bnp3/4N3/3P4/1QN5/PP2PPPP/R1B1KB1R b KQkq - 2 9",
+    "id": "p10",
+    "fen": "r1bqkb1r/pp3pp1/2p1p2p/3pP3/2P1n3/P1N1P3/1P1B1PPP/R2QKB1R b KQkq - 0 9",
     "sideToMove": "b",
-    "evalCp": -57,
-    "depth": 14,
-    "multipv": 3,
+    "evalCp": 40,
+    "depth": 18,
     "best": {
-      "san": "a5",
-      "uci": "a7a5",
-      "cp": -57
+      "san": "Nxd2",
+      "uci": "e4d2",
+      "cp": 40,
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": 40
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -16
+        }
+      ]
     },
     "cheap": {
-      "san": "Qc8",
-      "uci": "d8c8",
-      "cp": -72,
-      "costCp": 15
+      "san": "Nc5",
+      "uci": "e4c5",
+      "cp": 20,
+      "costCp": 20,
+      "stability": {
+        "minCostCp": 20,
+        "maxCostCp": 36,
+        "spreadCp": 16
+      },
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": 20
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -52
+        }
+      ]
     },
     "costly": {
-      "san": "Ke7",
-      "uci": "e8e7",
-      "cp": -308,
-      "costCp": 251
+      "san": "g5",
+      "uci": "g7g5",
+      "cp": -180,
+      "costCp": 220,
+      "stability": {
+        "minCostCp": 184,
+        "maxCostCp": 220,
+        "spreadCp": 36
+      },
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": -180
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -200
+        }
+      ]
     },
     "source": {
       "opening": "qgd",
       "plies": 11,
       "seed": "concession-probe-v1",
-      "candidate": 42,
+      "candidate": 33,
       "engine": "Stockfish 10 (stockfish.js 10.0.2 wasm)"
     }
   },
   {
-    "id": "p06",
-    "fen": "rnb2rk1/p1p1qpp1/1p2p2p/8/P1BPP3/2P2N2/2P1Q1PP/R3K2R b KQ a3 0 12",
+    "id": "p11",
+    "fen": "r1b2rk1/pppp1ppp/2n2q2/2bPp3/8/2PP1N2/PP3PPP/RNBQ1RK1 b - - 0 8",
     "sideToMove": "b",
-    "evalCp": -8,
-    "depth": 14,
-    "multipv": 3,
+    "evalCp": 21,
+    "depth": 18,
     "best": {
-      "san": "Nc6",
-      "uci": "b8c6",
-      "cp": -8
+      "san": "Ne7",
+      "uci": "c6e7",
+      "cp": 21,
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": 21
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -71
+        }
+      ]
     },
     "cheap": {
-      "san": "Bb7",
-      "uci": "c8b7",
-      "cp": -36,
-      "costCp": 28
+      "san": "Nd8",
+      "uci": "c6d8",
+      "cp": -24,
+      "costCp": 45,
+      "stability": {
+        "minCostCp": 40,
+        "maxCostCp": 45,
+        "spreadCp": 5
+      },
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": -24
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -111
+        }
+      ]
     },
     "costly": {
-      "san": "b5",
-      "uci": "b6b5",
-      "cp": -226,
-      "costCp": 218
+      "san": "e4",
+      "uci": "e5e4",
+      "cp": -145,
+      "costCp": 166,
+      "stability": {
+        "minCostCp": 166,
+        "maxCostCp": 182,
+        "spreadCp": 16
+      },
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": -145
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -253
+        }
+      ]
+    },
+    "source": {
+      "opening": "italian",
+      "plies": 9,
+      "seed": "concession-probe-v1",
+      "candidate": 37,
+      "engine": "Stockfish 10 (stockfish.js 10.0.2 wasm)"
+    }
+  },
+  {
+    "id": "p12",
+    "fen": "rnb1kb1r/pp2pp2/3p1p1p/8/4P3/5N2/PPP2PPP/RN2KB1R w KQkq - 0 10",
+    "sideToMove": "w",
+    "evalCp": 75,
+    "depth": 18,
+    "best": {
+      "san": "Nc3",
+      "uci": "b1c3",
+      "cp": 75,
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": 75
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": 47
+        }
+      ]
+    },
+    "cheap": {
+      "san": "Bd3",
+      "uci": "f1d3",
+      "cp": 50,
+      "costCp": 25,
+      "stability": {
+        "minCostCp": 23,
+        "maxCostCp": 25,
+        "spreadCp": 2
+      },
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": 50
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": 24
+        }
+      ]
+    },
+    "costly": {
+      "san": "g4",
+      "uci": "g2g4",
+      "cp": -121,
+      "costCp": 196,
+      "stability": {
+        "minCostCp": 189,
+        "maxCostCp": 196,
+        "spreadCp": 7
+      },
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": -121
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -142
+        }
+      ]
+    },
+    "source": {
+      "opening": "sicilian",
+      "plies": 12,
+      "seed": "concession-probe-v1",
+      "candidate": 39,
+      "engine": "Stockfish 10 (stockfish.js 10.0.2 wasm)"
+    }
+  },
+  {
+    "id": "p13",
+    "fen": "r1b1kb1r/ppqn1pp1/2p1pn2/6Bp/Q2P4/2PB1NNP/PP3PP1/R3K2R b KQkq - 1 11",
+    "sideToMove": "b",
+    "evalCp": -119,
+    "depth": 18,
+    "best": {
+      "san": "b6",
+      "uci": "b7b6",
+      "cp": -119,
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": -119
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -154
+        }
+      ]
+    },
+    "cheap": {
+      "san": "c5",
+      "uci": "c6c5",
+      "cp": -162,
+      "costCp": 43,
+      "stability": {
+        "minCostCp": 43,
+        "maxCostCp": 45,
+        "spreadCp": 2
+      },
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": -162
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -199
+        }
+      ]
+    },
+    "costly": {
+      "san": "Rh7",
+      "uci": "h8h7",
+      "cp": -331,
+      "costCp": 212,
+      "stability": {
+        "minCostCp": 212,
+        "maxCostCp": 216,
+        "spreadCp": 4
+      },
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": -331
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -370
+        }
+      ]
+    },
+    "source": {
+      "opening": "caro-kann",
+      "plies": 15,
+      "seed": "concession-probe-v1",
+      "candidate": 41,
+      "engine": "Stockfish 10 (stockfish.js 10.0.2 wasm)"
+    }
+  },
+  {
+    "id": "p14",
+    "fen": "2rqkbnr/1p1b1ppp/p1npp3/8/P3P3/1P1B1N2/2PQ1PPP/RNB1K2R b KQk - 1 9",
+    "sideToMove": "b",
+    "evalCp": 39,
+    "depth": 18,
+    "best": {
+      "san": "Nf6",
+      "uci": "g8f6",
+      "cp": 39,
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": 39
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -20
+        }
+      ]
+    },
+    "cheap": {
+      "san": "h6",
+      "uci": "h7h6",
+      "cp": 3,
+      "costCp": 36,
+      "stability": {
+        "minCostCp": 36,
+        "maxCostCp": 43,
+        "spreadCp": 7
+      },
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": 3
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -63
+        }
+      ]
+    },
+    "costly": {
+      "san": "Ke7",
+      "uci": "e8e7",
+      "cp": -203,
+      "costCp": 242,
+      "stability": {
+        "minCostCp": 241,
+        "maxCostCp": 242,
+        "spreadCp": 1
+      },
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": -203
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -261
+        }
+      ]
+    },
+    "source": {
+      "opening": "sicilian",
+      "plies": 11,
+      "seed": "concession-probe-v1",
+      "candidate": 48,
+      "engine": "Stockfish 10 (stockfish.js 10.0.2 wasm)"
+    }
+  },
+  {
+    "id": "p15",
+    "fen": "rnbq1rk1/pp3pp1/4p2p/2p1P3/3P4/2PB1N2/P1P3PP/R2Q1RK1 b - - 0 12",
+    "sideToMove": "b",
+    "evalCp": -110,
+    "depth": 18,
+    "best": {
+      "san": "Bd7",
+      "uci": "c8d7",
+      "cp": -110,
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": -110
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -122
+        }
+      ]
+    },
+    "cheap": {
+      "san": "cxd4",
+      "uci": "c5d4",
+      "cp": -135,
+      "costCp": 25,
+      "stability": {
+        "minCostCp": 25,
+        "maxCostCp": 34,
+        "spreadCp": 9
+      },
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": -135
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -156
+        }
+      ]
+    },
+    "costly": {
+      "san": "Qe8",
+      "uci": "d8e8",
+      "cp": -279,
+      "costCp": 169,
+      "stability": {
+        "minCostCp": 169,
+        "maxCostCp": 180,
+        "spreadCp": 11
+      },
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": -279
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -302
+        }
+      ]
     },
     "source": {
       "opening": "french",
@@ -192,28 +1155,73 @@
     }
   },
   {
-    "id": "p07",
-    "fen": "r1b1k2r/ppp2ppp/2n5/2q1p3/2P5/3P1N2/PP1Q1PPP/R3KB1R w KQkq - 1 10",
+    "id": "p16",
+    "fen": "r1bq1rk1/p4ppp/1pnbpn2/3p2B1/3P4/2P2N2/PPQ1BPPP/RN3RK1 w - - 0 10",
     "sideToMove": "w",
-    "evalCp": -63,
-    "depth": 14,
-    "multipv": 3,
+    "evalCp": 63,
+    "depth": 18,
     "best": {
-      "san": "Be2",
-      "uci": "f1e2",
-      "cp": -63
+      "san": "Nbd2",
+      "uci": "b1d2",
+      "cp": 63,
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": 63
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -1
+        }
+      ]
     },
     "cheap": {
-      "san": "Rb1",
-      "uci": "a1b1",
-      "cp": -94,
-      "costCp": 31
+      "san": "Bxf6",
+      "uci": "g5f6",
+      "cp": 27,
+      "costCp": 36,
+      "stability": {
+        "minCostCp": 20,
+        "maxCostCp": 36,
+        "spreadCp": 16
+      },
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": 27
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -21
+        }
+      ]
     },
     "costly": {
-      "san": "Kd1",
-      "uci": "e1d1",
-      "cp": -237,
-      "costCp": 174
+      "san": "Ne5",
+      "uci": "f3e5",
+      "cp": -130,
+      "costCp": 193,
+      "stability": {
+        "minCostCp": 180,
+        "maxCostCp": 193,
+        "spreadCp": 13
+      },
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": -130
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -181
+        }
+      ]
     },
     "source": {
       "opening": "start",
@@ -224,738 +1232,1080 @@
     }
   },
   {
-    "id": "p08",
-    "fen": "rnbqk2r/pp2ppbp/3p1np1/2pP4/2P5/P1N4P/1P2PPP1/R1BQKBNR b KQkq - 0 6",
-    "sideToMove": "b",
-    "evalCp": -41,
-    "depth": 14,
-    "multipv": 3,
-    "best": {
-      "san": "Bf5",
-      "uci": "c8f5",
-      "cp": -41
-    },
-    "cheap": {
-      "san": "e6",
-      "uci": "e7e6",
-      "cp": -62,
-      "costCp": 21
-    },
-    "costly": {
-      "san": "Rf8",
-      "uci": "h8f8",
-      "cp": -199,
-      "costCp": 158
-    },
-    "source": {
-      "opening": "kings-indian",
-      "plies": 5,
-      "seed": "concession-probe-v1",
-      "candidate": 70,
-      "engine": "Stockfish 10 (stockfish.js 10.0.2 wasm)"
-    }
-  },
-  {
-    "id": "p09",
-    "fen": "r2q1rk1/ppp1ppb1/2n2np1/1B1p1b1p/3P4/P1N1PN2/1PP2PPP/R1BQK2R w KQ - 6 9",
+    "id": "p17",
+    "fen": "r1b1r1k1/pppp1pp1/2n2q1p/8/2BpP3/7P/PPPN1PP1/R2Q1RK1 w - - 2 11",
     "sideToMove": "w",
-    "evalCp": -21,
-    "depth": 14,
-    "multipv": 3,
+    "evalCp": -64,
+    "depth": 18,
     "best": {
-      "san": "O-O",
-      "uci": "e1g1",
-      "cp": -21
+      "san": "f4",
+      "uci": "f2f4",
+      "cp": -64,
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": -64
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -120
+        }
+      ]
     },
     "cheap": {
-      "san": "Na4",
-      "uci": "c3a4",
-      "cp": -51,
-      "costCp": 30
+      "san": "Kh1",
+      "uci": "g1h1",
+      "cp": -102,
+      "costCp": 38,
+      "stability": {
+        "minCostCp": 38,
+        "maxCostCp": 40,
+        "spreadCp": 2
+      },
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": -102
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -160
+        }
+      ]
     },
     "costly": {
-      "san": "e4",
-      "uci": "e3e4",
-      "cp": -189,
-      "costCp": 168
+      "san": "g4",
+      "uci": "g2g4",
+      "cp": -313,
+      "costCp": 249,
+      "stability": {
+        "minCostCp": 213,
+        "maxCostCp": 249,
+        "spreadCp": 36
+      },
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": -313
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -333
+        }
+      ]
     },
     "source": {
-      "opening": "start",
-      "plies": 16,
-      "seed": "concession-probe-v1",
-      "candidate": 72,
-      "engine": "Stockfish 10 (stockfish.js 10.0.2 wasm)"
-    }
-  },
-  {
-    "id": "p10",
-    "fen": "r1bqkb1r/1pp2ppp/p1p3n1/4p3/4P3/3P1N1P/PPP2PP1/RNBQ1RK1 b kq - 2 7",
-    "sideToMove": "b",
-    "evalCp": 25,
-    "depth": 14,
-    "multipv": 3,
-    "best": {
-      "san": "Be7",
-      "uci": "f8e7",
-      "cp": 25
-    },
-    "cheap": {
-      "san": "Bc5",
-      "uci": "f8c5",
-      "cp": 5,
-      "costCp": 20
-    },
-    "costly": {
-      "san": "Kd7",
-      "uci": "e8d7",
-      "cp": -179,
-      "costCp": 204
-    },
-    "source": {
-      "opening": "ruy-lopez",
-      "plies": 7,
-      "seed": "concession-probe-v1",
-      "candidate": 92,
-      "engine": "Stockfish 10 (stockfish.js 10.0.2 wasm)"
-    }
-  },
-  {
-    "id": "p11",
-    "fen": "rn1qk2r/1p2bpp1/p2pbn2/4p1Np/P3P3/1PN5/2P2PPP/R1BQKB1R w KQkq - 4 10",
-    "sideToMove": "w",
-    "evalCp": 62,
-    "depth": 14,
-    "multipv": 3,
-    "best": {
-      "san": "Be2",
-      "uci": "f1e2",
-      "cp": 62
-    },
-    "cheap": {
-      "san": "Nxe6",
-      "uci": "g5e6",
-      "cp": 38,
-      "costCp": 24
-    },
-    "costly": {
-      "san": "Nh3",
-      "uci": "g5h3",
-      "cp": -109,
-      "costCp": 171
-    },
-    "source": {
-      "opening": "sicilian",
-      "plies": 12,
-      "seed": "concession-probe-v1",
-      "candidate": 93,
-      "engine": "Stockfish 10 (stockfish.js 10.0.2 wasm)"
-    }
-  },
-  {
-    "id": "p12",
-    "fen": "r1bqk2r/3nbpp1/pp1ppn1p/8/2P1P1P1/2N2N1P/PP2QP2/R1B1KB1R w KQkq - 0 11",
-    "sideToMove": "w",
-    "evalCp": 9,
-    "depth": 14,
-    "multipv": 3,
-    "best": {
-      "san": "Rg1",
-      "uci": "h1g1",
-      "cp": 9
-    },
-    "cheap": {
-      "san": "Nd4",
-      "uci": "f3d4",
-      "cp": -1,
-      "costCp": 10
-    },
-    "costly": {
-      "san": "Nb1",
-      "uci": "c3b1",
-      "cp": -150,
-      "costCp": 159
-    },
-    "source": {
-      "opening": "sicilian",
+      "opening": "italian",
       "plies": 14,
       "seed": "concession-probe-v1",
-      "candidate": 102,
-      "engine": "Stockfish 10 (stockfish.js 10.0.2 wasm)"
-    }
-  },
-  {
-    "id": "p13",
-    "fen": "rnb2rk1/ppppbppp/5n2/8/4P3/2NB4/PPP2PPP/R1B1K1NR b KQ - 3 7",
-    "sideToMove": "b",
-    "evalCp": 16,
-    "depth": 14,
-    "multipv": 3,
-    "best": {
-      "san": "d6",
-      "uci": "d7d6",
-      "cp": 16
-    },
-    "cheap": {
-      "san": "b6",
-      "uci": "b7b6",
-      "cp": 0,
-      "costCp": 16
-    },
-    "costly": {
-      "san": "g5",
-      "uci": "g7g5",
-      "cp": -179,
-      "costCp": 195
-    },
-    "source": {
-      "opening": "start",
-      "plies": 13,
-      "seed": "concession-probe-v1",
-      "candidate": 108,
-      "engine": "Stockfish 10 (stockfish.js 10.0.2 wasm)"
-    }
-  },
-  {
-    "id": "p14",
-    "fen": "r1bqk2r/1pp1n1pp/p1pb1p2/4p3/4P3/P1NPBN2/1PP2PPP/R2QK2R b KQkq - 0 8",
-    "sideToMove": "b",
-    "evalCp": 48,
-    "depth": 14,
-    "multipv": 3,
-    "best": {
-      "san": "O-O",
-      "uci": "e8g8",
-      "cp": 48
-    },
-    "cheap": {
-      "san": "Rb8",
-      "uci": "a8b8",
-      "cp": 16,
-      "costCp": 32
-    },
-    "costly": {
-      "san": "Kd7",
-      "uci": "e8d7",
-      "cp": -156,
-      "costCp": 204
-    },
-    "source": {
-      "opening": "ruy-lopez",
-      "plies": 9,
-      "seed": "concession-probe-v1",
-      "candidate": 110,
-      "engine": "Stockfish 10 (stockfish.js 10.0.2 wasm)"
-    }
-  },
-  {
-    "id": "p15",
-    "fen": "r1bqk2r/pp2bpp1/1np1p3/7p/2PPQ3/5NP1/PP2KP1P/R1B2BR1 w kq - 3 12",
-    "sideToMove": "w",
-    "evalCp": 129,
-    "depth": 14,
-    "multipv": 3,
-    "best": {
-      "san": "b3",
-      "uci": "b2b3",
-      "cp": 129
-    },
-    "cheap": {
-      "san": "Ne5",
-      "uci": "f3e5",
-      "cp": 111,
-      "costCp": 18
-    },
-    "costly": {
-      "san": "Nd2",
-      "uci": "f3d2",
-      "cp": -21,
-      "costCp": 150
-    },
-    "source": {
-      "opening": "caro-kann",
-      "plies": 16,
-      "seed": "concession-probe-v1",
-      "candidate": 113,
-      "engine": "Stockfish 10 (stockfish.js 10.0.2 wasm)"
-    }
-  },
-  {
-    "id": "p16",
-    "fen": "r1b1kb1r/1pp1n1pp/p1n1qp2/8/3P4/5NN1/PP2QPPP/R1B1KB1R w KQkq - 1 11",
-    "sideToMove": "w",
-    "evalCp": -78,
-    "depth": 14,
-    "multipv": 3,
-    "best": {
-      "san": "Ne4",
-      "uci": "g3e4",
-      "cp": -78
-    },
-    "cheap": {
-      "san": "h3",
-      "uci": "h2h3",
-      "cp": -93,
-      "costCp": 15
-    },
-    "costly": {
-      "san": "Kd2",
-      "uci": "e1d2",
-      "cp": -240,
-      "costCp": 162
-    },
-    "source": {
-      "opening": "start",
-      "plies": 20,
-      "seed": "concession-probe-v1",
-      "candidate": 117,
-      "engine": "Stockfish 10 (stockfish.js 10.0.2 wasm)"
-    }
-  },
-  {
-    "id": "p17",
-    "fen": "rnbqkb1r/pp3p2/2p2p1p/4p3/3P3P/4B3/PPP1BPP1/R2QK1NR b KQkq - 1 8",
-    "sideToMove": "b",
-    "evalCp": -34,
-    "depth": 14,
-    "multipv": 3,
-    "best": {
-      "san": "Be6",
-      "uci": "c8e6",
-      "cp": -34
-    },
-    "cheap": {
-      "san": "exd4",
-      "uci": "e5d4",
-      "cp": -62,
-      "costCp": 28
-    },
-    "costly": {
-      "san": "Kd7",
-      "uci": "e8d7",
-      "cp": -278,
-      "costCp": 244
-    },
-    "source": {
-      "opening": "caro-kann",
-      "plies": 9,
-      "seed": "concession-probe-v1",
-      "candidate": 122,
+      "candidate": 55,
       "engine": "Stockfish 10 (stockfish.js 10.0.2 wasm)"
     }
   },
   {
     "id": "p18",
-    "fen": "r1bqnrk1/ppp1ppbp/2np2p1/4P1B1/2PP4/2N2N2/PP3PPP/R2QKB1R w KQ - 0 8",
-    "sideToMove": "w",
-    "evalCp": 79,
-    "depth": 14,
-    "multipv": 3,
+    "fen": "r3k2r/1bp1bpp1/p1pp1qnp/4p3/3PP3/2N1BN2/PPP1QPPP/R3R1K1 b kq - 5 12",
+    "sideToMove": "b",
+    "evalCp": 3,
+    "depth": 18,
     "best": {
-      "san": "h3",
-      "uci": "h2h3",
-      "cp": 79
+      "san": "O-O",
+      "uci": "e8g8",
+      "cp": 3,
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": 3
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -54
+        }
+      ]
     },
     "cheap": {
-      "san": "h4",
-      "uci": "h2h4",
-      "cp": 65,
-      "costCp": 14
+      "san": "Rd8",
+      "uci": "a8d8",
+      "cp": -23,
+      "costCp": 26,
+      "stability": {
+        "minCostCp": 18,
+        "maxCostCp": 26,
+        "spreadCp": 8
+      },
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": -23
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -72
+        }
+      ]
     },
     "costly": {
-      "san": "Ng1",
-      "uci": "f3g1",
-      "cp": -97,
-      "costCp": 176
+      "san": "O-O-O",
+      "uci": "e8c8",
+      "cp": -203,
+      "costCp": 206,
+      "stability": {
+        "minCostCp": 183,
+        "maxCostCp": 206,
+        "spreadCp": 23
+      },
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": -203
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -237
+        }
+      ]
     },
     "source": {
-      "opening": "kings-indian",
-      "plies": 8,
+      "opening": "ruy-lopez",
+      "plies": 17,
       "seed": "concession-probe-v1",
-      "candidate": 124,
+      "candidate": 56,
       "engine": "Stockfish 10 (stockfish.js 10.0.2 wasm)"
     }
   },
   {
     "id": "p19",
-    "fen": "rnbqk2r/2p1bpp1/1p3n1p/p2p4/3P4/P1N1P2P/1P1B1PP1/R2QKBNR w KQkq - 0 9",
-    "sideToMove": "w",
-    "evalCp": 51,
-    "depth": 14,
-    "multipv": 3,
+    "fen": "r1bbk1nr/pppn1ppp/8/8/2P1P3/5N2/PP3PPP/RNB1KB1R b KQkq - 2 8",
+    "sideToMove": "b",
+    "evalCp": -79,
+    "depth": 18,
     "best": {
-      "san": "Bd3",
-      "uci": "f1d3",
-      "cp": 51
+      "san": "Ngf6",
+      "uci": "g8f6",
+      "cp": -79,
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": -79
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -118
+        }
+      ]
     },
     "cheap": {
-      "san": "Nge2",
-      "uci": "g1e2",
-      "cp": 17,
-      "costCp": 34
+      "san": "c6",
+      "uci": "c7c6",
+      "cp": -118,
+      "costCp": 39,
+      "stability": {
+        "minCostCp": 36,
+        "maxCostCp": 39,
+        "spreadCp": 3
+      },
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": -118
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -154
+        }
+      ]
     },
     "costly": {
-      "san": "Rh2",
-      "uci": "h1h2",
-      "cp": -117,
-      "costCp": 168
+      "san": "Ke7",
+      "uci": "e8e7",
+      "cp": -233,
+      "costCp": 154,
+      "stability": {
+        "minCostCp": 150,
+        "maxCostCp": 154,
+        "spreadCp": 4
+      },
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": -233
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -268
+        }
+      ]
     },
     "source": {
-      "opening": "qgd",
-      "plies": 10,
+      "opening": "start",
+      "plies": 15,
       "seed": "concession-probe-v1",
-      "candidate": 132,
+      "candidate": 63,
       "engine": "Stockfish 10 (stockfish.js 10.0.2 wasm)"
     }
   },
   {
     "id": "p20",
-    "fen": "1rbqnrk1/pp1pppbp/n5p1/2pP2B1/2P5/1QN4P/PP2PPP1/R3KBNR w KQ - 5 9",
-    "sideToMove": "w",
-    "evalCp": 111,
-    "depth": 14,
-    "multipv": 3,
+    "fen": "rnb2rk1/pp3ppp/3b4/8/7P/2N1P3/PP3PP1/R1B1KB1R b KQ - 2 13",
+    "sideToMove": "b",
+    "evalCp": -59,
+    "depth": 18,
     "best": {
-      "san": "e4",
-      "uci": "e2e4",
-      "cp": 111
+      "san": "Be6",
+      "uci": "c8e6",
+      "cp": -59,
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": -59
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -87
+        }
+      ]
     },
     "cheap": {
-      "san": "Nf3",
-      "uci": "g1f3",
-      "cp": 85,
-      "costCp": 26
+      "san": "Bd7",
+      "uci": "c8d7",
+      "cp": -84,
+      "costCp": 25,
+      "stability": {
+        "minCostCp": 25,
+        "maxCostCp": 38,
+        "spreadCp": 13
+      },
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": -84
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -125
+        }
+      ]
     },
     "costly": {
-      "san": "Kd1",
-      "uci": "e1d1",
-      "cp": -141,
-      "costCp": 252
+      "san": "b5",
+      "uci": "b7b5",
+      "cp": -230,
+      "costCp": 171,
+      "stability": {
+        "minCostCp": 159,
+        "maxCostCp": 171,
+        "spreadCp": 12
+      },
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": -230
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -246
+        }
+      ]
     },
     "source": {
-      "opening": "kings-indian",
-      "plies": 10,
+      "opening": "qgd",
+      "plies": 19,
       "seed": "concession-probe-v1",
-      "candidate": 160,
+      "candidate": 69,
       "engine": "Stockfish 10 (stockfish.js 10.0.2 wasm)"
     }
   },
   {
     "id": "p21",
-    "fen": "r3k2r/pbp2pp1/1p1p1q1p/8/2PbP3/P1NB4/1P1Q1PPP/R3K2R b KQkq - 2 13",
-    "sideToMove": "b",
-    "evalCp": 130,
-    "depth": 14,
-    "multipv": 3,
+    "fen": "rnb1k2r/1pp2pp1/4pn1p/p2q4/3P4/2B1PN2/PP3PPP/R2QKB1R w KQkq a6 0 9",
+    "sideToMove": "w",
+    "evalCp": 101,
+    "depth": 18,
     "best": {
-      "san": "O-O-O",
-      "uci": "e8c8",
-      "cp": 130
+      "san": "b3",
+      "uci": "b2b3",
+      "cp": 101,
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": 101
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": 57
+        }
+      ]
     },
     "cheap": {
-      "san": "Be5",
-      "uci": "d4e5",
-      "cp": 96,
-      "costCp": 34
+      "san": "Ne5",
+      "uci": "f3e5",
+      "cp": 72,
+      "costCp": 29,
+      "stability": {
+        "minCostCp": 29,
+        "maxCostCp": 35,
+        "spreadCp": 6
+      },
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": 72
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": 22
+        }
+      ]
     },
     "costly": {
-      "san": "d5",
-      "uci": "d6d5",
-      "cp": -50,
-      "costCp": 180
+      "san": "e4",
+      "uci": "e3e4",
+      "cp": -105,
+      "costCp": 206,
+      "stability": {
+        "minCostCp": 199,
+        "maxCostCp": 206,
+        "spreadCp": 7
+      },
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": -105
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -142
+        }
+      ]
     },
     "source": {
-      "opening": "english",
-      "plies": 19,
+      "opening": "qgd",
+      "plies": 10,
       "seed": "concession-probe-v1",
-      "candidate": 161,
+      "candidate": 78,
       "engine": "Stockfish 10 (stockfish.js 10.0.2 wasm)"
     }
   },
   {
     "id": "p22",
-    "fen": "r2qk2r/pbpp1ppp/1pnb1n2/4p3/2P1P3/P1N2N2/1P1P1PPP/RBBQK2R w KQkq - 3 8",
+    "fen": "r1bq1rk1/p3ppbp/1p1p2p1/2pPn3/2P1P2P/2N1B3/PP3PP1/R2QKB1R w KQ - 0 12",
     "sideToMove": "w",
-    "evalCp": 48,
-    "depth": 14,
-    "multipv": 3,
+    "evalCp": 91,
+    "depth": 18,
     "best": {
-      "san": "O-O",
-      "uci": "e1g1",
-      "cp": 48
+      "san": "Be2",
+      "uci": "f1e2",
+      "cp": 91,
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": 91
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": 23
+        }
+      ]
     },
     "cheap": {
-      "san": "Bc2",
-      "uci": "b1c2",
-      "cp": 33,
-      "costCp": 15
+      "san": "Bf4",
+      "uci": "e3f4",
+      "cp": 51,
+      "costCp": 40,
+      "stability": {
+        "minCostCp": 23,
+        "maxCostCp": 40,
+        "spreadCp": 17
+      },
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": 51
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": 0
+        }
+      ]
     },
     "costly": {
-      "san": "Rf1",
-      "uci": "h1f1",
+      "san": "Rg1",
+      "uci": "h1g1",
       "cp": -117,
-      "costCp": 165
+      "costCp": 208,
+      "stability": {
+        "minCostCp": 198,
+        "maxCostCp": 208,
+        "spreadCp": 10
+      },
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": -117
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -175
+        }
+      ]
     },
     "source": {
-      "opening": "english",
-      "plies": 8,
+      "opening": "kings-indian",
+      "plies": 16,
       "seed": "concession-probe-v1",
-      "candidate": 170,
+      "candidate": 79,
       "engine": "Stockfish 10 (stockfish.js 10.0.2 wasm)"
     }
   },
   {
     "id": "p23",
-    "fen": "rn1qkb1r/pp2pppp/2p2nb1/8/3P4/2P3N1/PP2NPPP/R1BQKB1R b KQkq - 0 7",
+    "fen": "r1bqk2r/pp2bppp/2pp4/7P/2P3n1/2NQP3/PP3PP1/R1B1KB1R b KQkq - 0 10",
     "sideToMove": "b",
-    "evalCp": 12,
-    "depth": 14,
-    "multipv": 3,
+    "evalCp": 89,
+    "depth": 18,
     "best": {
-      "san": "Nbd7",
-      "uci": "b8d7",
-      "cp": 12
+      "san": "O-O",
+      "uci": "e8g8",
+      "cp": 89,
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": 89
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": 22
+        }
+      ]
     },
     "cheap": {
-      "san": "e6",
-      "uci": "e7e6",
-      "cp": -13,
-      "costCp": 25
+      "san": "f5",
+      "uci": "f7f5",
+      "cp": 55,
+      "costCp": 34,
+      "stability": {
+        "minCostCp": 34,
+        "maxCostCp": 35,
+        "spreadCp": 1
+      },
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": 55
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -13
+        }
+      ]
     },
     "costly": {
-      "san": "Qd5",
-      "uci": "d8d5",
-      "cp": -157,
-      "costCp": 169
+      "san": "Kd7",
+      "uci": "e8d7",
+      "cp": -96,
+      "costCp": 185,
+      "stability": {
+        "minCostCp": 185,
+        "maxCostCp": 194,
+        "spreadCp": 9
+      },
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": -96
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -172
+        }
+      ]
     },
     "source": {
-      "opening": "caro-kann",
-      "plies": 7,
+      "opening": "english",
+      "plies": 13,
       "seed": "concession-probe-v1",
-      "candidate": 176,
+      "candidate": 80,
       "engine": "Stockfish 10 (stockfish.js 10.0.2 wasm)"
     }
   },
   {
     "id": "p24",
-    "fen": "r1bqkb1r/ppp3pp/2n1p3/2Pp1p2/3Pn3/2N2N2/PPQ1PPPP/R1B1KB1R w KQkq f6 0 7",
+    "fen": "r2qk2r/pppn1p2/2b1p2p/4P1p1/3Pn3/2PQ2B1/P1P1N1PP/R3KB1R w KQkq - 3 13",
     "sideToMove": "w",
-    "evalCp": 60,
-    "depth": 14,
-    "multipv": 3,
+    "evalCp": -72,
+    "depth": 18,
     "best": {
-      "san": "e3",
-      "uci": "e2e3",
-      "cp": 60
+      "san": "O-O-O",
+      "uci": "e1c1",
+      "cp": -72,
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": -72
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -112
+        }
+      ]
     },
     "cheap": {
-      "san": "h4",
-      "uci": "h2h4",
-      "cp": 33,
-      "costCp": 27
+      "san": "a3",
+      "uci": "a2a3",
+      "cp": -105,
+      "costCp": 33,
+      "stability": {
+        "minCostCp": 23,
+        "maxCostCp": 33,
+        "spreadCp": 10
+      },
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": -105
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -135
+        }
+      ]
     },
     "costly": {
-      "san": "Ne5",
-      "uci": "f3e5",
-      "cp": -100,
-      "costCp": 160
+      "san": "Qd1",
+      "uci": "d3d1",
+      "cp": -258,
+      "costCp": 186,
+      "stability": {
+        "minCostCp": 185,
+        "maxCostCp": 186,
+        "spreadCp": 1
+      },
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": -258
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -297
+        }
+      ]
     },
     "source": {
-      "opening": "qgd",
-      "plies": 6,
+      "opening": "french",
+      "plies": 18,
       "seed": "concession-probe-v1",
-      "candidate": 177,
+      "candidate": 85,
       "engine": "Stockfish 10 (stockfish.js 10.0.2 wasm)"
     }
   },
   {
     "id": "p25",
-    "fen": "r2qkb1r/pp1b1ppp/4pn2/3n4/2pP3P/2N1P3/PP2QPP1/R1B1KBNR w KQkq - 2 11",
+    "fen": "rnb1kb1r/pp2pppp/2p2n2/8/3q4/8/PPPN1PPP/R1BQKBNR w KQkq - 0 6",
     "sideToMove": "w",
-    "evalCp": 52,
-    "depth": 14,
-    "multipv": 3,
+    "evalCp": -54,
+    "depth": 18,
     "best": {
-      "san": "Qxc4",
-      "uci": "e2c4",
-      "cp": 52
+      "san": "Ngf3",
+      "uci": "g1f3",
+      "cp": -54,
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": -54
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -106
+        }
+      ]
     },
     "cheap": {
-      "san": "Nf3",
-      "uci": "g1f3",
-      "cp": 37,
-      "costCp": 15
+      "san": "h3",
+      "uci": "h2h3",
+      "cp": -71,
+      "costCp": 17,
+      "stability": {
+        "minCostCp": 17,
+        "maxCostCp": 22,
+        "spreadCp": 5
+      },
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": -71
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -128
+        }
+      ]
     },
     "costly": {
       "san": "g3",
       "uci": "g2g3",
-      "cp": -165,
-      "costCp": 217
+      "cp": -236,
+      "costCp": 182,
+      "stability": {
+        "minCostCp": 178,
+        "maxCostCp": 182,
+        "spreadCp": 4
+      },
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": -236
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -284
+        }
+      ]
     },
     "source": {
-      "opening": "qgd",
-      "plies": 14,
+      "opening": "caro-kann",
+      "plies": 4,
       "seed": "concession-probe-v1",
-      "candidate": 186,
+      "candidate": 86,
       "engine": "Stockfish 10 (stockfish.js 10.0.2 wasm)"
     }
   },
   {
     "id": "p26",
-    "fen": "rnbq1rk1/ppp1ppbp/6p1/8/3PP3/2P2N2/P3BPPP/R1BQK2R b KQ - 2 8",
+    "fen": "r2qk2r/1p1n1pp1/2pbbp1p/p7/2PP4/3B1N1P/PP3PP1/R1BQK2R b KQkq - 0 12",
     "sideToMove": "b",
-    "evalCp": -48,
-    "depth": 14,
-    "multipv": 3,
+    "evalCp": 20,
+    "depth": 18,
     "best": {
-      "san": "b6",
-      "uci": "b7b6",
-      "cp": -48
+      "san": "Bb4+",
+      "uci": "d6b4",
+      "cp": 20,
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": 20
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -26
+        }
+      ]
     },
     "cheap": {
-      "san": "Bg4",
-      "uci": "c8g4",
-      "cp": -81,
-      "costCp": 33
+      "san": "Bc7",
+      "uci": "d6c7",
+      "cp": 0,
+      "costCp": 20,
+      "stability": {
+        "minCostCp": 20,
+        "maxCostCp": 39,
+        "spreadCp": 19
+      },
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": 0
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -65
+        }
+      ]
     },
     "costly": {
-      "san": "g5",
-      "uci": "g6g5",
-      "cp": -273,
-      "costCp": 225
+      "san": "Rf8",
+      "uci": "h8f8",
+      "cp": -196,
+      "costCp": 216,
+      "stability": {
+        "minCostCp": 216,
+        "maxCostCp": 247,
+        "spreadCp": 31
+      },
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": -196
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -273
+        }
+      ]
     },
     "source": {
-      "opening": "kings-indian",
-      "plies": 9,
+      "opening": "caro-kann",
+      "plies": 17,
       "seed": "concession-probe-v1",
-      "candidate": 187,
+      "candidate": 95,
       "engine": "Stockfish 10 (stockfish.js 10.0.2 wasm)"
     }
   },
   {
     "id": "p27",
-    "fen": "r2qk1nr/1pp3pp/pbp1bp2/4p3/P3P3/2NP1N1P/1PP2PP1/R1BQK2R b KQkq - 0 9",
-    "sideToMove": "b",
-    "evalCp": 45,
-    "depth": 14,
-    "multipv": 3,
+    "fen": "r1bq1rk1/pppnnppp/8/3pP3/3P4/5N2/P1P2PPP/R1BQKB1R w KQ - 0 11",
+    "sideToMove": "w",
+    "evalCp": 120,
+    "depth": 18,
     "best": {
-      "san": "Ne7",
-      "uci": "g8e7",
-      "cp": 45
+      "san": "Bd3",
+      "uci": "f1d3",
+      "cp": 120,
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": 120
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": 63
+        }
+      ]
     },
     "cheap": {
-      "san": "Bc5",
-      "uci": "b6c5",
-      "cp": 29,
-      "costCp": 16
+      "san": "Be2",
+      "uci": "f1e2",
+      "cp": 86,
+      "costCp": 34,
+      "stability": {
+        "minCostCp": 29,
+        "maxCostCp": 34,
+        "spreadCp": 5
+      },
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": 86
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": 34
+        }
+      ]
     },
     "costly": {
-      "san": "f5",
-      "uci": "f6f5",
-      "cp": -172,
-      "costCp": 217
+      "san": "Rg1",
+      "uci": "h1g1",
+      "cp": -65,
+      "costCp": 185,
+      "stability": {
+        "minCostCp": 185,
+        "maxCostCp": 205,
+        "spreadCp": 20
+      },
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": -65
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -142
+        }
+      ]
     },
     "source": {
-      "opening": "ruy-lopez",
-      "plies": 11,
+      "opening": "french",
+      "plies": 14,
       "seed": "concession-probe-v1",
-      "candidate": 200,
+      "candidate": 103,
       "engine": "Stockfish 10 (stockfish.js 10.0.2 wasm)"
     }
   },
   {
     "id": "p28",
-    "fen": "rnb1kb1r/pp3ppp/1qp2B2/3P4/3Pp3/2N2N2/PPP2PPP/R2QKB1R b KQkq - 0 7",
-    "sideToMove": "b",
-    "evalCp": -125,
-    "depth": 14,
-    "multipv": 3,
+    "fen": "rnbqk2r/ppp2pbp/4pnp1/3p4/2PP4/2N2N1P/PP2PPP1/R1BQKB1R w KQkq - 0 6",
+    "sideToMove": "w",
+    "evalCp": 81,
+    "depth": 18,
     "best": {
-      "san": "exf3",
-      "uci": "e4f3",
-      "cp": -125
+      "san": "Bg5",
+      "uci": "c1g5",
+      "cp": 81,
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": 81
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": 20
+        }
+      ]
     },
     "cheap": {
-      "san": "gxf6",
-      "uci": "g7f6",
-      "cp": -142,
-      "costCp": 17
+      "san": "e3",
+      "uci": "e2e3",
+      "cp": 47,
+      "costCp": 34,
+      "stability": {
+        "minCostCp": 34,
+        "maxCostCp": 37,
+        "spreadCp": 3
+      },
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": 47
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -17
+        }
+      ]
     },
     "costly": {
-      "san": "Bg4",
-      "uci": "c8g4",
-      "cp": -279,
-      "costCp": 154
+      "san": "Kd2",
+      "uci": "e1d2",
+      "cp": -158,
+      "costCp": 239,
+      "stability": {
+        "minCostCp": 216,
+        "maxCostCp": 239,
+        "spreadCp": 23
+      },
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": -158
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -196
+        }
+      ]
     },
     "source": {
-      "opening": "start",
-      "plies": 13,
+      "opening": "kings-indian",
+      "plies": 4,
       "seed": "concession-probe-v1",
-      "candidate": 207,
+      "candidate": 106,
       "engine": "Stockfish 10 (stockfish.js 10.0.2 wasm)"
     }
   },
   {
     "id": "p29",
-    "fen": "2r1kb1r/pp1b1pp1/1q1ppn1p/n7/P1B1P3/1PN5/2PNQPPP/R1B2RK1 b k - 4 12",
+    "fen": "r1bqk2r/pp3pp1/1n2p2p/4P3/1b1PpN2/8/PP2BPPP/R1BQ1K1R b kq - 4 12",
     "sideToMove": "b",
-    "evalCp": -8,
-    "depth": 14,
-    "multipv": 3,
+    "evalCp": 40,
+    "depth": 18,
     "best": {
-      "san": "a6",
-      "uci": "a7a6",
-      "cp": -8
+      "san": "Bd7",
+      "uci": "c8d7",
+      "cp": 40,
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": 40
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -26
+        }
+      ]
     },
     "cheap": {
-      "san": "Qd4",
-      "uci": "b6d4",
-      "cp": -25,
-      "costCp": 17
+      "san": "a6",
+      "uci": "a7a6",
+      "cp": -2,
+      "costCp": 42,
+      "stability": {
+        "minCostCp": 11,
+        "maxCostCp": 42,
+        "spreadCp": 31
+      },
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": -2
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -37
+        }
+      ]
     },
     "costly": {
-      "san": "Rc6",
-      "uci": "c8c6",
-      "cp": -225,
-      "costCp": 217
+      "san": "e3",
+      "uci": "e4e3",
+      "cp": -113,
+      "costCp": 153,
+      "stability": {
+        "minCostCp": 153,
+        "maxCostCp": 190,
+        "spreadCp": 37
+      },
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": -113
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -216
+        }
+      ]
     },
     "source": {
-      "opening": "sicilian",
+      "opening": "french",
       "plies": 17,
       "seed": "concession-probe-v1",
-      "candidate": 246,
+      "candidate": 112,
       "engine": "Stockfish 10 (stockfish.js 10.0.2 wasm)"
     }
   },
   {
     "id": "p30",
-    "fen": "rnbq1rk1/ppp1ppbp/3p1np1/8/2PP4/2N1PN1P/PP3PP1/R1BQKB1R b KQ - 1 6",
+    "fen": "r2qk2r/ppp2ppp/2n1bn2/2Pp4/1b1P4/2NBBN2/PP3PPP/R2QK2R b KQkq - 0 9",
     "sideToMove": "b",
-    "evalCp": -9,
-    "depth": 14,
-    "multipv": 3,
+    "evalCp": -73,
+    "depth": 18,
     "best": {
-      "san": "e5",
-      "uci": "e7e5",
-      "cp": -9
+      "san": "O-O",
+      "uci": "e8g8",
+      "cp": -73,
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": -73
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -99
+        }
+      ]
     },
     "cheap": {
-      "san": "Re8",
-      "uci": "f8e8",
-      "cp": -20,
-      "costCp": 11
+      "san": "Ne4",
+      "uci": "f6e4",
+      "cp": -83,
+      "costCp": 10,
+      "stability": {
+        "minCostCp": 10,
+        "maxCostCp": 11,
+        "spreadCp": 1
+      },
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": -83
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -110
+        }
+      ]
     },
     "costly": {
-      "san": "g5",
-      "uci": "g6g5",
-      "cp": -172,
-      "costCp": 163
+      "san": "Kd7",
+      "uci": "e8d7",
+      "cp": -284,
+      "costCp": 211,
+      "stability": {
+        "minCostCp": 208,
+        "maxCostCp": 211,
+        "spreadCp": 3
+      },
+      "measurements": [
+        {
+          "method": "multipv",
+          "depth": 18,
+          "cp": -284
+        },
+        {
+          "method": "play",
+          "depth": 18,
+          "cp": -307
+        }
+      ]
     },
     "source": {
-      "opening": "kings-indian",
-      "plies": 5,
+      "opening": "english",
+      "plies": 11,
       "seed": "concession-probe-v1",
-      "candidate": 250,
+      "candidate": 134,
       "engine": "Stockfish 10 (stockfish.js 10.0.2 wasm)"
     }
   }
