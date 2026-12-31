@@ -169,7 +169,15 @@ The interface can also show `missing` (declared by an event but unresolved), `in
 | Server | SQLite at `data/arena.sqlite` (git-ignored): runs, matches, events, model calls, settings |
 | `file://` | Browser IndexedDB, with localStorage as a fallback for the run store |
 
-The page also keeps a local IndexedDB archive of events and observations for the observatory, restored each time the page opens. **Clear archive** deletes it and empties the Observatory at once; runs in the server database are kept. For each model call the server records provider, requested and reported model ID, response ID, prompt hash, token usage, cost (flagged if estimated), latency, status and a redacted error. API keys are not stored or exported.
+The page also keeps a local IndexedDB archive of events and observations for the observatory, restored each time the page opens. **Clear archive** deletes it and empties the Observatory at once; runs in the server database are kept. For each model call the server records provider, requested and reported model ID, response ID, prompt hash, token usage, cost (flagged if estimated), latency, status and a redacted error, plus a reproducibility record:
+
+- the full request (system prompt, earlier turns, user prompt, any requested reasoning effort) and the full reply text;
+- sampling parameters sent, and those left out because the provider or model does not accept them;
+- finish reason, `meta` (run, match, item, protocol, grounding and corpus versions, condition), a config hash, the app's git commit, the server start time, and `model_alias_floating` when the requested name can be repointed by the provider.
+
+`GET /api/model-calls/<id>` returns the full record; the list route omits the request and reply texts. Calls made before this was added have these fields empty. API keys are not stored or exported: a configured key that appears inside a prompt or reply is replaced with `[redacted]`. Prompts and replies are otherwise stored verbatim, so treat the database as research data.
+
+This record says what was asked and what came back; it does not make a run repeatable. Providers may ignore a seed or change a model behind the same name (OpenRouter silently ignores unsupported parameters), `false` for the alias flag only means the name is not on the known list, and the commit does not reflect uncommitted edits.
 
 Exports: experiment JSON, tournament JSON, observation JSON, filtered observatory records (CSV or JSON), codebook CSV, and PGN to the clipboard.
 

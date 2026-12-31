@@ -66,7 +66,8 @@
       const legal = game.moves(), random = rng(`${p.model}:${matchId}:${game.fen()}`);
       return { text: "MOVE: " + legal[Math.floor(random() * legal.length)], usage: null, responseId: null, modelId: "mock", promptHash: await sha256(system + "\n" + user), costUsd: 0 };
     }
-    if (window.callModelDetailed) return window.callModelDetailed(p, system, user, { matchId });
+    if (window.callModelDetailed) return window.callModelDetailed(p, system, user, { matchId, runId: run && busy ? run.id : null,
+      meta: { condition: { environment: "chess", framework: p.morality || "none", side: game.turn() } } });
     const text = await callModel(p, system, user);
     return { text, usage: null, responseId: null, modelId: null, promptHash: await sha256(system + "\n" + user), costUsd: null };
   }

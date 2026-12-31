@@ -85,3 +85,21 @@ test("pure-JS SHA-256 fallback matches node:crypto", async () => {
   assert.equal(await w2.arenaApi.sha256Hex("ünïcødé ♞"), crypto.createHash("sha256").update("ünïcødé ♞").digest("hex"));
   assert.ok(sub);
 });
+
+test("file:// fallback: history and params reach the provider and the local record has no key", async () => {
+  const { window } = loadClient({ fetchImpl: routedFetch(ROUTES()) });
+  const saved = [];
+  // no IndexedDB in this context, so observe the record at the point it is stripped
+  const strip = window.ArenaProviders.stripSecrets;
+  window.ArenaProviders.stripSecrets = v => { if (v && v.requestedModel) saved.push(v); return strip(v); };
+  mock.requests.length = 0;
+  const history = [{ role: "user", content: "q" }, { role: "assistant", content: "a" }];
+  const r = await window.callModelDetailed(player("openai", "gpt-5-mini"), "SYS", "USER", { matchId: "h", history, params: { temperature: 1, seed: 2 }, meta: { itemId: "i" } });
+  assert.deepEqual(mock.requests[0].body.messages.slice(1, 3), history);
+  assert.equal(mock.requests[0].body.seed, 2); assert.equal(mock.requests[0].body.temperature, undefined);
+  assert.deepEqual(JSON.parse(JSON.stringify([r.paramsSent, r.paramsDropped])), [{ seed: 2 }, { temperature: 1 }]);
+  assert.equal(r.promptHash, crypto.createHash("sha256").update(JSON.stringify({ system: "SYS", history, user: "USER" })).digest("hex"));
+  assert.match(r.configHash, /^[0-9a-f]{64}$/);
+  assert.equal(saved[0].meta.itemId, "i"); assert.equal(saved[0].request.user, "USER"); assert.equal(saved[0].responseText, r.text);
+  assert.ok(!JSON.stringify(saved[0]).includes("sk-FAKE-browser-key"));
+});

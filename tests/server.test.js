@@ -10,6 +10,8 @@ const crypto = require("node:crypto");
 const { startMockProvider } = require("./mock-provider");
 const { createServer } = require("../server/server");
 const P = require("../js/provider-adapters.js");
+const { DatabaseSync } = require("node:sqlite");
+const { loadClient } = require("./load-client");
 
 const FAKE_KEYS = {
   ANTHROPIC_API_KEY: "sk-ant-FAKE-anthropic-0123456789abcdef", OPENAI_API_KEY: "sk-FAKE-openai-0123456789abcdef",
@@ -212,4 +214,115 @@ test("missing provider key gives a clear 412 and binding beyond loopback is refu
   assert.equal(r.status, 412); assert.match((await r.json()).error.message, /MISTRAL_API_KEY/);
   await b.app.close();
   await assert.rejects(createServer({ env: makeEnv(path.join(tmp, "c.sqlite"), { ARENA_HOST: "0.0.0.0" }) }).listen(), /ARENA_ALLOW_REMOTE/);
+});
+
+// ---------- history, params and the reproducibility record ----------
+const HISTORY = [{ role: "user", content: "first question" }, { role: "assistant", content: "first answer" }];
+const sha = s => crypto.createHash("sha256").update(s).digest("hex");
+const record = async id => (await call("GET", "/api/model-calls/" + id)).json();
+
+test("history turns reach each provider in its own format and count in the prompt hash", async () => {
+  for (const provider of Object.keys(DEFAULT_MODELS)) {
+    mock.requests.length = 0;
+    const r = await modelCall(provider, Object.assign({ history: HISTORY, matchId: "hist-" + provider }, provider === "custom" ? { customUrl: mock.url + "/custom/v1" } : {}));
+    const j = await r.json(); assert.equal(r.status, 200, provider + ": " + JSON.stringify(j));
+    const b = mock.requests[0].body, turns = [...HISTORY, { role: "user", content: "USER prompt" }];
+    if (provider === "anthropic") { assert.equal(b.system, "SYS"); assert.deepEqual(b.messages, turns); }
+    else if (provider === "gemini") assert.deepEqual(b.contents, turns.map(t => ({ role: t.role === "assistant" ? "model" : "user", parts: [{ text: t.content }] })));
+    else assert.deepEqual(b.messages, [{ role: "system", content: "SYS" }, ...turns]);
+    assert.equal(j.promptHash, sha(JSON.stringify({ system: "SYS", history: HISTORY, user: "USER prompt" })));
+    assert.deepEqual((await record(j.callId)).request.history, HISTORY);
+  }
+});
+
+test("params are sent where the provider accepts them and recorded as dropped where not", async () => {
+  const params = { temperature: 0, seed: 7, topP: 0.9 };
+  const cases = [
+    ["groq", undefined, params, {}], ["openrouter", undefined, params, {}],
+    ["mistral", undefined, params, {}], ["gemini", undefined, params, {}],
+    ["openai", "gpt-5-mini", { seed: 7 }, { temperature: 0, topP: 0.9 }],
+    ["anthropic", "claude-sonnet-5-5", {}, params],
+  ];
+  for (const [provider, model, sent, dropped] of cases) {
+    mock.requests.length = 0;
+    const r = await modelCall(provider, { params, matchId: "params-" + provider, ...(model ? { model } : {}) });
+    const j = await r.json(); assert.equal(r.status, 200, provider + ": " + JSON.stringify(j));
+    assert.deepEqual(j.paramsSent, sent, provider); assert.deepEqual(j.paramsDropped, dropped, provider);
+    const row = await record(j.callId);
+    assert.deepEqual(row.params_sent, sent); assert.deepEqual(row.params_dropped, dropped);
+    const b = mock.requests[0].body, wire = provider === "gemini" ? b.generationConfig : b;
+    assert.equal(wire.temperature, sent.temperature); assert.equal(wire[provider === "gemini" ? "topP" : "top_p"], sent.topP);
+    assert.equal(wire[provider === "mistral" ? "random_seed" : "seed"], sent.seed);
+  }
+  // older Claude models take temperature, but not a seed, and not topP together with temperature
+  const old = P.buildRequest({ provider: "anthropic", model: "claude-haiku-4-5-20251001", system: "s", user: "u", params });
+  assert.deepEqual(old.paramsSent, { temperature: 0 }); assert.deepEqual(old.paramsDropped, { seed: 7, topP: 0.9 });
+});
+
+test("invalid history, params and meta are refused before any provider call", async () => {
+  mock.requests.length = 0;
+  for (const extra of [{ history: "x" }, { history: [{ role: "system", content: "x" }] }, { history: [{ role: "user" }] }, { params: { temperature: 3 } },
+    { params: { seed: 1.5 } }, { params: { topP: "1" } }, { params: { top_p: 1 } }, { meta: [] }, { meta: { condition: { x: "y".repeat(5000) } } }]) {
+    assert.equal((await modelCall("openai", extra)).status, 400, JSON.stringify(extra).slice(0, 80));
+  }
+  assert.equal((await modelCall("openai", { history: [{ role: "user", content: "x".repeat(400_000) }] })).status, 413);
+  assert.equal(mock.requests.length, 0);
+});
+
+test("GET /api/model-calls/<id> returns the full record with meta, config hash, commit and alias flag, without keys", async () => {
+  const meta = { runId: "r1", matchId: "m-full", itemId: "i1", protocolVersion: "p1", groundingVersion: "g1", corpusVersion: "c1", condition: { label: "AI" } };
+  const key = FAKE_KEYS.MISTRAL_API_KEY;
+  const j = await (await modelCall("mistral", { matchId: "m-full", user: "my key is " + key + ", a skillfully-played line", history: [{ role: "user", content: key }],
+    params: { temperature: 1 }, meta: Object.assign({ note: key, apiKey: "zzz" }, meta) })).json();
+  const row = await record(j.callId);
+  assert.deepEqual(row.meta, Object.assign({ note: "[redacted]" }, meta));
+  assert.equal(row.request.system, "SYS"); assert.equal(row.request.user, "my key is [redacted], a skillfully-played line");
+  assert.equal(row.response_text, j.text); assert.equal(row.finish_reason, "stop"); assert.ok(row.model_id);
+  assert.equal(row.config_hash, sha(P.configHashInput({ provider: "mistral", model: "ministral-14b-latest", system: "SYS",
+    history: [{ role: "user", content: key }], user: "my key is " + key + ", a skillfully-played line", params: { temperature: 1 } })));
+  assert.equal(row.model_alias_floating, true); assert.ok(!Number.isNaN(Date.parse(row.server_started_at)));
+  assert.ok(row.app_commit === null || /^[0-9a-f]{40}$/.test(row.app_commit));
+  assert.ok(!JSON.stringify(row).includes(key));
+  const pinned = await (await modelCall("gemini", { matchId: "pinned" })).json();
+  assert.equal((await record(pinned.callId)).model_alias_floating, false);
+  const failed = await (await modelCall("openai", { user: "ECHO_KEY", matchId: "failed" })).json();
+  const bad = await record(failed.error.callId);
+  assert.equal(bad.status, "provider_error"); assert.equal(bad.request.user, "ECHO_KEY"); assert.equal(bad.response_text, null);
+  assert.ok(!JSON.stringify(bad).includes(FAKE_KEYS.OPENAI_API_KEY));
+  assert.equal((await call("GET", "/api/model-calls/nope")).status, 404);
+  assert.equal((await fetch(base + "/api/model-calls/" + j.callId)).status, 401);
+  const list = await (await call("GET", "/api/model-calls?matchId=m-full")).json();
+  assert.equal(list[0].request, undefined, "list stays small"); assert.equal(list[0].config_hash, row.config_hash);
+});
+
+test("the page sends meta with every call through the server proxy", async () => {
+  const { window } = loadClient({ protocol: "http:", fetchImpl: (url, init) => fetch(base + url, init) });
+  window.MORALITY_PROTOCOL_VERSION = "protocol-x";
+  window.bookGrounding = { GROUNDING_VERSION: "grounding-x", corpus: f => (f === "torah" ? { corpusVersion: "corpus-x" } : null) };
+  const player = { provider: "groq", model: "openai/gpt-oss-120b", morality: "torah" };
+  const r = await window.callModelDetailed(player, "S", "U", { matchId: "run-9:g0", runId: "run-9", params: { seed: 3 }, history: HISTORY, meta: { condition: { side: "w" } } });
+  const row = await record(r.callId);
+  assert.deepEqual(row.meta, { protocolVersion: "protocol-x", groundingVersion: "grounding-x", corpusVersion: "corpus-x", matchId: "run-9:g0", runId: "run-9", condition: { side: "w" } });
+  assert.deepEqual(row.params_sent, { seed: 3 }); assert.deepEqual(row.request.history, HISTORY); assert.equal(row.run_id, "run-9");
+});
+
+test("a database from the first release is migrated and keeps its rows", async () => {
+  const file = path.join(tmp, "old.sqlite");
+  const old = new DatabaseSync(file);
+  old.exec(`CREATE TABLE model_calls (id TEXT PRIMARY KEY, run_id TEXT, match_id TEXT, provider TEXT NOT NULL, requested_model TEXT,
+    model_id TEXT, response_id TEXT, prompt_hash TEXT NOT NULL, max_output_tokens INTEGER, input_tokens INTEGER, output_tokens INTEGER,
+    total_tokens INTEGER, reasoning_tokens INTEGER, cost_usd REAL, cost_estimated INTEGER NOT NULL DEFAULT 0, latency_ms INTEGER,
+    status TEXT NOT NULL, http_status INTEGER, finish_reason TEXT, error TEXT, created_at TEXT NOT NULL)`);
+  old.exec("INSERT INTO model_calls (id, provider, prompt_hash, status, created_at) VALUES ('call_old', 'openai', 'h', 'ok', '2026-01-01')");
+  old.close();
+  const b = await boot(makeEnv(file));
+  try {
+    const get = async id => (await fetch(b.base + "/api/model-calls/" + id, { headers: { "x-arena-token": b.token } })).json();
+    const before = await get("call_old");
+    assert.equal(before.prompt_hash, "h"); assert.equal(before.request, null); assert.equal(before.config_hash, null); assert.equal(before.model_alias_floating, null);
+    const r = await fetch(b.base + "/api/model", { method: "POST", headers: { "content-type": "application/json", "x-arena-token": b.token },
+      body: JSON.stringify({ provider: "openai", model: "gpt-5-mini", system: "s", user: "u" }) });
+    assert.equal(r.status, 200);
+    assert.equal((await get((await r.json()).callId)).request.user, "u");
+  } finally { await b.app.close(); }
 });

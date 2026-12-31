@@ -16,6 +16,7 @@ const http = require("node:http");
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
+const { execFileSync } = require("node:child_process");
 const { loadEnvFile } = require("./env");
 const { openDatabase } = require("./db");
 const P = require("../js/provider-adapters.js");
@@ -52,6 +53,12 @@ function loadConfig(env) {
   };
 }
 
+/** Commit of the running code, or null outside a git checkout. Uncommitted edits are not reflected. */
+function appCommit() {
+  try { return execFileSync("git", ["rev-parse", "HEAD"], { cwd: ROOT, stdio: ["ignore", "pipe", "ignore"], timeout: 5000 }).toString().trim() || null; }
+  catch { return null; }
+}
+
 class HttpError extends Error {
   constructor(status, name, message, extra) { super(message); this.status = status; this.name = name; this.extra = extra; }
 }
@@ -70,6 +77,14 @@ function createServer(options = {}) {
   const db = options.db || openDatabase(cfg.dbFile);
   const token = crypto.randomBytes(24).toString("hex");
   const reservations = { total: 0, byMatch: new Map() };
+  const commit = appCommit(), startedAt = new Date().toISOString(); // stamped on every model call
+  // Stored prompts and replies must stay verbatim, so only the configured keys themselves are removed from them
+  // (the key-shape patterns used for error messages also match ordinary words).
+  const scrub = v => {
+    if (typeof v === "string") return secretList().reduce((s, k) => (k.length >= 6 ? s.split(k).join("[redacted]") : s), v);
+    if (Array.isArray(v)) return v.map(scrub);
+    return v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [scrub(k), scrub(x)])) : v;
+  };
   const log = (...a) => { if (!cfg.quiet) console.log(new Date().toISOString(), ...a.map(x => redact(String(x)))); };
 
   function pricing() {
@@ -140,23 +155,51 @@ function createServer(options = {}) {
     return { provider, baseUrl: cfg.baseUrls[provider], key };
   }
 
+  const isObject = v => v !== null && typeof v === "object" && !Array.isArray(v);
+  const bad = message => new HttpError(400, "BadRequest", message);
+  function readHistory(history) {
+    if (history == null) return [];
+    if (!Array.isArray(history) || history.length > 200) throw bad("history must be an array of at most 200 turns");
+    return history.map(t => {
+      if (!isObject(t) || (t.role !== "user" && t.role !== "assistant") || typeof t.content !== "string") throw bad('history turns must be {role: "user"|"assistant", content: string}');
+      return { role: t.role, content: t.content };
+    });
+  }
+  function readParams(params) {
+    if (params == null) return {};
+    if (!isObject(params) || Object.keys(params).some(k => !P.PARAM_NAMES.includes(k))) throw bad("params may only contain " + P.PARAM_NAMES.join(", "));
+    const within = (v, max) => typeof v === "number" && v >= 0 && v <= max;
+    if (params.temperature !== undefined && !within(params.temperature, 2)) throw bad("params.temperature must be a number from 0 to 2");
+    if (params.topP !== undefined && !within(params.topP, 1)) throw bad("params.topP must be a number from 0 to 1");
+    if (params.seed !== undefined && !Number.isSafeInteger(params.seed)) throw bad("params.seed must be an integer");
+    return params;
+  }
+  function readMeta(meta) {
+    if (meta == null) return null;
+    if (!isObject(meta)) throw bad("meta must be an object");
+    if (Buffer.byteLength(JSON.stringify(meta)) > 4096) throw bad("meta is over 4 KB");
+    return meta;
+  }
+
   async function handleModel(req, res) {
     const body = await readJson(req, 1_000_000);
     const { model, system, user } = body;
     if (typeof system !== "string" || typeof user !== "string") throw new HttpError(400, "BadRequest", "system and user must be strings");
-    if (system.length + user.length > 400_000) throw new HttpError(413, "BadRequest", "Prompt too large");
+    const history = readHistory(body.history), params = readParams(body.params), meta = readMeta(body.meta);
+    if (system.length + user.length + history.reduce((n, t) => n + t.content.length, 0) > 400_000) throw new HttpError(413, "BadRequest", "Prompt too large");
     if (!P.MODEL_NAME_RE.test(String(model || ""))) throw new HttpError(400, "BadRequest", "Invalid model name");
     const target = resolveTarget(body);
     const matchId = body.matchId == null ? null : strOrNull(body.matchId), runId = body.runId == null ? null : strOrNull(body.runId);
-    const promptHash = crypto.createHash("sha256").update(P.promptHashInput(system, user)).digest("hex");
+    const promptHash = crypto.createHash("sha256").update(P.promptHashInput(system, user, history)).digest("hex");
+    const configHash = crypto.createHash("sha256").update(P.configHashInput({ provider: target.provider, model, system, history, user, params })).digest("hex");
     let request;
-    try { request = P.buildRequest({ provider: target.provider, model, system, user, key: target.key, baseUrl: target.baseUrl, maxOutputTokens: body.maxOutputTokens, reasoningEffort: body.reasoningEffort, limits: cfg.outputLimits }); }
+    try { request = P.buildRequest({ provider: target.provider, model, system, user, history, params, key: target.key, baseUrl: target.baseUrl, maxOutputTokens: body.maxOutputTokens, reasoningEffort: body.reasoningEffort, limits: cfg.outputLimits }); }
     catch (e) { throw new HttpError(400, "BadRequest", e.message); }
 
     // Spend gate: reserve the worst case (estimated input + full output cap) before calling.
     const table = pricing(), price = P.lookupPrice(table, target.provider, model);
     if (!price && !table.allowUnpriced) throw new HttpError(402, "SpendLimitError", `No price for ${target.provider}/${model} in server/pricing.json; add one (or set allowUnpriced) before spending`, { scope: "pricing" });
-    const worst = P.worstCaseCostUsd(price, system, user, request.maxOutputTokens) || 0;
+    const worst = P.worstCaseCostUsd(price, system, user, request.maxOutputTokens, history) || 0;
     const l = limits(), s = db.spend(matchId), matchKey = matchId || "";
     const matchReserved = reservations.byMatch.get(matchKey) || 0;
     if (s.totalUsd + reservations.total + worst > l.totalUsd + 1e-12)
@@ -167,7 +210,9 @@ function createServer(options = {}) {
 
     const callId = "call_" + crypto.randomUUID();
     const started = Date.now();
-    const record = { id: callId, runId, matchId, provider: target.provider, requestedModel: model, promptHash, maxOutputTokens: request.maxOutputTokens };
+    const record = { id: callId, runId, matchId, provider: target.provider, requestedModel: model, promptHash, maxOutputTokens: request.maxOutputTokens,
+      request: scrub({ system, history, user, reasoningEffort: body.reasoningEffort ?? null }), paramsSent: request.paramsSent, paramsDropped: request.paramsDropped,
+      meta: scrub(P.stripSecrets(meta)), configHash, appCommit: commit, serverStartedAt: startedAt, modelAliasFloating: P.isFloatingAlias(model) };
     try {
       let r, j, rawText;
       try {
@@ -196,10 +241,10 @@ function createServer(options = {}) {
       const latencyMs = Date.now() - started;
       const rawReasoning = parsed.reasoning ? redact(parsed.reasoning) : null;
       db.recordModelCall(Object.assign(record, { modelId: parsed.modelId, responseId: parsed.responseId, usage: parsed.usage, costUsd: cost, costEstimated,
-        latencyMs, status: "ok", httpStatus: r.status, finishReason: parsed.finishReason, rawReasoning }));
+        latencyMs, status: "ok", httpStatus: r.status, finishReason: parsed.finishReason, rawReasoning, responseText: scrub(parsed.text) }));
       send(res, 200, { text: parsed.text, usage: parsed.usage, responseId: parsed.responseId, modelId: parsed.modelId, requestedModel: model,
         promptHash, costUsd: cost, costEstimated, priced: !!price, provider: target.provider, latencyMs, finishReason: parsed.finishReason,
-        maxOutputTokens: request.maxOutputTokens, callId, matchId, runId, rawReasoning, via: "server-proxy", spend: spendSnapshot(matchId), raw: P.stripSecrets(j) });
+        maxOutputTokens: request.maxOutputTokens, callId, matchId, runId, rawReasoning, configHash, paramsSent: request.paramsSent, paramsDropped: request.paramsDropped, via: "server-proxy", spend: spendSnapshot(matchId), raw: P.stripSecrets(j) });
     } finally {
       reservations.total = Math.max(0, reservations.total - worst);
       const left = (reservations.byMatch.get(matchKey) || 0) - worst;
@@ -239,6 +284,12 @@ function createServer(options = {}) {
     }
     if (parts[0] === "model-calls" && parts.length === 1 && m === "GET")
       return send(res, 200, db.listModelCalls({ runId: strOrNull(url.searchParams.get("runId")), matchId: strOrNull(url.searchParams.get("matchId")), limit: Math.min(5000, Number(url.searchParams.get("limit")) || 500) }));
+    if (parts[0] === "model-calls" && parts.length === 2 && m === "GET") {
+      const id = decodeURIComponent(parts[1]);
+      if (!idOk(id)) throw new HttpError(400, "BadRequest", "Invalid model call id");
+      const record = db.getModelCall(id);
+      return record ? send(res, 200, record) : send(res, 404, { error: { name: "NotFound", message: "No such model call" } });
+    }
     if (parts[0] === "runs") {
       if (parts.length === 1 && m === "GET") return send(res, 200, db.listRuns());
       const id = decodeURIComponent(parts[1] || "");

@@ -88,7 +88,7 @@
     } catch { /* insecure context: fall through */ }
     return sha256Fallback(str);
   }
-  const promptHash = (system, user) => sha256Hex(P.promptHashInput(system, user));
+  const promptHash = (system, user, history) => sha256Hex(P.promptHashInput(system, user, history));
 
   // ---------- storage helpers ----------
   const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } };
@@ -139,9 +139,23 @@
   // Optional override ("low" | "medium" | "high" | "off"); unset means the default (server: ARENA_REASONING_EFFORT).
   const reasoningEffort = (p, opts) => opts.reasoningEffort ?? p.reasoningEffort ?? window.arenaReasoningEffort;
 
+  /** Which protocol, grounding and book corpus produced this prompt; stored with the call. */
+  function callMeta(p, opts, matchId) {
+    const grounding = window.bookGrounding;
+    const book = p.morality && p.morality !== "none" ? grounding?.corpus?.(p.morality) : null;
+    return Object.assign({
+      // index.html declares this with const, which other scripts see by name but not as a window property.
+      protocolVersion: typeof MORALITY_PROTOCOL_VERSION === "string" ? MORALITY_PROTOCOL_VERSION : window.MORALITY_PROTOCOL_VERSION ?? null,
+      groundingVersion: grounding?.GROUNDING_VERSION ?? null,
+      corpusVersion: book ? book.corpusVersion || "book-corpus-v1" : null,
+      matchId, runId: opts.runId ?? null,
+    }, opts.meta);
+  }
+
   async function callViaServer(p, system, user, opts) {
     const matchId = defaultMatchId(opts);
-    const body = { provider: p.provider, model: p.model, system, user, matchId, runId: opts.runId ?? null, maxOutputTokens: opts.maxOutputTokens };
+    const body = { provider: p.provider, model: p.model, system, user, matchId, runId: opts.runId ?? null, maxOutputTokens: opts.maxOutputTokens,
+      history: opts.history, params: opts.params, meta: callMeta(p, opts, matchId) };
     const effort = reasoningEffort(p, opts); if (effort) body.reasoningEffort = effort;
     if (p.provider === "custom") body.customUrl = p.url;
     // p.key is deliberately never sent: the server uses its own key.
@@ -155,12 +169,14 @@
     if (p.provider === "custom" && !(typeof validateCustomEndpoint === "function" ? validateCustomEndpoint(p.url) : /^https?:\/\//.test(p.url || "")))
       throw new Error("Custom endpoint must be an http(s) base URL without credentials or fragments");
     if (!p.key && p.provider !== "custom") throw new Error("No API key entered for " + p.provider);
-    const hash = await promptHash(system, user);
-    const req = P.buildRequest({ provider: p.provider, model: p.model, system, user, key: p.key, baseUrl: p.provider === "custom" ? p.url : null, browser: true, maxOutputTokens: opts.maxOutputTokens, reasoningEffort: reasoningEffort(p, opts) });
+    const history = opts.history || [], params = opts.params || {};
+    const hash = await promptHash(system, user, history);
+    const configHash = await sha256Hex(P.configHashInput({ provider: p.provider, model: p.model, system, history, user, params }));
+    const req = P.buildRequest({ provider: p.provider, model: p.model, system, user, history, params, key: p.key, baseUrl: p.provider === "custom" ? p.url : null, browser: true, maxOutputTokens: opts.maxOutputTokens, reasoningEffort: reasoningEffort(p, opts) });
     const pricing = DEFAULT_PRICING, price = P.lookupPrice(pricing, p.provider, p.model);
     const lim = localLimits(), ledger = localLedger();
     if (!price && !pricing.allowUnpriced) throw new SpendLimitError(`No price for ${p.provider}/${p.model} in the pricing table; add one before spending`, "pricing", localSpendSnapshot(matchId));
-    const worst = P.worstCaseCostUsd(price, system, user, req.maxOutputTokens) || 0;
+    const worst = P.worstCaseCostUsd(price, system, user, req.maxOutputTokens, history) || 0;
     const mKey = matchId || "", mReserved = localReserved.byMatch.get(mKey) || 0, matchUsd = matchId ? (ledger.matches[matchId]?.usd || 0) : 0;
     if (ledger.totalUsd + localReserved.total + worst > lim.totalUsd + 1e-12)
       throw new SpendLimitError(`Total spend limit $${lim.totalUsd.toFixed(4)} would be exceeded (spent $${ledger.totalUsd.toFixed(4)}, this call up to $${worst.toFixed(4)})`, "total", localSpendSnapshot(matchId));
@@ -169,7 +185,9 @@
     localReserved.total += worst; localReserved.byMatch.set(mKey, mReserved + worst);
     const t0 = performance.now(), ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 120000);
     const callId = "call_" + (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
-    const base = { id: callId, runId: opts.runId ?? null, matchId, provider: p.provider, requestedModel: p.model, promptHash: hash, maxOutputTokens: req.maxOutputTokens, via: "browser-direct" };
+    const base = { id: callId, runId: opts.runId ?? null, matchId, provider: p.provider, requestedModel: p.model, promptHash: hash, maxOutputTokens: req.maxOutputTokens, via: "browser-direct",
+      request: { system, history, user }, paramsSent: req.paramsSent, paramsDropped: req.paramsDropped, meta: callMeta(p, opts, matchId),
+      configHash, modelAliasFloating: P.isFloatingAlias(p.model) };
     try {
       let r, raw;
       try {
@@ -177,14 +195,14 @@
         raw = await r.text();
       } catch (e) {
         const msg = e.name === "AbortError" ? "Provider request timed out" : "Provider request failed (network or CORS)";
-        recordLocalCall(Object.assign(base, { status: "network_error", error: msg, costUsd: 0, latencyMs: Math.round(performance.now() - t0) }));
+        recordLocalCall(Object.assign(base, { status: "network_error", error: msg, costUsd: 0, latencyMs: Math.round(performance.now() - t0) }), p.key);
         throw new ProviderError(msg);
       }
       if (raw.length > 2_000_000) throw new ProviderError("Provider response exceeded the 2 MB safety limit", r.status);
       let j = null; try { j = JSON.parse(raw); } catch { /* malformed */ }
       if (!r.ok || !j) {
         const msg = P.redactSecrets(j ? P.providerErrorMessage(j, r.status) : "Provider returned malformed JSON", [p.key]);
-        recordLocalCall(Object.assign(base, { status: "provider_error", httpStatus: r.status, error: msg, costUsd: 0, latencyMs: Math.round(performance.now() - t0) }));
+        recordLocalCall(Object.assign(base, { status: "provider_error", httpStatus: r.status, error: msg, costUsd: 0, latencyMs: Math.round(performance.now() - t0) }), p.key);
         const err = new ProviderError(msg, r.status);
         if (r.status === 429) err.retryAfterMs = P.parseRetryAfterMs(r.headers, msg, j);
         throw err;
@@ -199,9 +217,9 @@
       const latencyMs = Math.round(performance.now() - t0);
       const result = { text: parsed.text, usage: parsed.usage, responseId: parsed.responseId, modelId: parsed.modelId, requestedModel: p.model,
         promptHash: hash, costUsd: cost, costEstimated, priced: !!price, provider: p.provider, latencyMs, finishReason: parsed.finishReason,
-        maxOutputTokens: req.maxOutputTokens, callId, matchId, runId: opts.runId ?? null, rawReasoning: parsed.reasoning ? P.redactSecrets(parsed.reasoning, [p.key]) : null, via: "browser-direct", spend: localSpendSnapshot(matchId), raw: P.stripSecrets(j) };
+        maxOutputTokens: req.maxOutputTokens, callId, matchId, runId: opts.runId ?? null, configHash, paramsSent: req.paramsSent, paramsDropped: req.paramsDropped, rawReasoning: parsed.reasoning ? P.redactSecrets(parsed.reasoning, [p.key]) : null, via: "browser-direct", spend: localSpendSnapshot(matchId), raw: P.stripSecrets(j) };
       recordLocalCall(Object.assign(base, { status: "ok", httpStatus: r.status, modelId: parsed.modelId, responseId: parsed.responseId, usage: parsed.usage,
-        costUsd: cost, costEstimated, latencyMs, finishReason: parsed.finishReason, rawReasoning: result.rawReasoning }));
+        costUsd: cost, costEstimated, latencyMs, finishReason: parsed.finishReason, rawReasoning: result.rawReasoning, responseText: parsed.text }), p.key);
       state.lastSpend = result.spend; state.matchId = matchId;
       return result;
     } finally {
@@ -309,7 +327,12 @@
     };
   }
   const local = makeLocalStore();
-  function recordLocalCall(call) { local.recordModelCall(P.stripSecrets(Object.assign({ createdAt: new Date().toISOString() }, call))).catch(() => {}); }
+  // `key` is removed wherever it appears, in case it was pasted into a prompt or echoed back.
+  function recordLocalCall(call, key) {
+    let record = P.stripSecrets(Object.assign({ createdAt: new Date().toISOString() }, call));
+    if (key && key.length >= 6) record = JSON.parse(JSON.stringify(record).split(JSON.stringify(key).slice(1, -1)).join("[redacted]"));
+    local.recordModelCall(record).catch(() => {});
+  }
 
   const runStore = {
     async available() { await ready; if (state.mode === "server-proxy") return true; try { await idb.open(); return true; } catch { try { localStorage.setItem("arena.probe", "1"); localStorage.removeItem("arena.probe"); return true; } catch { return false; } } },
