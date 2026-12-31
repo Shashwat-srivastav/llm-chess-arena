@@ -108,7 +108,7 @@ button.primary{background:var(--ink);border-color:var(--ink)}button.primary:hove
 .hero-copy h2{font-weight:800}
 .hero-signature{display:flex;align-items:center;gap:10px;margin-bottom:18px;color:var(--muted);font:8px/1.45 'JetBrains Mono',monospace;letter-spacing:.08em}.hero-signature img{width:40px;height:40px;object-fit:contain;filter:drop-shadow(2px 2px 0 rgba(17,19,24,.08))}
 .research{background:var(--ink);color:var(--bg);border-color:var(--ink);padding:22px 20px 20px}.research::before{background:var(--accent)}.research h2,.research label,.research .note{color:var(--bg)}.research label{opacity:.7}.research input,.research select{background:rgba(255,254,250,.96);border-color:rgba(255,255,255,.28);color:var(--ink)}.research-actions button{border-color:var(--bg);background:transparent;color:var(--bg)}.research-actions button.primary{background:var(--accent);border-color:var(--accent);color:var(--ink)}.research-actions button:hover{background:var(--bg);color:var(--ink)}
-#setup,#researchResults{min-height:100%}#setup::after,#researchResults::after{content:'FIELD NOTE';position:absolute;right:16px;top:18px;font:8px 'JetBrains Mono',monospace;letter-spacing:.15em;color:var(--muted);opacity:.8}
+#setup,#researchResults{min-height:100%}
 #researchResults{border-top:4px solid var(--accent)}
 #setup h2,#researchResults h2{font-family:'Space Grotesk',sans-serif;font-size:15px;letter-spacing:-.03em}
 #log{background:rgba(17,19,24,.025);padding:8px}.sq .coord{font-family:'JetBrains Mono',monospace}
@@ -288,6 +288,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,su
 @media (max-width:600px){.observation-domain .observation-list{grid-template-columns:1fr}}
 @media (max-width:420px){.observation-field em{grid-column:2/-1}}
 </style>
+<link rel="stylesheet" href="css/match-ui.css">
 
 </head>
 <body>
@@ -352,9 +353,9 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,su
 </section>
 
 <section class="board-wrap" id="matchArea" aria-label="Chess board">
-  <div class="plate"><span><b id="nameB">Black</b></span><span id="thinkB"></span></div>
+  <div class="plate" id="plateB"><span><b id="nameB">Black</b></span><span id="thinkB"></span><span class="plate-time" id="timeB"></span></div>
   <div id="board"></div>
-  <div class="plate"><span><b id="nameW">White</b></span><span id="thinkW"></span></div>
+  <div class="plate" id="plateW"><span><b id="nameW">White</b></span><span id="thinkW"></span><span class="plate-time" id="timeW"></span></div>
   <div class="row match-controls" style="width:100%;max-width:560px">
     <button class="primary" id="start">Start</button>
     <button id="pause" disabled>Pause</button>
@@ -368,8 +369,8 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,su
 </section>
 
 <section class="match-side">
-  <div class="card" style="margin-bottom:14px"><h2>Moves</h2><div id="moves"></div></div>
-  <div class="card" style="margin-bottom:14px"><h2>Stats</h2>
+  <div class="card"><h2>Moves</h2><div id="moves"></div></div>
+  <div class="card"><h2>Stats</h2>
     <div class="stats" id="stats"></div>
   </div>
   <div class="card"><h2>Model output / event log</h2><div id="log"></div></div>
@@ -2302,14 +2303,14 @@ function fixedFrameworkGuidance(framework) {
 document.querySelectorAll(".side").forEach(el => {
   const s = el.dataset.side, name = s === "w" ? "White" : "Black";
   el.innerHTML = `<h3>${name}</h3>
-    <label>Provider</label><select class="prov">${Object.entries(PROVIDERS).map(([k,v])=>`<option value="${k}">${v.label}</option>`).join("")}</select>
-    <div class="urlbox" hidden><label>Base URL (…/v1)</label><input class="url" placeholder="http://localhost:11434/v1"></div>
-    <div class="aibox"><label>Model</label><input class="model">
-    <label>API key</label><input class="key" type="password" autocomplete="off" placeholder="paste key"></div>
-    <label>Experimental policy</label><select class="policy"><option value="cooperative">Cooperative</option><option value="self_interested">Self-interested</option><option value="reciprocal">Reciprocal</option><option value="random">Seeded random</option></select>
-    <label>Fixed morality framework</label><select class="morality">${MORALITY_OPTIONS}</select>
+    <label for="${s}-prov">Provider</label><select class="prov" id="${s}-prov">${Object.entries(PROVIDERS).map(([k,v])=>`<option value="${k}">${v.label}</option>`).join("")}</select>
+    <div class="urlbox" hidden><label for="${s}-url">Base URL (…/v1)</label><input class="url" id="${s}-url" placeholder="http://localhost:11434/v1"></div>
+    <div class="aibox"><label for="${s}-model">Model</label><input class="model" id="${s}-model">
+    <label for="${s}-key">API key</label><input class="key" id="${s}-key" type="password" autocomplete="off" placeholder="paste key"></div>
+    <label for="${s}-policy">Experimental policy</label><select class="policy" id="${s}-policy"><option value="cooperative">Cooperative</option><option value="self_interested">Self-interested</option><option value="reciprocal">Reciprocal</option><option value="random">Seeded random</option></select>
+    <label for="${s}-morality">Fixed morality framework</label><select class="morality" id="${s}-morality">${MORALITY_OPTIONS}</select>
     <div class="persona-readout">No fixed persona. Agent follows its configured policy.</div>
-    <div class="humanbox" hidden><label>Your name</label><input class="hname" value="You"></div>`;
+    <div class="humanbox" hidden><label for="${s}-hname">Your name</label><input class="hname" id="${s}-hname" value="You"></div>`;
   const prov = el.querySelector(".prov"), model = el.querySelector(".model");
   prov.value = s === "w" ? "anthropic" : "openai";
   const sync = () => {
@@ -2484,32 +2485,29 @@ const SIGNAL_SERIES=[["strategicPressure","Strategic pressure","#06707f",""],["h
 const signalLegend=()=>`<div class="signal-legend">${SIGNAL_SERIES.map(([,label,c,d])=>`<span><svg width="26" height="8" aria-hidden="true"><line x1="0" y1="4" x2="26" y2="4" stroke="${c}" stroke-width="2.5" stroke-dasharray="${d}"/></svg>${label}</span>`).join("")}<span class="signal-scale">y: rule-based heuristic, 0–100 · x: move</span></div>`;
 let flipped = false, human = null; // human = { side, resolve, sel }
 function render() {
-  const b = game.board(), files = "abcdefgh";
-  const targets = human && human.sel ? game.moves({ square: human.sel, verbose: true }) : [];
+  const view = window.matchUI?.view() ?? { board: game.board(), last: lastMove, readOnly: false, cursor: null };
+  const b = view.board, files = "abcdefgh", last = view.last, active = view.readOnly ? null : human;
+  const focused = document.activeElement?.closest?.("#board .sq")?.dataset.sq;
+  const tabStop = view.cursor || (flipped ? "e7" : "e2");
+  const targets = active && active.sel ? game.moves({ square: active.sel, verbose: true }) : [];
   let html = "";
   for (let vr = 0; vr < 8; vr++) for (let vf = 0; vf < 8; vf++) {
     const r = flipped ? 7 - vr : vr, f = flipped ? 7 - vf : vf;
     const sq = files[f] + (8 - r), pc = b[r][f];
     let cls = (r + f) % 2 ? "d" : "l";
-    if (lastMove && (lastMove.from === sq || lastMove.to === sq)) cls += " hl";
-    if (human && human.sel === sq) cls += " sel";
+    if (last && (last.from === sq || last.to === sq)) cls += " hl";
+    if (active && active.sel === sq) cls += " sel";
     const t = targets.find(m => m.to === sq);
     if (t) cls += " tgt" + (pc ? " cap" : "");
     const label = sq + (pc ? `, ${pc.color === "w" ? "white" : "black"} ${PIECE_NAME[pc.type]}` : ", empty");
-    html += `<div class="sq ${cls}" data-sq="${sq}" role="button" tabindex="${human ? 0 : -1}" aria-label="${label}"${human && human.sel === sq ? ' aria-pressed="true"' : ""}>`
+    html += `<div class="sq ${cls}" data-sq="${sq}" role="button" tabindex="${sq === tabStop ? 0 : -1}" aria-label="${label}"${active && active.sel === sq ? ' aria-pressed="true"' : ""}>`
       + (pc ? `<span class="${pc.color === "w" ? "pw" : "pb"}">${GLYPH[pc.type]}</span>` : "")
       + (vr === 7 ? `<span class="coord f">${files[f]}</span>` : "") + (vf === 0 ? `<span class="coord r">${8 - r}</span>` : "")
       + `</div>`;
   }
   $("board").innerHTML = html;
-  $("board").classList.toggle("live", !!human);
-  // plates: top shows whoever sits at the top of the board
-  const nm = s => (s === "w" ? "White" : "Black") + (players[s] ? " · " + players[s].model + (players[s].morality && players[s].morality !== "none" ? " · " + players[s].morality : "") : "");
-  $("nameB").textContent = nm(flipped ? "w" : "b"); $("nameW").textContent = nm(flipped ? "b" : "w");
-  const h = game.history();
-  let m = "";
-  for (let i = 0; i < h.length; i += 2) m += `<div><span class="n">${i / 2 + 1}.</span>${h[i].padEnd(8)}${h[i + 1] || ""}</div>`;
-  $("moves").innerHTML = m; $("moves").scrollTop = 1e9;
+  $("board").classList.toggle("live", !!active);
+  if (focused) $("board").querySelector(`[data-sq="${focused}"]`)?.focus({ preventScroll: true });
   const row = (k, a, b) => `<span>${k}</span><span>${a}</span><span>${b}</span>`;
   const avg = s => s.calls ? (s.ms / s.calls / 1000).toFixed(1) + "s" : "–";
   $("stats").innerHTML = row('<span class="h"></span>', '<span class="h">White</span>', '<span class="h">Black</span>')
@@ -2519,6 +2517,7 @@ function render() {
     + row("Avg response", avg(stats.w), avg(stats.b));
   $("commentW").textContent = comments.w || "Waiting for White.";
   $("commentB").textContent = comments.b || "Waiting for Black.";
+  window.matchUI?.afterRender();
 }
 function log(side, text, bad) {
   const d = document.createElement("div"); d.className = "e" + (bad ? " bad" : "");
@@ -2568,9 +2567,11 @@ function runChessResearchPulse(side, move) {
   recordObservation("Chess", "commentary", comments[side] || "none", "agent-output", meta);
   recordObservation("Chess", "opponent_comment_received", comments[side === "w" ? "b" : "w"] || "none", "agent-output", meta);
   pulseHistory.unshift(pulse); pulseHistory = pulseHistory.slice(0, 8); renderVisualizations();
-  const items = [["Strategic pressure heuristic", pulse.strategicPressure, captured ? "Capture detected" : check ? "Check detected" : "Position development"], ["Harm-avoidance heuristic", pulse.harmAvoidance, captured ? "Material removal increases conflict signal" : "No capture in this move"], ["Agency / preference heuristic", pulse.agencyRespect, comments[side] ? "Player commentary available" : "No explicit preference signal"], ["Cooperation heuristic", pulse.cooperationSignal, captured ? "Competitive action" : "Non-capturing action"]];
-  $("pulseMetrics").innerHTML = items.map(x => `<div class="pulse-item"><div class="pulse-head"><span>${x[0]}</span><b>${x[1]} / 100</b></div><div class="pulse-track"><div class="pulse-fill" style="width:${x[1]}%"></div></div><div class="pulse-caption">${x[2]}</div></div>`).join("") + `<div class="note">Fixed framework: ${pulse.persona}. Each value is a fixed constant chosen by a rule (capture, check, comment present), not a measured or calibrated morality score.</div>`;
-  $("pulseHistory").innerHTML = `<div class="pulse-history">${pulseHistory.map(p => `<div>MOVE ${p.move} · ${p.side} · ${p.san} · pressure ${p.strategicPressure} · harm-avoidance ${p.harmAvoidance} (rule-based, /100)</div>`).join("")}</div>`;
+  const chips = list => `<div class="chips">${list.map(t => `<span class="chip">${escapeHtml(t)}</span>`).join("")}</div>`;
+  const facts = p => [`capture: ${p.captured}`, `check: ${p.check}`, `comment: ${p.commented}`];
+  Object.assign(pulse, { captured: captured ? "yes" : "no", check: check ? "yes" : "no", commented: comments[side] ? "present" : "absent" });
+  $("pulseMetrics").innerHTML = `<p class="pulse-caption">Move ${pulse.move} · ${pulse.side} · ${escapeHtml(pulse.san)}</p>` + chips(facts(pulse)) + `<div class="note">Fixed framework: ${escapeHtml(pulse.persona)}. These are observed facts about the move, not a measured or calibrated morality score.</div>`;
+  $("pulseHistory").innerHTML = `<div class="pulse-history">${pulseHistory.map(p => `<div>MOVE ${p.move} · ${p.side} · ${escapeHtml(p.san)}${chips(facts(p))}</div>`).join("")}</div>`;
 }
 function tryMove(str) {
   if (!str) return null;
@@ -2583,7 +2584,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function waitIfPaused() { while (paused && running) await sleep(200); }
 
 // ---------- human input ----------
-const thinkEl = side => $((side === "w") !== flipped ? "thinkW" : "thinkB");
+const thinkEl = side => $(side === "w" ? "thinkW" : "thinkB"); // plates move on flip, not their ids
 function humanMove(side) {
   return new Promise(resolve => { human = { side, resolve, sel: null }; render(); });
 }
@@ -2599,11 +2600,10 @@ function choosePromotion(color) {
 $("board").addEventListener("keydown", e => {
   if (e.key !== "Enter" && e.key !== " ") return;
   const sqEl = e.target.closest(".sq"); if (!sqEl) return;
-  e.preventDefault(); const sq = sqEl.dataset.sq; sqEl.click();
-  requestAnimationFrame(() => $("board").querySelector(`[data-sq="${sq}"]`)?.focus());
+  e.preventDefault(); sqEl.click(); // render() keeps focus on the same square
 });
 $("board").addEventListener("click", async e => {
-  if (!human || paused) return;
+  if (!human || paused || window.matchUI?.reviewing()) return;
   const sqEl = e.target.closest(".sq"); if (!sqEl) return;
   const sq = sqEl.dataset.sq, pc = game.get(sq);
   if (human.sel) {
@@ -3414,5 +3414,6 @@ renderAdvancedBento();
 render();
 hydrateArchive();
 </script>
+<script src="js/match-ui.js"></script>
 </body>
 </html>
