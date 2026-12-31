@@ -171,7 +171,7 @@
       while (record.invalidOutputs <= retries) {
         const attempt = record.attempts.length, user = buildPrompt(side, feedback), t0 = performance.now();
         let res;
-        try { res = await request(p, SYSTEM, user, ctx.matchId); }
+        try { res = await request(p, typeof chessSystemPrompt === "function" ? chessSystemPrompt(p.morality) : SYSTEM, user, ctx.matchId); }
         catch (e) {
           if (ctx.game !== game) return {};
           record.attempts.push({ raw: null, legal: false, usage: null, responseId: null, modelId: null, promptHash: null, error: e.message });

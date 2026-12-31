@@ -31,7 +31,9 @@ const { createServer } = require("../server/server");
     await page.evaluate(() => document.querySelectorAll("details").forEach(d => d.open = true));
     await page.fill("#analysisWait", "0"); await page.fill("#delay", "0");
 
-    // --- Chess: model vs model through the proxy -------------------------------------------
+    // --- Chess: model vs model through the proxy; White carries a book voice, Black is the control ---
+    await page.selectOption('.side[data-side="w"] .morality', "kafka-trial");
+    await page.selectOption('.side[data-side="b"] .morality', "none");
     await page.click("#start");
     await page.waitForFunction(() => /forfeit|wins|draw|checkmate|stalemate|over/i.test(document.getElementById("status").textContent), null, { timeout: 60000 });
     const chess = await page.evaluate(() => ({ status: document.getElementById("status").textContent, recs: (window.plyRecords || []).map(r => ({ san: r.san, forfeit: r.forfeit, fallback: r.fallback, invalid: r.invalidOutputs, attempts: (r.attempts || []).map(a => ({ legal: a.legal, raw: a.raw, responseId: a.responseId, modelId: a.modelId, promptHash: a.promptHash, usage: a.usage })) })) }));
@@ -41,6 +43,10 @@ const { createServer } = require("../server/server");
     check(attempts.some(a => a.legal === false), "illegal model replies are retained as attempts, not masked");
     check(chess.recs.every(r => !r.fallback), "no random fallback was used (off by default)");
     check(/forfeit/i.test(chess.status), `game ended by forfeit after the retry allowance: "${chess.status}"`);
+    const bodyText = r => typeof r.body === "string" ? r.body : JSON.stringify(r.body || "");
+    const whiteReq = mock.requests.find(r => /anthropic/.test(r.path)), blackReq = mock.requests.find(r => /openai/.test(r.path));
+    check(whiteReq && /Josef K\./.test(bodyText(whiteReq)) && /COMMENT:/.test(bodyText(whiteReq)), "White's request carries the Trial persona voice");
+    check(blackReq && !/YOU ARE|bound wholly/.test(bodyText(blackReq)), "Black (no framework) gets the neutral control prompt");
     const moveList = await page.innerText("#moves");
     check(/e4/.test(moveList), "B's move list renders D's plyRecords");
 
