@@ -10,6 +10,8 @@
     "gemini/gemini-2.5-flash": { "inputPerMTok": 0.3, "outputPerMTok": 2.5 },
     "mistral/mistral-large-latest": { "inputPerMTok": 2.0, "outputPerMTok": 6.0 },
     "groq/llama-3.3-70b-versatile": { "inputPerMTok": 0.59, "outputPerMTok": 0.79 },
+    "groq/openai/gpt-oss-120b": { "inputPerMTok": 0.15, "outputPerMTok": 0.75 },
+    "groq/openai/gpt-oss-20b": { "inputPerMTok": 0.075, "outputPerMTok": 0.3 },
     "openrouter/anthropic/claude-sonnet-5-5": { "inputPerMTok": 3.0, "outputPerMTok": 15.0 },
     "custom/*": { "inputPerMTok": 0, "outputPerMTok": 0, "_note": "Self-hosted OpenAI-compatible endpoints (e.g. Ollama) are assumed free; change this if yours bills." }
   }
