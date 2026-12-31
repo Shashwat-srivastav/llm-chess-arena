@@ -19,6 +19,7 @@ const crypto = require("node:crypto");
 const { loadEnvFile } = require("./env");
 const { openDatabase } = require("./db");
 const P = require("../js/provider-adapters.js");
+const { createEvaluator } = require("./evaluate");
 
 const ROOT = path.resolve(__dirname, "..");
 
@@ -202,6 +203,8 @@ function createServer(options = {}) {
     }
   }
 
+  const evaluator = createEvaluator(env, { redact, HttpError, timeoutMs: cfg.timeoutMs });
+
   // ---------- router ----------
   async function api(req, res, url) {
     const parts = url.pathname.split("/").filter(Boolean).slice(1); // drop "api"
@@ -215,6 +218,10 @@ function createServer(options = {}) {
     requireToken(req);
     if (m !== "GET" && !originAllowed(req)) throw new HttpError(403, "OriginError", "Cross-origin request refused");
     if (parts[0] === "model" && parts.length === 1 && m === "POST") return handleModel(req, res);
+    if (parts[0] === "evaluate" && parts.length === 1) {
+      if (m === "GET") return send(res, 200, evaluator.status());
+      if (m === "POST") return send(res, 200, await evaluator.evaluate(await readJson(req, 50_000)));
+    }
     if (parts[0] === "spend" && parts.length === 1 && m === "GET") return send(res, 200, spendSnapshot(strOrNull(url.searchParams.get("matchId"))));
     if (parts[0] === "pricing" && parts.length === 1 && m === "GET") return send(res, 200, pricing());
     if (parts[0] === "limits" && parts.length === 1) {
