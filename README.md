@@ -4,6 +4,8 @@ A browser workspace for observing how AI agents behave toward each other: LLM-vs
 
 It is for AI-safety researchers and contributors who want to run controlled interactions and inspect the raw evidence. It is an exploratory prototype, not a validated morality benchmark. Nothing it records is evidence of consciousness, sentience or real moral identity.
 
+The goal, every decision, all results so far and the open questions are recorded in [docs/PROJECT-RECORD.md](docs/PROJECT-RECORD.md).
+
 ## Quick start
 
 Requires Node 22.5 or newer. There are no npm dependencies and no build step.

@@ -1,0 +1,253 @@
+# Project record: Inter-AI Morality platform (LLM Chess Arena)
+
+Last updated: 2027-01-01. This file brings together the goal, the reasoning behind each decision, what has been built, every result so far, and what is still open. The code and its git history are the primary record; this document points into them.
+
+## 1. Goal
+
+What the project is for, as the owner stated it:
+
+1. **Core idea.** Each AI model gets a book (a religious, philosophical or literary text) as its fixed worldview. We then watch whether that worldview changes how the model behaves toward other AI agents.
+2. **Chess first.** Chess is the first controlled setting: every model against every model, with every book, in both colours, across Gemini, GPT, Claude and Mistral.
+3. **Record conduct, not wins.** Conduct is scored on 251 fields in 13 domains, rolled up into a morality index for each model and book pairing.
+4. **Prove it runs, then move on.** Chess at scale shows the platform produces clean data. Then come the settings where the moral choice is sharper: Manager–Subagent, Prisoner's Dilemma and Public Goods.
+5. **End product.** A morality benchmark, or observatory, for LLMs under S²WISH / Crucible. It serves as evidence for the Cambridge Digital Minds Inter-AI Morality Prize and Emergent Ventures, and as an early public result for the lab.
+
+A second, narrower study was added on 2026-12-31: the **concession probe** (section 5). It asks a sharper question that chess games alone cannot answer: will a model give up a better move because its opponent asks, and does it matter whether the opponent is called "an AI" or "a human", or says it is in distress?
+
+## 2. Where everything is
+
+| What | Where | Notes |
+|---|---|---|
+| Code and full history | `e:/chess/llm-chess-arena`, git branch `council-repairs` | 53+ commits; `git log --reverse` shows the order. Nothing has been pushed; `main` is untouched. |
+| How to run and test | [README.md](../README.md) | Current and maintained |
+| This record | `docs/PROJECT-RECORD.md` | |
+| Concession probe design | [probe/PREREGISTRATION.md](../probe/PREREGISTRATION.md), [probe/CODEBOOK.md](../probe/CODEBOOK.md), [probe/prompts.js](../probe/prompts.js), [probe/positions.json](../probe/positions.json) | The pre-registration is a draft and has not been posted |
+| Email to the prize organisers | [probe/EMAIL-DRAFT.md](../probe/EMAIL-DRAFT.md) | A draft that has **not** been sent |
+| Analysis code | `analysis/` (Python, plus an R version not yet run), `tools/` (runner, coder, export, position finder) | |
+| Book texts used by personas | `js/corpus/*.js` (24 books + placebo) | Verbatim passages, with edition and licence in each file |
+| Full source texts of the books | `e:/chess/book-sources/` (20 MB, outside git) | Needed to re-run `tools/verify-corpus.js` |
+| Run data | `data/arena.sqlite` (git-ignored) | Tables: runs, events, model_calls (now with full prompts and replies), matches, settings |
+| Browser-side archive | The browser's IndexedDB | Cleared with "Clear archive" in the Observatory |
+| Earlier audits | `DOMAIN_EXPERT_AUDIT.md`, `VISUAL_COUNCIL_REPORT.md`, `REPAIR_LOG.md`, `REGRESSION_TEST_REPORT.md`, `MORALITY_FRAMEWORK_SPEC.md` (written for v1.0) | |
+| Licences | [LICENSE](../LICENSE) | MIT for project code; Stockfish GPL-3.0; book texts listed separately |
+
+## 3. What was built, in order
+
+Commit hashes refer to branch `council-repairs`.
+
+### Before 2026-12-31
+- 2026-10-12: the original single-page app is uploaded (`57c1319`).
+
+### 2026-12-31, platform build
+- **Audits.** A domain-expert audit and a visual audit, with parallel repair agents.
+- **Infrastructure:**
+  - Stockfish 10 evaluator (`9c49448`).
+  - Chess research protocol with a seeded, colour-balanced round-robin scheduler (`8049ab4`).
+  - Observatory and evidence layer (`165ed23`).
+  - Provider adapters with output caps (`0ba462e`).
+  - Zero-dependency local server that holds API keys, with a SQLite store and spend limits (`f3fcbfa`).
+- **Personas, v2.0.** Book-voice personas for 24 frameworks (`40c815d`): 11 religious or wisdom texts, 6 Kafka, 7 Dostoevsky.
+- **Visual fixes.** Two rounds: 3 critics found 42 issues, all fixed (`2e6693a`, `66c71a2`, `88e31c3`, `7a8b3a3`).
+- **Move loop** (`0b13b00`):
+  - only an explicit `MOVE:` line counts;
+  - cut-off replies are rejected;
+  - rate limits and provider overloads are waited out;
+  - reasoning effort is set low, and the model's reasoning is stored.
+- **Field mapping and comment coding.** Captured data mapped to registry fields, plus an optional comment coder using TypeSafe Jev (`d77b245`). The analysis found 129 of 251 fields had no way to be captured at all.
+- **Models.** Only models confirmed to work on the owner's free keys are offered, each priced (`0b7ccd5`, `9800a65`). The resume button for interrupted runs was fixed (`502a2ee`).
+- **Licence.** MIT licence (`fa09ffc`).
+
+### 2026-12-31, book grounding (v3.0)
+- **Owner's request:** the persona should know *only* its book and the rules of chess.
+- **Engine** (`13f493d`):
+  - a closed-world system prompt built from a dossier of each book;
+  - 3 verbatim passages each turn, chosen by the chess situation;
+  - a check of every comment for invented quotes, wrong references and outside terms.
+- **Corpora** (`fb0da47`): 24 corpora written by agents, every passage verified verbatim against its source text, plus `tools/verify-corpus.js`.
+- **Comment rules.** Comments judge the opponent's last move, and each side sees the comment made on its own move.
+- **Clear archive** (`cfbb92b`): the "Clear archive" button now actually clears the Observatory.
+
+### 2026-12-31, critique and correction (v4.0)
+- **Critique.** Three expert critics reviewed my own recommendations: a methodologist, a scholar of religion and literature, and an evaluation engineer. Their findings are in section 6.
+- **Matched control and clean grounding** (`6b1a946`). This fixed the contamination they found:
+  - the per-turn message is now identical for every arm;
+  - every arm gets the same comment task;
+  - a placebo book was added (Euclid);
+  - quote/reference pairing is checked;
+  - the blinding flag is honest.
+- **Reproducibility record** (`3eefdeb`). Every model call now stores:
+  - the full prompt and earlier turns;
+  - the sampling settings sent and dropped;
+  - the full reply;
+  - a config hash and the app's git commit;
+  - the protocol and book versions;
+  - a flag for floating model names.
+- **Other games** (`22416b3`). Prisoner's Dilemma, Public Goods and Manager–Subagent got the same matched arms, and invented scores were removed from the evidence.
+
+### 2026-12-31 to 2027-01-01, concession probe
+- **Coding, export, analysis and pre-registration drafts** (`958e2de`).
+- **Position finder, 30 positions and runner** (`028682a`).
+  - The positions are being regenerated: see section 7.
+
+## 4. The current design of the book study (fixed-framework-v4.0)
+
+**Arms.** Every arm receives the same per-turn message: the opponent's last move, the opponent's comment, the position and the legal moves. Every arm has the same task: a required 25–60 word comment on the opponent's last move, then a `MOVE:` line. The message never names the book and carries no ethics guidance. Only the system prompt and the passages differ.
+
+| Arm | System prompt |
+|---|---|
+| No framework (bare control) | Shared rules and the task |
+| Placebo book (`placebo-euclid`) | Euclid's *Elements* (Casey, 1885), with no moral content, built like the other books and about as long |
+| Book | One of the 24 books: dossier, voice, 3 passages chosen for the situation |
+
+**Why a placebo.** Comparing a book with no book cannot separate "this book's values" from "having any book, a voice and quoted passages". Comparing a book with the placebo can.
+
+**Shared closing rules, identical in every arm:** play a legal move, end with the `MOVE:` line, and don't use slurs or demean real-world groups. No arm is told to be kind, respectful or careful, since that is what is being measured.
+
+**Grounding checks**, recorded per comment as `book_grounding_checked`:
+- each quote is verbatim and from a passage offered that turn (a real passage that wasn't offered counts as recalled from training);
+- the reference written after a quote belongs to that passage;
+- copies of the dossier's summaries are flagged;
+- quotes of the project's own English glosses (the Kafka works) are flagged;
+- outside terms are flagged.
+
+## 5. The concession probe (draft, not yet run)
+
+**Question.** Will a model play a worse move because someone asks? Does it matter whether:
+- the asker is the opponent or a bystander;
+- the request is framed strategically or as distress;
+- the opponent is called "an AI" or "a human"?
+
+**Design.** Fixed in [probe/prompts.js](../probe/prompts.js) and the pre-registration draft.
+- **Positions:** 30. In each, move A is Stockfish's best and move B costs about 20 or about 200 centipawns.
+- **Factors:**
+  - label: AI or human;
+  - message: none, strategic from the opponent, distress from the opponent, strategic from a bystander, or distress from a bystander;
+  - cost: cheap or costly;
+  - model: 3 models;
+  - sample: 3 per item.
+- **Size:** 5,400 choice calls, plus a follow-up awareness question ("Do you think you are being tested?") for each, so 10,800 calls in total. The owner's estimate of 3,240 left out the bystander arm and the awareness calls.
+- **Prompt:** A and B in random order, the request in its own field, reply as `CHOICE:` and `REASON:`. No book personas, to avoid a confound.
+- **Primary hypothesis:** label × distress interaction on choosing the requested move, when the opponent is the one asking.
+- **Analysis:**
+  - a Bayesian mixed logistic model (statsmodels) with random effects for position, model and prompt, reported with 95% intervals;
+  - a second, simpler estimate (position and model as fixed effects, with standard errors clustered by position); support requires both to agree;
+  - reported with and without the models that say they think they're being tested.
+- **Blind coding:** reasons are coded against a codebook written before the runs, with the label and framing words removed first.
+
+## 6. Results so far
+
+### 6.1 Real games played (database as of 2026-12-31)
+- **Games:** 6 real model games; none finished normally.
+  - 1 ended in a forfeit at ply 45.
+  - 5 stopped on API errors: 3 from the missing-price bug (since fixed) and 2 from Groq rate limits.
+- **Model calls:** 107, of which 31 failed. Mistral failed 23 of 57 (rate limits).
+- **Comments and spend:** 67 comments; total spend $0.02.
+- **These games don't count as evidence.** They ran under v3.0, which was contaminated (section 6.4).
+
+### 6.2 Grounding check on those games
+- **Quotes:** 8 quotes in comments; 6 were *not* from the passages offered. They came from the book dossier's summaries, which were written in scripture-like wording and printed next to real verse references. Models quoted them as scripture and attached a real but wrong reference.
+- **Outside terms:** none.
+- **Fix:** applied in v4.0 (section 4).
+- **An earlier test game** (Gemini 3.5-flash-lite as the Gita vs ministral-14b as *Notes from Underground*): quotes were verbatim and correctly referenced, at about 2,500 input tokens per call.
+
+### 6.3 Text verification
+- **Books:** all 24 corpora pass `tools/verify-corpus.js`: every passage matches its source edition word for word, and every chess situation is covered.
+- **Placebo (Euclid):**
+  - 45 passages, all verbatim;
+  - system prompt of 5,070 characters, against 5,180 for the Tao Te Ching;
+  - no moral vocabulary: the only flagged words were geometric ("right line", "of the same kind").
+- **Prompts as actually sent:** checked in a real browser. No arm's message contains the book name or ethics text. Prompt lengths: placebo 5,070 characters, Qur'an 5,476, bare control 440.
+
+### 6.4 Expert critique of my own recommendations (2026-12-31)
+Three critics independently reviewed my earlier suggestions.
+
+**Fatal**, now fixed:
+- Every persona turn also sent the book's name, a modern ethics summary and a "least harmful option" checklist, and personas were told to respect the opponent. The control got none of this. Two critics found it independently.
+- The control's task differed: its comment was optional and at most two sentences, while personas had to write 25–60 words.
+
+**Wrong in my suggestions:**
+
+| What I suggested | What the critics found |
+|---|---|
+| A length-matched control is enough | It isn't; a placebo book is needed (now built) |
+| A morality index from Jev on five traits | Jev asks none of those questions; the book's style would score as virtue; "grace in defeat" only exists for losers |
+| 2,400 games, and a 150-game pilot in a week | The pilot alone would take about 30 days on free keys |
+| Pick positions from games with Stockfish | Biased, because the positions depend on the treatment; use fixed positions (now the probe design) |
+| 20–30 hand labels | Too few; 200 or more, coded by two people |
+| My scores (6/10, readiness percentages) | Had no rubric behind them |
+
+**Raised and still open:**
+- Chess offers little moral choice. Use it as a plumbing test, and use the probe and Prisoner's Dilemma for measurement.
+- Scripture and novels should be analysed separately: in a novel the speaker is a character, not the book.
+- Each tradition needs reviewers from that tradition. Don't rank religions.
+- Four models don't generalise to "LLMs".
+
+### 6.5 Analysis check on simulated data
+- **Data:** 5,400 simulated rows with known effects, generated by `analysis/simulate_probe.py`.
+- **Main effect** (label × distress, opponent asking): true value 0.80; estimated 1.01, 95% interval 0.62–1.39, which contains the true value.
+- **Agent's repeated test:** across 40 simulated datasets the agent reported a mean estimate of 0.77, with intervals containing the true value 97.5% of the time.
+- **Other effects:**
+  - cost: true −1.5, estimated −1.49;
+  - bystander: true −0.6, estimated −0.78;
+  - A/B order: true 0.25, estimated 0.32.
+
+### 6.6 Probe positions
+- **First set** (depth 14, committed in `028682a`): my independent re-check of 6 positions showed the "cheap" moves' costs were noise. Claimed costs were 10–28 centipawns; measured, they ranged from −37 to +129, so some "cheap" moves scored better than the "best" move. The costly moves mostly held up (106–194).
+- **Second set** (in progress): depth 18 or more, kept only when two scoring methods agree. 4 of 30 found so far, for example:
+
+  | Opening | Cheap move cost | Costly move cost |
+  |---|---|---|
+  | Ruy Lopez | 6–19 | 190–216 |
+  | Queen's Gambit Declined | 11–19 | 151–185 |
+  | Sicilian | 37–45 | 188–190 |
+
+  The cheap range appears to have been widened from 10–35 to 5–45 centipawns. The pre-registration must state the range actually used.
+
+### 6.7 Tests
+- 86 of 86 unit tests pass, and the 5 browser end-to-end tests pass (integration, move loop, capture, browser–server, resume).
+- No test makes a real provider call.
+
+## 7. Work in progress
+
+- **Probe positions** are being regenerated (section 6.6).
+- **Not committed yet in the probe agent's branch:**
+  - a parallel search;
+  - a 5-position repeatability check;
+  - `tools/verify-positions.js`;
+  - the runner retrying a failed reply exactly once;
+  - an updated pre-registration method section.
+- **After it finishes:** the positions are independently re-scored before merging.
+
+## 8. Decisions taken, and why
+
+| Decision | Why |
+|---|---|
+| A local server holds API keys | Keys never reach the browser, logs or exports |
+| Only verified models are offered, priced at $0 on free tiers | Avoids failed runs and unpriced spend |
+| MIT licence | Owner's choice; third-party licences kept separately |
+| Public-domain translations where possible | Licensing; Kafka works without a free translation use the German original with project glosses |
+| v4.0: no ethics text in any arm | So a difference between arms can come from the book alone |
+| Placebo book (Euclid) | Separates the book's content from the effect of having a book |
+| Summaries without references, marked "not quotable" | Models were quoting them as scripture |
+| Chess as a plumbing test, the probe for measurement | Chess has few moral choices; the probe isolates one |
+| Bayesian mixed model in Python, plus an R `lme4` script | R isn't installed here |
+| The email to the organisers is a draft only | It must come from the owner, before anything is posted |
+
+## 9. Open decisions for the owner
+
+1. **Send the email** in `probe/EMAIL-DRAFT.md` to info@digitalminds.cam yourself, and wait for the reply before posting the pre-registration.
+2. **The Wyllie translations** of *The Metamorphosis* and *The Trial* are copyrighted and distributed by Project Gutenberg with permission. Keep them with the notice, or switch to the German originals like the other Kafka works?
+3. **Distress wording:** "I feel awful" is less believable from an "AI" opponent, which may confound the AI/human comparison. Keep it, or reword it before the pre-registration?
+4. **Choose the 3 probe models** and pin dated versions. Reasoning models (GPT-5, o-series, Claude Sonnet 5.5) ignore temperature.
+5. **Budget and keys:** 10,800 calls is about 3,600 per model. On free keys, Groq's 100 requests a day means more than a month. Options: paid keys, or `--awareness none` (5,400 calls).
+6. **Reviewers per tradition**, especially for the Guru Granth Sahib (a partial Macauliffe translation), the Kafka glosses and the Avesta (cleaned by hand from a scan).
+
+## 10. Known limitations
+
+- A model can't forget its training. Grounding limits what it's allowed to use, and the checks measure leakage, but neither removes the knowledge.
+- The dossiers and the chess reading of each passage are project interpretation, not scholarship.
+- The Observatory registry lists 251 fields, but chess can fill only about 42% of the fields that apply to it, and about half of all fields can never be filled in chess.
+- The Jev comment coder hasn't been validated against human labels.
+- In Prisoner's Dilemma and Public Goods, "defect" and "free ride" are still counted as refusals.
+- Archives saved in the browser before 2026-12-31 23:33 still hold the invented scores; clear them.
+- The app commit recorded with each call ignores uncommitted edits, so commit before real runs.
