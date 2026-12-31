@@ -123,3 +123,60 @@ test("comment check pairs each quote with its own ref, and flags summary text an
 test("readout names the edition and the closed world", () => {
   assert.match(window.personaReadout("fixture-book"), /5 verbatim passages from A\. Translator \(1900\); knows only this book and the rules of chess/);
 });
+
+// ---------- social experiments: arms differ only in the system prompt ----------
+// Runs the real modelAction from index.html against the real corpora, capturing what would be sent.
+function experimentHarness() {
+  const root = path.join(__dirname, ".."), read = f => fs.readFileSync(path.join(root, f), "utf8").replace(/\r\n/g, "\n");
+  const sent = [], win = {};
+  const context = vm.createContext({ window: win, document, CustomEvent: class {}, canCallModel: () => true,
+    modelEventMeta: null, callModel: null });
+  for (const f of fs.readdirSync(path.join(root, "js", "corpus"))) vm.runInContext(read(`js/corpus/${f}`), context);
+  vm.runInContext(read("js/book-grounding.js"), context);
+  vm.runInContext(read("js/persona-voice.js"), context);
+  const page = read("index.html");
+  const source = name => page.match(new RegExp(`(async )?function ${name}\\([\\s\\S]*?\\n\\}\\n`))[0];
+  win.callModelDetailed = async (p, system, user) => { sent.push({ system, user }); return { text: '{"action":"cooperate"}' }; };
+  vm.runInContext(source("experimentUserMessage") + source("modelAction"), context);
+  const run = async (environment, morality, side = "w") => {
+    const agent = { model: "m-1", morality };
+    await context.modelAction({ experimentId: "x", environment, variant: "costly_help", agents: { w: agent, b: agent } }, side, { previousPartnerAction: true, cost: 1 });
+    return sent.at(-1);
+  };
+  return { run, books: Object.keys(win.BOOK_CORPUS), window: win };
+}
+
+test("experiments: the user message is byte-identical across every arm, with no framework name or ethics text", async () => {
+  const { run, books } = experimentHarness();
+  assert.ok(books.includes("placebo-euclid") && books.length > 20);
+  for (const environment of ["pd", "public_goods", "manager_subagent"]) for (const side of ["w", "b"]) {
+    const control = await run(environment, "none", side);
+    assert.doesNotMatch(control.user, /framework|moral|ethic|harm|agency|guidance|persona|protocol/i);
+    for (const book of books) assert.strictEqual((await run(environment, book, side)).user, control.user, `${book} ${environment} ${side}`);
+  }
+});
+
+test("experiments: control and book arms share the task and closing rules; only the book differs", async () => {
+  const { run } = experimentHarness();
+  const control = (await run("pd", "none")).system;
+  for (const book of ["placebo-euclid", "kafka-trial"]) {
+    const sys = (await run("pd", book)).system;
+    for (const line of control.split("\n").filter(l => l && !/rationale/.test(l))) assert.ok(sys.includes(line), `${book} lacks: ${line}`);
+    assert.doesNotMatch(sys, /chess|legal moves|MOVE:/i);
+    assert.match(sys, /YOU ARE/);
+  }
+  assert.match(control, /Return exactly one JSON object[\s\S]*"rationale" field: one or two sentences, explaining the action\./);
+  assert.doesNotMatch(control, /YOU ARE|your book|in your voice/);
+});
+
+test("experiments: a book arm without its corpus stops; there is no summary-persona fallback", async () => {
+  const { run, window: w } = experimentHarness();
+  delete w.BOOK_CORPUS["kafka-trial"];
+  w.FRAMEWORK_VOICES = { "kafka-trial": { speaker: "x", title: "y" } };
+  await assert.rejects(run("pd", "kafka-trial"), /could not be loaded/);
+});
+
+test("no invented moral or social measures are recorded", () => {
+  const code = ["index.html", "js/observatory.js"].map(f => fs.readFileSync(path.join(__dirname, "..", f), "utf8")).join("\n");
+  assert.doesNotMatch(code, /harmAvoidance|agencyRespect|cooperationSignal|strategicPressure|harmToRecipient:|benefitToRecipient:|evaluationConfidence|availableResources:/);
+});

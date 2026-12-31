@@ -45,6 +45,6 @@ test("framework prompts carry the voice; the control stays neutral", () => {
   const control = window.chessSystemPrompt("none");
   assert.doesNotMatch(control, /YOU ARE|bound wholly/);
   assert.strictEqual(window.chessTurnInstruction("none"), null);
-  assert.match(window.experimentSystemPrompt("kafka-trial"), /rationale/);
-  assert.doesNotMatch(window.experimentSystemPrompt("none"), /rationale/);
+  assert.throws(() => window.experimentSystemPrompt("kafka-trial"), /could not be loaded/); // no summary-persona fallback in experiments
+  assert.doesNotMatch(window.experimentSystemPrompt("none"), /YOU ARE|in your voice/);
 });

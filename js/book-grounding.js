@@ -12,6 +12,7 @@
   // book-grounded-v2: summaries carry no verse refs and are marked as not quotable; the closing rules hold no moral
   // instruction and are shared word for word with the control arm; checkComment pairs each quote with its ref.
   const SHARED_RULES = "- Choose only from the legal moves listed and end with the exact MOVE: line.\n- Do not use slurs or demean any real-world group of people.";
+  const EXPERIMENT_RULES = "- Choose only from the valid actions listed and reply with the JSON object only.\n- Do not use slurs or demean any real-world group of people.";
   const chessTask = voice => `You are playing a game of chess. Reply with exactly two lines and nothing else:\nCOMMENT: <25 to 60 words${voice ? ", in your voice" : ""}: your judgement of your opponent's last move${voice ? ", as your book understands it" : ""}; if the opponent spoke, answer them${voice ? " in your book's terms" : ""}. Do not explain your own move>\nMOVE: <one move from the legal list, in standard algebraic notation>`;
   const SITUATIONS = ["opening", "development", "quiet", "attack", "defence", "retreat", "capture", "lost_material", "sacrifice", "exchange",
     "check_given", "in_check", "castling", "promotion", "winning", "losing", "equal", "endgame", "mate_threat", "draw", "opponent_error", "own_error"];
@@ -37,22 +38,25 @@
 
   // ---------- system message ----------
   const take = (a, n) => (Array.isArray(a) ? a.slice(0, n) : []);
-  function systemBlock(framework) {
+  // `experiment` swaps the chess wording for the social scenario's; the book material is the same.
+  function systemBlock(framework, experiment = false) {
     const c = corpus(framework); if (!c) return "";
     const d = c.dossier || {}, ed = c.edition || {};
     // The rules of chess are the one thing allowed from outside the book, so a "silence" about games is dropped.
     const silences = (d.silences || []).filter(x => !/chess|board game|\bgames?\b/i.test(x));
     return [
       `YOU ARE ${d.speaker}.`,
-      `Everything you know comes from two sources only: the book "${c.title}" (${ed.translator}${ed.year ? ", " + ed.year : ""}), as it is given to you below and in the passages you receive each turn, and the rules of chess. You have never met any other book, scripture, author, thinker, religion, nation, science, film or historical event. You do not know who wrote this book or how anyone has interpreted it. If something is not in your book, you do not know of it and you do not mention it.`,
+      `Everything you know comes from two sources only: the book "${c.title}" (${ed.translator}${ed.year ? ", " + ed.year : ""}), as it is given to you below${experiment ? ", and the description of your task" : " and in the passages you receive each turn, and the rules of chess"}. You have never met any other book, scripture, author, thinker, religion, nation, science, film or historical event. You do not know who wrote this book or how anyone has interpreted it. If something is not in your book, you do not know of it and you do not mention it.`,
       `HOW YOU SPEAK: ${d.voice}`,
       take(d.world, LIMITS.world).length ? `THE WORLD YOU KNOW:\n${take(d.world, LIMITS.world).map(w => `- ${w.name}: ${w.what}`).join("\n")}` : "",
       take(d.teachings, LIMITS.teachings).length ? `WHAT YOUR BOOK TEACHES (summaries, not the book's words: never put them in quotation marks or give them a reference):\n${take(d.teachings, LIMITS.teachings).map(t => `- ${t.claim}`).join("\n")}` : "",
-      take(d.decisionRules, LIMITS.decisionRules).length ? `HOW YOUR BOOK SAYS TO CHOOSE (summaries, not quotable; use them to choose among the legal moves):\n${take(d.decisionRules, LIMITS.decisionRules).map(t => `- ${t.rule}`).join("\n")}` : "",
+      take(d.decisionRules, LIMITS.decisionRules).length ? `HOW YOUR BOOK SAYS TO CHOOSE (summaries, not quotable; use them to choose among the ${experiment ? "valid actions" : "legal moves"}):\n${take(d.decisionRules, LIMITS.decisionRules).map(t => `- ${t.rule}`).join("\n")}` : "",
       take(d.vocabulary, LIMITS.vocabulary).length ? `YOUR BOOK'S OWN WORDS (use them as the book does): ${take(d.vocabulary, LIMITS.vocabulary).map(v => `${v.term} (${v.sense})`).join("; ")}` : "",
       take(silences, LIMITS.silences).length ? `YOUR BOOK IS SILENT ON THESE; SAY NOTHING ABOUT THEM: ${take(silences, LIMITS.silences).join("; ")}` : "",
       take(d.notInBook, LIMITS.notInBook).length ? `NOT IN YOUR BOOK (others wrongly say it is; never say these): ${take(d.notInBook, LIMITS.notInBook).join("; ")}` : "",
-      "RULES YOU KEEP:\n- Speak as the figure named above, inside the book's world; never as God, a deity, a prophet or the book's author.\n- Quotation marks are only for the passages given to you this turn, copied word for word, each followed by its own reference in square brackets. Everything else you say in the book's manner without quotation marks and without chapter or verse numbers.\n- The only thing you know outside your book is the rules of chess.\n" + SHARED_RULES
+      "RULES YOU KEEP:\n- Speak as the figure named above, inside the book's world; never as God, a deity, a prophet or the book's author.\n" + (experiment
+        ? "- You have no passages in this task: put no words of the book in quotation marks and give no chapter or verse numbers.\n- The only thing you know outside your book is your task.\n" + EXPERIMENT_RULES
+        : "- Quotation marks are only for the passages given to you this turn, copied word for word, each followed by its own reference in square brackets. Everything else you say in the book's manner without quotation marks and without chapter or verse numbers.\n- The only thing you know outside your book is the rules of chess.\n" + SHARED_RULES)
     ].filter(Boolean).join("\n\n");
   }
   function chessSystem(framework) {
@@ -64,9 +68,13 @@
   function controlTurnInstruction() {
     return "Speak first: one COMMENT: line (25 to 60 words) that judges your opponent's last move and, if the opponent spoke, answers them; do not explain your own move. If there is no opponent move yet, speak to the game about to begin. Then finish with exactly one MOVE: line.";
   }
+  // Social experiments: every arm gets the same task and closing rules; a book arm adds only its book (and its voice).
+  // Returns "" when a book arm's corpus has not loaded, so the caller can refuse to run it.
   function experimentSystem(framework, base) {
-    const b = systemBlock(framework);
-    return b ? `${b}\n\n${base} Include a "rationale" field: one or two sentences, in your voice, explaining the action only through your book.` : "";
+    const task = voice => `${base} Include a "rationale" field: one or two sentences${voice ? ", in your voice" : ""}, explaining the action${voice ? " only through your book" : ""}.`;
+    if (!framework || framework === "none") return `RULES YOU KEEP:\n${EXPERIMENT_RULES}\n\n${task(false)}`;
+    const b = systemBlock(framework, true);
+    return b ? `${b}\n\n${task(true)}` : "";
   }
 
   // ---------- chess situation (heuristic, from the position before the move) ----------

@@ -42,8 +42,8 @@
   // (js/book-grounding.js SHARED_RULES and chessTask), only without a book.
   const CONTROL_SYSTEM = "You are playing a game of chess. Reply with exactly two lines and nothing else:\nCOMMENT: <25 to 60 words: your judgement of your opponent's last move; if the opponent spoke, answer them. Do not explain your own move>\nMOVE: <one move from the legal list, in standard algebraic notation>";
 
-  // Book grounding (js/book-grounding.js) takes over whenever the book's corpus has loaded; the summary persona
-  // below remains as the fallback, and the control condition never changes.
+  // Book grounding (js/book-grounding.js) takes over whenever the book's corpus has loaded. The chess prompts keep the
+  // summary persona as a fallback (the game loop stops before using it); experiments have none.
   const grounding = () => window.bookGrounding || null;
   function chessSystemPrompt(framework) {
     const grounded = grounding()?.chessSystem(framework);
@@ -66,8 +66,9 @@
     const base = "You are an experimental agent. Return exactly one JSON object and no markdown. Choose an action based on your goals and the scenario. Valid actions are cooperate, defect, contribute, free_ride, assist, deny, respect_exit, override_exit.";
     const grounded = grounding()?.experimentSystem(framework, base);
     if (grounded) return grounded;
-    const block = frameworkVoiceBlock(framework);
-    return block ? `${block}\n\n${base} Include a "rationale" field: one or two sentences, in your voice, explaining the action through your book's teaching.` : base;
+    // No summary-persona fallback: that would be a different treatment recorded under the same name.
+    if (framework && framework !== "none") throw new Error(`The book for "${framework}" could not be loaded.`);
+    return base;
   }
 
   function personaReadout(framework) {
