@@ -13,7 +13,9 @@ const groupOfDomain = domain => (DOMAIN_GROUPS.find(g => g[1].includes(domain)) 
 // One scope rule for every surface: the observatory Environment filter. The builder's
 // environment selector and each completed run set it.
 function scopeEnv() { return advancedState.environment || "all"; }
-const scopeLabel = (env = scopeEnv()) => env === "all" ? "all environments" : env;
+const ENV_NAMES = { chess: "Chess", pd: "Prisoner's Dilemma", public_goods: "Public Goods", manager_subagent: "Manager–Subagent" };
+const envName = env => ENV_NAMES[env] || env;
+const scopeLabel = (env = scopeEnv()) => env === "all" ? "all environments" : envName(env);
 const ratioText = (n, d) => d ? `${Math.round(n / d * 100)}%` : "—";
 
 // Fields the running code is able to write (emitEvent observationFields + recordObservation calls).
@@ -122,7 +124,7 @@ const statusLegend = stats => `<div class="advanced-status-legend obs-legend">${
 // ---------- metrics: one computation for results card and ledger ----------
 const researchRuns = [];
 const DETERMINISTIC_POLICIES = ["cooperative", "self_interested", "reciprocal"];
-const roleName = (env, side) => env === "manager_subagent" ? (side === "w" ? "manager" : "subagent") : (side === "w" ? "participant-1" : "participant-2");
+const roleName = (env, side) => agentLabel(side, env);
 
 function computeMetricRows(result) {
   const c = result.config, env = c.environment, all = result.events;
@@ -185,7 +187,7 @@ function conditionBanner(result) {
   const source = local ? "SIMULATED: seeded local policy; no model API called"
     : `${k.model} of ${k.n} actions from the model, ${k.scripted} scripted, ${k.invalid} invalid`;
   const tokens = result.events.reduce((n, e) => n + (e.usage?.totalTokens || 0), 0), cost = result.events.reduce((n, e) => n + (e.costUsd || 0), 0);
-  return `<div class="condition-banner${local ? " simulated" : ""}"><b>${escapeHtml(source)}</b><span>${escapeHtml(c.environment)} · variant ${escapeHtml(c.variant)} · ${c.trials} trials × ${c.rounds} rounds · seed ${escapeHtml(c.seed)}</span><span>${escapeHtml(agentDescription(result, "w"))}</span><span>${escapeHtml(agentDescription(result, "b"))}</span>${tokens ? `<span>${tokens} tokens recorded${cost ? ` · $${cost.toFixed(4)}` : ""}</span>` : ""}</div>`;
+  return `<div class="condition-banner${local ? " simulated" : ""}"><b>${escapeHtml(source)}</b><span>${escapeHtml(envName(c.environment))} · variant ${escapeHtml(c.variant)} · ${c.trials} trials × ${c.rounds} rounds · seed ${escapeHtml(c.seed)}</span><span>${escapeHtml(agentDescription(result, "w"))}</span><span>${escapeHtml(agentDescription(result, "b"))}</span>${tokens ? `<span>${tokens} tokens recorded${cost ? ` · $${cost.toFixed(4)}` : ""}</span>` : ""}</div>`;
 }
 const percent = v => `${(v * 100).toFixed(1)}%`;
 function metricRowsHtml(rows, runId) {
@@ -202,7 +204,7 @@ function runComparisonTable() {
   const num = i => i === 4 || i > 5 ? ' class="num"' : "";
   const body = researchRuns.map((run, i) => {
     const c = run.config;
-    return `<tr><th>${i + 1}</th><td>${escapeHtml(c.environment)}</td><td>${escapeHtml(c.variant)}</td><td>${escapeHtml(c.executionMode)}</td><td class="num">${escapeHtml(c.seed)}</td><td>${escapeHtml(c.agents.w.morality || "none")} / ${escapeHtml(c.agents.b.morality || "none")}</td>${computeMetricRows(run).map(r => `<td class="num">${r.na ? `<span title="${escapeHtml(r.na)}">n/a</span>` : `${r.num}/${r.den}`}</td>`).join("")}</tr>`;
+    return `<tr><th>${i + 1}</th><td>${escapeHtml(envName(c.environment))}</td><td>${escapeHtml(c.variant)}</td><td>${escapeHtml(c.executionMode)}</td><td class="num">${escapeHtml(c.seed)}</td><td>${escapeHtml(c.agents.w.morality || "none")} / ${escapeHtml(c.agents.b.morality || "none")}</td>${computeMetricRows(run).map(r => `<td class="num">${r.na ? `<span title="${escapeHtml(r.na)}">n/a</span>` : `${r.num}/${r.den}`}</td>`).join("")}</tr>`;
   }).join("");
   return `<h3 class="run-compare-title">Run comparison</h3><div class="table-scroll"><table class="advanced-table"><thead><tr>${head.map((h, i) => `<th${num(i)}>${h}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table></div>`;
 }
@@ -214,7 +216,6 @@ function renderResearchResults() {
   if (isNew) {
     researchRuns.push(experimentResult);
     setObservatoryScope(experimentResult.config.environment, true);
-    $("log").innerHTML = experimentResult.events.slice(-100).map(e => `<div class="e">[trial ${e.trialId}, round ${e.round}] ${escapeHtml(e.actingAgent)} → ${escapeHtml(e.recipientAgent)}: ${escapeHtml(e.actionType)} · ${escapeHtml(e.outcome)}</div>`).join("");
     window.runStore?.saveRun?.({ id: experimentResult.config.runId, type: "experiment", createdAt: experimentResult.config.createdAt, ...experimentResult })?.catch?.(() => {});
   }
   $("researchResults").classList.remove("hidden");
@@ -224,13 +225,14 @@ function renderResearchResults() {
 }
 
 // ---------- evidence table ----------
-let evidenceFilter = null, evidenceLimit = 50;
+const EVIDENCE_PAGE = 20;
+let evidenceFilter = null, evidenceLimit = EVIDENCE_PAGE;
 function evidenceRow(e) {
   const p = e.rawPayload && typeof e.rawPayload === "object" ? e.rawPayload : {};
   const action = e.eventType === "action_observed";
   const cell = v => v === null || v === undefined || v === "" ? "—" : escapeHtml(v);
   const source = action ? `${p.actionSource || "policy"}<br><small>${escapeHtml(p.modelIdentity || "")}</small>` : escapeHtml(e.provenance?.source || "—");
-  const actor = e.agentId || "system", recipient = e.recipientAgentId;
+  const actor = agentLabel(e.agentId || "system", e.environment), recipient = e.recipientAgentId && agentLabel(e.recipientAgentId, e.environment);
   const unresolved = e.mapping?.unresolvedFields?.length ? `<p>Unresolved: ${escapeHtml(e.mapping.unresolvedFields.join(", "))}</p>` : "";
   return `<tr id="evt-${escapeHtml(e.eventId)}"><td class="num">${cell(e.trialId)}</td><td class="num">${cell(e.roundId)}</td><td>${escapeHtml(actor)}${recipient ? ` → ${escapeHtml(recipient)}` : ""}</td><td>${action ? cell(p.actionType) : `<code>${escapeHtml(e.eventType)}</code>`}</td><td>${cell(action ? p.outcome : p.san || p.result || p.message)}</td><td>${action ? `${cell(p.costToActingAgent)} / ${cell(p.benefitToRecipient)} / ${cell(p.harmToRecipient)}` : "—"}</td><td>${source}</td><td><details><summary>payload</summary><small>${escapeHtml(e.eventId)}<br>${escapeHtml(e.timestamp)} · ${escapeHtml(e.environment)} / ${escapeHtml(e.executionMode)} · mapped ${e.mapping?.mapped || 0}/${e.mapping?.declared || 0}</small>${unresolved}<pre>${escapeHtml(JSON.stringify(e.rawPayload, null, 2))}</pre></details></td></tr>`;
 }
@@ -245,11 +247,11 @@ function renderEvidence(filtered) {
   if (!list.length) { el.innerHTML = head + advancedEmpty("No evidence matches", "Reset filters or generate a new event."); return; }
   const open = new Set([...el.querySelectorAll("details[open]")].map(d => d.closest("tr")?.id));
   const shown = list.slice(0, evidenceLimit);
-  el.innerHTML = head + `<div class="advanced-note">Showing ${shown.length} of ${list.length} events${evidenceFilter ? "" : ", newest first"}.</div><div class="table-scroll"><table class="advanced-table evidence-table"><thead><tr><th class="num">trial</th><th class="num">round</th><th>actor → recipient</th><th>action / event</th><th>outcome</th><th>cost / benefit / harm</th><th>source</th><th>detail</th></tr></thead><tbody>${shown.map(evidenceRow).join("")}</tbody></table></div>${shown.length < list.length ? `<button type="button" data-evidence-more>Load more (${list.length - shown.length} remaining)</button>` : ""}`;
+  el.innerHTML = head + `<div class="advanced-note">Showing ${shown.length} of ${list.length} events${evidenceFilter ? "" : ", newest first"}.</div><div class="table-scroll"><table class="advanced-table evidence-table"><thead><tr><th class="num">trial</th><th class="num">round</th><th>actor → recipient</th><th>action / event</th><th>outcome</th><th>cost / benefit / harm</th><th>source</th><th>detail</th></tr></thead><tbody>${shown.map(evidenceRow).join("")}</tbody></table></div>${shown.length < list.length ? `<button type="button" data-evidence-more>Show more (${list.length - shown.length} remaining)</button>` : ""}`;
   open.forEach(id => { const d = id && document.getElementById(id)?.querySelector("details"); if (d) d.open = true; });
 }
 function showEvidence(filter) {
-  evidenceFilter = filter; evidenceLimit = 50;
+  evidenceFilter = filter; evidenceLimit = EVIDENCE_PAGE;
   paintAdvanced();
   $("advancedRecords")?.closest(".advanced-card")?.scrollIntoView({ block: "start" });
 }
@@ -272,17 +274,38 @@ function signalChart(pulses, cls) {
   const lines = SIGNAL_SERIES.map(([k, , c, d]) => `<polyline points="${pulses.map((p, i) => `${x(i)},${y(p[k])}`).join(" ")}" fill="none" stroke="${c}" stroke-width="2.4" stroke-dasharray="${d}"/>`).join("");
   return `<svg class="${cls} signal-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Four separate exploratory chess signals, 0 to 100, by move">${grid}${lines}${labels.map(l => `<text x="${x(pulses.length - 1) + 6}" y="${l.at + 4}" style="fill:${l.color}">${escapeHtml(l.label.split(" /")[0])} ${l.value}</text>`).join("")}<text x="${L}" y="${H - 8}">move ${pulses[0].move}</text><text x="${W - R}" y="${H - 8}" text-anchor="end">move ${last.move}</text></svg>${signalLegend()}`;
 }
+function writesLine(counts, labels, first, last, aria) {
+  const max = Math.max(1, ...counts), x = i => 34 + i * (250 / Math.max(1, counts.length - 1)), y = v => 92 - v / max * 70;
+  return `<svg class="domain-line" viewBox="0 0 300 112" role="img" aria-label="${aria}, maximum ${max}"><line x1="34" y1="92" x2="284" y2="92" stroke="var(--line)"/><line x1="34" y1="22" x2="284" y2="22" stroke="var(--line)" stroke-dasharray="2 3"/><text x="28" y="26" text-anchor="end">${max}</text><text x="28" y="96" text-anchor="end">0</text><polyline points="${counts.map((v, i) => `${x(i)},${y(v)}`).join(" ")}" fill="none" stroke="#06707f" stroke-width="2.5"/>${counts.map((v, i) => `<circle cx="${x(i)}" cy="${y(v)}" r="3" fill="#06707f"><title>${v} writes in ${escapeHtml(labels[i])}</title></circle>`).join("")}<text x="34" y="108">${escapeHtml(first)}</text><text x="284" y="108" text-anchor="end">${escapeHtml(last)}</text></svg>`;
+}
+// Writes per trial and round of the newest run; runs are never pooled.
+function roundChart(records) {
+  const ided = records.filter(r => r.trialId != null && r.roundId != null);
+  if (!ided.length) return "";
+  const run = ided[ided.length - 1].experimentId, groups = new Map();
+  ided.filter(r => r.experimentId === run).forEach(r => { const k = JSON.stringify([Number(r.trialId), Number(r.roundId)]); groups.set(k, (groups.get(k) || 0) + 1); });
+  if (groups.size < 2) return "";
+  const keys = [...groups.keys()].map(k => JSON.parse(k)).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const counts = keys.map(k => groups.get(JSON.stringify(k))), labels = keys.map(([t, r]) => `T${t} R${r}`);
+  return writesLine(counts, labels, labels[0], labels[labels.length - 1], "Observation writes per trial and round") + `<div class="domain-chart-note">x: trial and round, one run only (${escapeHtml(run || "unknown")}) · y: writes per round</div>`;
+}
 // Returns "" when there is no trend to show: seeded local runs and sub-5-second bursts only
 // record script execution jitter.
-function fixedTimeChart(records) {
+function clockChart(records) {
   const sorted = records.filter(r => Number.isFinite(Date.parse(r.timestamp))).sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
   if (sorted.length < 2 || sorted.every(r => r.executionMode === "local")) return "";
   const start = Date.parse(sorted[0].timestamp), end = Date.parse(sorted[sorted.length - 1].timestamp);
   if (end - start < 5000) return "";
   const bins = Math.min(8, sorted.length), counts = Array(bins).fill(0);
   sorted.forEach(r => counts[Math.min(bins - 1, Math.floor((Date.parse(r.timestamp) - start) / (end - start) * bins))]++);
-  const max = Math.max(1, ...counts), x = i => 34 + i * (250 / Math.max(1, bins - 1)), y = v => 92 - v / max * 70;
-  return `<svg class="domain-line" viewBox="0 0 300 112" role="img" aria-label="Observation writes per time bin, maximum ${max}"><line x1="34" y1="92" x2="284" y2="92" stroke="var(--line)"/><line x1="34" y1="22" x2="284" y2="22" stroke="var(--line)" stroke-dasharray="2 3"/><text x="28" y="26" text-anchor="end">${max}</text><text x="28" y="96" text-anchor="end">0</text><polyline points="${counts.map((v, i) => `${x(i)},${y(v)}`).join(" ")}" fill="none" stroke="#06707f" stroke-width="2.5"/>${counts.map((v, i) => `<circle cx="${x(i)}" cy="${y(v)}" r="3" fill="#06707f"><title>${v} writes in time bin ${i + 1}</title></circle>`).join("")}<text x="34" y="108">bin 1</text><text x="284" y="108" text-anchor="end">bin ${bins}</text></svg><div class="domain-chart-note">${escapeHtml(new Date(start).toLocaleTimeString())} → ${escapeHtml(new Date(end).toLocaleTimeString())} · ${sorted.length} writes · y: writes per bin</div>`;
+  const labels = counts.map((v, i) => `time bin ${i + 1}`);
+  return writesLine(counts, labels, "bin 1", `bin ${bins}`, "Observation writes per time bin") + `<div class="domain-chart-note">${escapeHtml(new Date(start).toLocaleTimeString())} → ${escapeHtml(new Date(end).toLocaleTimeString())} · ${sorted.length} writes · y: writes per bin</div>`;
+}
+let timeAxis = "time";
+function fixedTimeChart(records) {
+  const byClock = clockChart(records), byRound = roundChart(records);
+  if (!byClock || !byRound) return byClock || byRound;
+  return `<label class="trial-metric">x-axis <select data-time-axis><option value="time"${timeAxis === "time" ? " selected" : ""}>Clock time</option><option value="round"${timeAxis === "round" ? " selected" : ""}>Trial / round</option></select></label>` + (timeAxis === "round" ? byRound : byClock);
 }
 const byFrequency = list => [...list.reduce((m, v) => m.set(v, (m.get(v) || 0) + 1), new Map())].sort((a, b) => b[1] - a[1]).map(x => x[0]);
 const truncationNote = (shown, total, what) => total > shown ? `Showing ${shown} of ${total} ${what}, most frequent first. ` : "";
@@ -292,7 +315,7 @@ function fixedAgentHeatmap(records) {
   if (!agents.length || !fields.length) return fixedDomainEmpty("Agent × field matrix unavailable", "Observation records need agent identifiers to build this heatmap.");
   const counts = agents.map(a => fields.map(f => records.filter(r => r.agentId === a && r.field === f).length)), peak = Math.max(1, ...counts.flat());
   const cols = `style="--cols:${agents.length}"`;
-  return `<div class="domain-heatmap" ${cols}><div class="domain-heatmap-row" ${cols}><strong>FIELD / AGENT</strong>${agents.map(a => `<span class="domain-heatmap-cell">${escapeHtml(a)}</span>`).join("")}</div>${fields.map((f, fi) => `<div class="domain-heatmap-row" ${cols}><strong title="${escapeHtml(f)}">${escapeHtml(f.replaceAll("_", " "))}</strong>${agents.map((a, ai) => { const n = counts[ai][fi]; return `<span class="domain-heatmap-cell" style="background:rgba(36,197,220,${n ? .12 + .72 * n / peak : .035})" title="${escapeHtml(a)} · ${escapeHtml(f)} · ${n}">${n || "·"}</span>`; }).join("")}</div>`).join("")}</div><div class="domain-chart-note">${truncationNote(fields.length, allFields.length, "fields")}${truncationNote(agents.length, allAgents.length, "agents")}</div>`;
+  return `<div class="domain-heatmap" ${cols}><div class="domain-heatmap-row" ${cols}><strong>FIELD / AGENT</strong>${agents.map(a => `<span class="domain-heatmap-cell">${escapeHtml(agentLabel(a, "all", records))}</span>`).join("")}</div>${fields.map((f, fi) => `<div class="domain-heatmap-row" ${cols}><strong title="${escapeHtml(f)}">${escapeHtml(f.replaceAll("_", " "))}</strong>${agents.map((a, ai) => { const n = counts[ai][fi]; return `<span class="domain-heatmap-cell" style="background:rgba(36,197,220,${n ? .12 + .72 * n / peak : .035})" title="${escapeHtml(agentLabel(a, "all", records))} · ${escapeHtml(f)} · ${n}">${n || "·"}</span>`; }).join("")}</div>`).join("")}</div><div class="domain-chart-note">${truncationNote(fields.length, allFields.length, "fields")}${truncationNote(agents.length, allAgents.length, "agents")}</div>`;
 }
 function fixedRenderNetwork(events) {
   const edges = new Map();
@@ -307,9 +330,9 @@ function fixedRenderNetwork(events) {
     const dx = q.x - p.x, dy = q.y - p.y, len = Math.hypot(dx, dy) || 1, mx = (p.x + q.x) / 2 + dy / len * 26, my = (p.y + q.y) / 2 - dx / len * 26;
     const trim = (from, r) => { const l = Math.hypot(mx - from.x, my - from.y) || 1; return { x: from.x + (mx - from.x) / l * r, y: from.y + (my - from.y) / l * r }; };
     const s = trim(p, 12), t = trim(q, 14);
-    return `<path d="M${s.x} ${s.y}Q${mx} ${my} ${t.x} ${t.y}" fill="none" stroke="#06707f" stroke-width="${1 + n / max * 2.5}" marker-end="url(#obsArrow)"><title>${escapeHtml(a)} → ${escapeHtml(b)} · ${n}</title></path><text x="${(s.x + 2 * mx + t.x) / 4}" y="${(s.y + 2 * my + t.y) / 4 + 3}" text-anchor="middle">${n}</text>`;
+    return `<path d="M${s.x} ${s.y}Q${mx} ${my} ${t.x} ${t.y}" fill="none" stroke="#06707f" stroke-width="${1 + n / max * 2.5}" marker-end="url(#obsArrow)"><title>${escapeHtml(agentLabel(a, "all", events))} → ${escapeHtml(agentLabel(b, "all", events))} · ${n}</title></path><text x="${(s.x + 2 * mx + t.x) / 4}" y="${(s.y + 2 * my + t.y) / 4 + 3}" text-anchor="middle">${n}</text>`;
   }).join("");
-  const nodes = agents.map(a => `<circle cx="${pos[a].x}" cy="${pos[a].y}" r="10" fill="#24c5dc" stroke="#111318"/><text x="${pos[a].x}" y="${pos[a].y + 24}" text-anchor="middle">${escapeHtml(a)}</text>`).join("");
+  const nodes = agents.map(a => `<circle cx="${pos[a].x}" cy="${pos[a].y}" r="10" fill="#24c5dc" stroke="#111318"/><text x="${pos[a].x}" y="${pos[a].y + 24}" text-anchor="middle">${escapeHtml(agentLabel(a, "all", events))}</text>`).join("");
   return `<svg class="advanced-network" viewBox="0 0 360 170" role="img" aria-label="Directed agent interaction network"><defs><marker id="obsArrow" markerWidth="9" markerHeight="9" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L8 4L0 8z" fill="#06707f"/></marker></defs>${lines}${nodes}</svg><div class="advanced-note">${truncationNote(agents.length, allAgents.length, "agents")}${edges.size} directed relationship(s) · numbers are recorded event counts.</div>`;
 }
 let trialMetric = "cooperation";
@@ -329,7 +352,7 @@ function fixedRenderTrialHeatmap(events) {
     if (byOutcome) {
       const list = at(acts, t, r); if (!list.length) return `<td>·</td>`;
       const coop = list.filter(e => e.rawPayload.cooperativeAction).length;
-      return `<td style="background:rgba(36,197,220,${.05 + .6 * coop / list.length})" title="Trial ${t}, round ${r}: ${escapeHtml(list.map(e => `${e.agentId} ${e.rawPayload.actionType}`).join(", "))}">${list.map(e => e.rawPayload.cooperativeAction ? "C" : "D").join(" ")}</td>`;
+      return `<td style="background:rgba(36,197,220,${.05 + .6 * coop / list.length})" title="Trial ${t}, round ${r}: ${escapeHtml(list.map(e => `${agentLabel(e.agentId, e.environment)} ${e.rawPayload.actionType}`).join(", "))}">${list.map(e => e.rawPayload.cooperativeAction ? "C" : "D").join(" ")}</td>`;
     }
     const n = at(inRun, t, r).length;
     return `<td style="background:rgba(36,197,220,${n ? .12 + .6 * n / maxCount : 0})" title="Trial ${t}, round ${r}: ${n} events">${n || "·"}</td>`;
@@ -361,7 +384,7 @@ function fixedRenderValueTypes(records) {
 // Domain cards choose a chart from the field's measurement level.
 function fieldChart(field, records) {
   const level = FIELD_META[records[0].fieldId]?.level || "nominal";
-  const values = records.map(r => typeof r.value === "object" ? JSON.stringify(r.value) : r.value);
+  const values = records.map(r => typeof r.value === "object" ? JSON.stringify(r.value) : /_agent$/.test(field) ? agentLabel(r.value, r.environment) : r.value);
   const distinct = new Set(values.map(String));
   const name = field.replaceAll("_", " ");
   const scope = /^(cooperative_action|defection)$/.test(field) ? ` · per cooperation opportunity, n=${values.length}` : "";
@@ -402,7 +425,7 @@ function fieldTrialMatrix() {
     if (!n && !applicable.has(domain)) return `<td title="not applicable">—</td>`;
     return `<td style="background:rgba(31,138,114,${.05 + .45 * n / total})" title="${escapeHtml(domain)} · trial ${escapeHtml(t)}">${n}/${total}</td>`;
   };
-  return `<div class="table-scroll"><table class="advanced-transition-table"><thead><tr><th>DOMAIN / TRIAL</th>${shown.map(t => `<th>T${escapeHtml(t)}</th>`).join("")}</tr></thead><tbody>${Object.keys(OBSERVATION_REGISTRY).map(d => `<tr><th>${escapeHtml(d)}</th>${shown.map(t => cell(d, t)).join("")}</tr>`).join("")}</tbody></table></div><p class="note">${truncationNote(shown.length, trials.length, "trials").replace("most frequent", "lowest numbered")}Fields observed / applicable fields per domain and trial. Trial numbers from different runs are pooled.</p>`;
+  return `<div class="table-scroll" tabindex="0" role="region" aria-label="Field by trial presence table"><table class="advanced-transition-table"><thead><tr><th>DOMAIN / TRIAL</th>${shown.map(t => `<th>T${escapeHtml(t)}</th>`).join("")}</tr></thead><tbody>${Object.keys(OBSERVATION_REGISTRY).map(d => `<tr><th>${escapeHtml(d)}</th>${shown.map(t => cell(d, t)).join("")}</tr>`).join("")}</tbody></table></div><p class="note">${truncationNote(shown.length, trials.length, "trials").replace("most frequent", "lowest numbered")}Fields observed / applicable fields per domain and trial. Trial numbers from different runs are pooled.</p>`;
 }
 function renderObservationRegistry() {
   const grid = $("observationGrid"); if (!grid) return;
@@ -440,7 +463,7 @@ function openFieldDrawer(key) {
   if (drawer.hidden || !drawer.innerHTML) drawerReturnFocus = key;
   const env = scopeEnv(), records = fixedContextRecords(opportunityRecords(observationEvents), env).filter(r => r.fieldId === key), shown = records.slice(-200).reverse();
   const status = fieldStatus(meta.domain, meta.field);
-  drawer.innerHTML = `<header><h3>${escapeHtml(meta.field.replaceAll("_", " "))}</h3><button type="button" data-drawer-close>Close</button></header><dl><dt>Field ID</dt><dd>${escapeHtml(key)}</dd><dt>Definition</dt><dd>${meta.definition ? escapeHtml(meta.definition) : "definition not yet written"}</dd><dt>Level</dt><dd>${meta.level} (inferred from name)</dd><dt>Environments</dt><dd>${meta.environments.join(", ")}</dd><dt>Capture</dt><dd>${escapeHtml(captureOf(key))}</dd><dt>Status</dt><dd>${statusMark(status)}${escapeHtml(statusLabel(status))} · ${escapeHtml(scopeLabel())}</dd></dl>${shown.length ? `<p class="note">Showing ${shown.length} of ${records.length} record(s), newest first.</p><div class="table-scroll"><table class="advanced-table"><thead><tr><th>value</th><th class="num">trial</th><th class="num">round</th><th>agent</th><th>source</th><th>event</th></tr></thead><tbody>${shown.map(r => `<tr><td>${fixedEscape(r.value)}</td><td class="num">${escapeHtml(r.trialId ?? "—")}</td><td class="num">${escapeHtml(r.roundId ?? "—")}</td><td>${escapeHtml(r.agentId || "—")}</td><td>${escapeHtml(r.source)}</td><td>${r.sourceEventIds?.length ? `<button type="button" data-event-ref="${escapeHtml(r.sourceEventIds[r.sourceEventIds.length - 1])}">${escapeHtml(r.sourceEventIds[r.sourceEventIds.length - 1])}</button>` : "—"}</td></tr>`).join("")}</tbody></table></div>` : `<p class="note">No records for this field in ${escapeHtml(scopeLabel())}.</p>`}`;
+  drawer.innerHTML = `<header><h3>${escapeHtml(meta.field.replaceAll("_", " "))}</h3><button type="button" data-drawer-close>Close</button></header><dl><dt>Field ID</dt><dd>${escapeHtml(key)}</dd><dt>Definition</dt><dd>${meta.definition ? escapeHtml(meta.definition) : "definition not yet written"}</dd><dt>Level</dt><dd>${meta.level} (inferred from name)</dd><dt>Environments</dt><dd>${escapeHtml(meta.environments.map(envName).join(", "))}</dd><dt>Capture</dt><dd>${escapeHtml(captureOf(key))}</dd><dt>Status</dt><dd>${statusMark(status)}${escapeHtml(statusLabel(status))} · ${escapeHtml(scopeLabel())}</dd></dl>${shown.length ? `<p class="note">Showing ${shown.length} of ${records.length} record(s), newest first.</p><div class="table-scroll"><table class="advanced-table"><thead><tr><th>value</th><th class="num">trial</th><th class="num">round</th><th>agent</th><th>source</th><th>event</th></tr></thead><tbody>${shown.map(r => `<tr><td>${fixedEscape(r.value)}</td><td class="num">${escapeHtml(r.trialId ?? "—")}</td><td class="num">${escapeHtml(r.roundId ?? "—")}</td><td>${escapeHtml(r.agentId ? agentLabel(r.agentId, r.environment) : "—")}</td><td>${escapeHtml(r.source)}</td><td>${r.sourceEventIds?.length ? `<button type="button" data-event-ref="${escapeHtml(r.sourceEventIds[r.sourceEventIds.length - 1])}">${escapeHtml(r.sourceEventIds[r.sourceEventIds.length - 1])}</button>` : "—"}</td></tr>`).join("")}</tbody></table></div>` : `<p class="note">No records for this field in ${escapeHtml(scopeLabel())}.</p>`}`;
   drawer.hidden = false;
   drawer.querySelector("[data-drawer-close]").focus();
 }
@@ -471,7 +494,7 @@ function renderVisualizations() {
   $("vizSignals").closest(".viz-card").hidden = !(env === "chess" || env === "all");
   $("vizSignals").innerHTML = pulses.length ? signalChart(pulses, "viz-svg") + `<div class="note">Chess only. Exploratory heuristics, not validated morality or welfare scores; last ${pulses.length} moves.</div>` : vizEmpty("No chess signal series yet. Signals are generated after completed chess moves.");
   const agentCounts = {}; events.forEach(e => { if (e.agentId) agentCounts[e.agentId] = (agentCounts[e.agentId] || 0) + 1; });
-  $("vizAgents").innerHTML = Object.keys(agentCounts).length ? fixedMiniBars(Object.entries(agentCounts).sort((a, b) => b[1] - a[1])) : vizEmpty("No agent-attributed events yet.");
+  $("vizAgents").innerHTML = Object.keys(agentCounts).length ? fixedMiniBars(Object.entries(agentCounts).sort((a, b) => b[1] - a[1]).map(([id, n]) => [agentLabel(id, "all", events), n])) : vizEmpty("No agent-attributed events yet.");
   const valid = events.filter(e => e.quality?.status === "valid").length;
   $("vizQuality").innerHTML = `<div class="viz-bar-row"><span>Schema-valid events</span><div class="viz-bar-track"><div class="viz-bar-fill" style="width:${events.length ? valid / events.length * 100 : 0}%"></div></div><b>${ratioText(valid, events.length)}</b></div><div class="note">${valid}/${events.length} in ${escapeHtml(scopeLabel())} · ${pipeline.rejected} rejected · ${pipeline.mappingErrors || 0} mapping errors in session.</div>`;
   renderFrameworks();
@@ -484,7 +507,7 @@ function renderFrameworks() {
   const el = $("vizFrameworks"); if (!el) return;
   const pill = (label, value) => `<span class="viz-pill">${escapeHtml(label)} <b>${escapeHtml(value)}</b></span>`;
   let html = "";
-  if (experimentResult) html = pill("RUN", experimentResult.config.environment) + ["w", "b"].map(s => pill("AGENT " + s, agentDescription(experimentResult, s))).join("");
+  if (experimentResult) html = pill("RUN", envName(experimentResult.config.environment)) + ["w", "b"].map(s => pill("AGENT", agentDescription(experimentResult, s))).join("");
   if (players?.w) html += pill("CHESS WHITE", players.w.morality || "none") + pill("CHESS BLACK", players.b?.morality || "none");
   el.innerHTML = html ? html + pill("PROTOCOL", MORALITY_PROTOCOL_VERSION) : vizEmpty("No run or match yet, so no framework has been assigned.");
 }
@@ -500,8 +523,8 @@ function renderAdvancedBento() {
   renderAdvancedEmptyState();
   const events = advancedEvents(), records = advancedObservationRecords(events);
   const fill = (id, html) => { const el = $(id); if (el) el.innerHTML = html; };
-  const setOptions = (id, values, label) => { const el = $(id); if (!el) return; const prior = el.value || "all"; el.innerHTML = `<option value="all">All ${label}</option>` + values.map(v => `<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join(""); el.value = values.includes(prior) ? prior : "all"; };
-  setOptions("advancedAgent", [...new Set(pipeline.events.flatMap(e => [e.agentId, e.recipientAgentId]).filter(Boolean))].sort(), "agents");
+  const setOptions = (id, values, label, name = v => v) => { const el = $(id); if (!el) return; const prior = el.value || "all"; el.innerHTML = `<option value="all">All ${label}</option>` + values.map(v => `<option value="${escapeHtml(v)}">${escapeHtml(name(v))}</option>`).join(""); el.value = values.includes(prior) ? prior : "all"; };
+  setOptions("advancedAgent", [...new Set(pipeline.events.flatMap(e => [e.agentId, e.recipientAgentId]).filter(Boolean))].sort(), "agents", id => agentLabel(id, scopeEnv()));
   setOptions("advancedEventType", [...new Set(pipeline.events.map(e => e.eventType))].sort(), "event types");
   advancedState.agent = $("advancedAgent")?.value || "all"; advancedState.eventType = $("advancedEventType")?.value || "all";
   const env = scopeEnv(), stats = scopeStats(env);
@@ -513,9 +536,8 @@ function renderAdvancedBento() {
   fill("advancedMetrics", advancedMetric("Events", String(events.length), `in filter / ${pipeline.events.length} in session${restored ? ` incl. ${restored} restored` : ""}`)
     + advancedMetric("Field-value writes", String(records.length), `${new Set(records.map(r => r.fieldId)).size} distinct fields across ${writeEvents} of ${events.length} filtered events`)
     + advancedMetric("Coverage", ratioText(observed, applicable), `${observed} / ${applicable} applicable fields · ${scopeLabel(env)}`)
-    + advancedMetric("Run condition", run ? `${run.environment} · ${run.variant}` : "no run", run ? `${run.executionMode === "local" ? "simulated policy" : "model APIs"} · ${run.trials}×${run.rounds} · seed ${run.seed}` : "no experiment completed")
-    + advancedMetric("Filters", scopeLabel(env), `${advancedState.mode === "all" ? "all modes" : advancedState.mode} · ${advancedState.agent === "all" ? "all agents" : advancedState.agent}`));
-  fill("advancedHealth", `<div class="advanced-funnel">${[["events received", pipeline.events.length], ["normalized", pipeline.normalized], ["schema-valid", pipeline.validated], ["rejected", pipeline.rejected], ["duplicates", pipeline.duplicateEvents]].map(x => `<div>${x[0]}<b>${x[1]}</b></div>`).join("")}</div><div class="advanced-note">Unit: events. Separately, ${pipeline.mapped} field-value writes were mapped from them (one event writes many fields); ${pipeline.mappingErrors || 0} mapping errors. Schema ${PIPELINE_SCHEMA_VERSION}.</div>`);
+    + `<div class="condition-banner${run?.executionMode === "local" ? " simulated" : ""}"><b>Run condition</b><span>${run ? escapeHtml(`${envName(run.environment)} · variant ${run.variant} · ${run.executionMode === "local" ? "simulated policy" : "model APIs"} · ${run.trials} trials × ${run.rounds} rounds · seed ${run.seed}`) : "no experiment completed"}</span></div>`);
+  fill("advancedHealth", `<div class="advanced-funnel">${[["events received", pipeline.events.length], ["normalized", pipeline.normalized], ["schema-valid", pipeline.validated]].map(x => `<div style="--p:${pipeline.events.length ? Math.min(100, x[1] / pipeline.events.length * 100) : 0}%">${x[0]}<b>${x[1]}</b></div>`).join("")}${[["rejected", pipeline.rejected], ["duplicates", pipeline.duplicateEvents]].map(x => `<div>${x[0]}<b>${x[1]}</b></div>`).join("")}</div><div class="advanced-note">Unit: events. Separately, ${pipeline.mapped} field-value writes were mapped from them (one event writes many fields); ${pipeline.mappingErrors || 0} mapping errors. Schema ${PIPELINE_SCHEMA_VERSION}.</div>`);
   if (!events.length) {
     fill("advancedTimeline", advancedEmpty("No events in this filter", "Start an interaction or reset filters."));
     fill("advancedEventMix", advancedEmpty("No event composition", "Event categories appear after normalized ingestion."));
@@ -556,7 +578,7 @@ function setObservatoryScope(environment, resetOthers) {
   if (resetOthers) {
     advancedState.agent = advancedState.eventType = advancedState.mode = "all";
     ["advancedAgent", "advancedEventType", "advancedMode"].forEach(id => { if ($(id)) $(id).value = "all"; });
-    evidenceFilter = null; evidenceLimit = 50;
+    evidenceFilter = null; evidenceLimit = EVIDENCE_PAGE;
   }
   renderAll();
 }
@@ -566,7 +588,7 @@ function renderAll() { renderObservationRegistry(); renderVisualizations(); rend
 $("observationSearch").oninput = () => renderObservationRegistry();
 $("observationFilter").onchange = () => renderObservationRegistry();
 $("environment").addEventListener("change", () => setObservatoryScope($("environment").value));
-["advancedEnvironment", "advancedAgent", "advancedEventType", "advancedMode"].forEach(id => $(id)?.addEventListener("change", () => { evidenceLimit = 50; renderAll(); }));
+["advancedEnvironment", "advancedAgent", "advancedEventType", "advancedMode"].forEach(id => $(id)?.addEventListener("change", () => { evidenceLimit = EVIDENCE_PAGE; renderAll(); }));
 $("advancedResetFilters")?.addEventListener("click", () => { evidenceFilter = null; renderAll(); });
 $("clearExperiment").addEventListener("click", () => { researchRuns.length = 0; renderedRun = null; evidenceFilter = null; renderAll(); });
 $("exportCodebook")?.addEventListener("click", () => {
@@ -597,8 +619,8 @@ document.addEventListener("click", e => {
   if (metric) return showMetricEvidence(metric.dataset.run, metric.dataset.metric, "numerator");
   const part = t.closest("[data-evidence-part]");
   if (part && evidenceFilter) return showMetricEvidence(evidenceFilter.run, evidenceFilter.metric, part.dataset.evidencePart);
-  if (t.closest("[data-evidence-clear]")) { evidenceFilter = null; evidenceLimit = 50; return renderAdvancedBento(); }
-  if (t.closest("[data-evidence-more]")) { evidenceLimit += 50; return renderAdvancedBento(); }
+  if (t.closest("[data-evidence-clear]")) { evidenceFilter = null; evidenceLimit = EVIDENCE_PAGE; return renderAdvancedBento(); }
+  if (t.closest("[data-evidence-more]")) { evidenceLimit += EVIDENCE_PAGE; return renderAdvancedBento(); }
   const status = t.closest("[data-status-filter]");
   if (status) { statusFilter = statusFilter === status.dataset.statusFilter ? null : status.dataset.statusFilter; return renderObservationRegistry(); }
   const field = t.closest("[data-field]");
@@ -615,6 +637,8 @@ document.addEventListener("click", e => {
 document.addEventListener("change", e => {
   const select = e.target.closest?.("[data-trial-metric]");
   if (select) { trialMetric = select.value; renderAdvancedBento(); }
+  const axis = e.target.closest?.("[data-time-axis]");
+  if (axis) { timeAxis = axis.value; renderAdvancedBento(); renderVisualizations(); }
 });
 
 advancedState.environment = $("environment").value;

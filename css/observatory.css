@@ -98,7 +98,6 @@ button.observation-field .mark-no-capture{margin-top:6px}
 .advanced-network text{paint-order:stroke;stroke:var(--panel);stroke-width:5px}
 .advanced-table{font-variant-numeric:tabular-nums}
 .advanced-table .num{text-align:right}
-.pulse-history .chips{padding:4px 0 0;border:0}
 .pulse-history div:empty{display:none}
 #pulseHistory summary{cursor:pointer;margin-top:10px;font:700 12px 'JetBrains Mono',monospace;text-transform:uppercase}
 .raster-scroll{overflow-x:auto;max-width:100%}
@@ -107,3 +106,9 @@ button.observation-field .mark-no-capture{margin-top:6px}
 .field-trial th{max-width:none;white-space:nowrap}
 .field-trial tbody th{text-align:left}
 #vizDetails{margin-top:16px}
+/* Cards keep their content height instead of stretching to the tallest neighbour. */
+.advanced-grid,.domain-bento-grid{align-items:start}
+#advancedMetrics .condition-banner{grid-column:1/-1;margin:0}
+#advancedMetrics .condition-banner b{font-size:var(--fs-small)}
+/* Funnel bars are as wide as their share of received events; rows without one are plain. */
+.advanced-funnel div{background:linear-gradient(90deg,rgba(36,197,220,.28) var(--p,0%),transparent var(--p,0%));border-bottom:1px solid var(--line)}
