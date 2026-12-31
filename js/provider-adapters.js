@@ -1,0 +1,182 @@
+/* Provider adapters shared by the browser (window.ArenaProviders) and the local server (require()).
+ * One place builds every provider request and normalises every provider response, so the server proxy
+ * and the file:// fallback apply the same output limits and capture the same usage metadata.
+ *
+ * Output-limit policy (no unrestricted reasoning):
+ *  - every request carries an explicit output-token cap (default 1024, hard ceiling 4096);
+ *  - no adapter ever enables extended thinking; reasoning-capable models are pinned to a low effort
+ *    (OpenAI o-series / gpt-5: reasoning_effort; Gemini 2.5: thinkingBudget; Gemini 3: thinkingLevel),
+ *    and reasoning tokens are billed inside the same output cap.
+ */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === "object" && module.exports) module.exports = api;
+  else root.ArenaProviders = api;
+})(typeof self !== "undefined" ? self : this, function () {
+  "use strict";
+
+  const PROVIDER_IDS = ["anthropic", "openai", "gemini", "mistral", "groq", "openrouter", "custom"];
+  const DEFAULT_BASE_URLS = {
+    anthropic: "https://api.anthropic.com/v1",
+    openai: "https://api.openai.com/v1",
+    gemini: "https://generativelanguage.googleapis.com/v1beta",
+    mistral: "https://api.mistral.ai/v1",
+    groq: "https://api.groq.com/openai/v1",
+    openrouter: "https://openrouter.ai/api/v1",
+  };
+  const KEY_ENV_NAMES = {
+    anthropic: "ANTHROPIC_API_KEY", openai: "OPENAI_API_KEY", gemini: "GEMINI_API_KEY", mistral: "MISTRAL_API_KEY",
+    groq: "GROQ_API_KEY", openrouter: "OPENROUTER_API_KEY", custom: "CUSTOM_API_KEY",
+  };
+  const OUTPUT_LIMITS = Object.freeze({
+    defaultMaxOutputTokens: 1024,
+    hardMaxOutputTokens: 4096,
+    openaiReasoningEffort: "low",
+    geminiThinkingBudget: 0,        // 2.5 Flash / Flash-Lite: thinking off
+    geminiProThinkingBudget: 128,   // 2.5 Pro cannot turn thinking off; 128 is its minimum
+    geminiThinkingLevel: "low",     // Gemini 3 family
+  });
+  const MODEL_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._:\/@+-]{0,199}$/;
+
+  function clampOutputTokens(value, limits) {
+    const l = Object.assign({}, OUTPUT_LIMITS, limits || {});
+    const n = Math.floor(Number(value));
+    const wanted = Number.isFinite(n) && n > 0 ? n : l.defaultMaxOutputTokens;
+    return Math.max(16, Math.min(wanted, l.hardMaxOutputTokens));
+  }
+  function isOpenAIReasoningModel(model) { return /^(o\d|gpt-5)/i.test(String(model || "")); }
+  function geminiThinkingConfig(model, l) {
+    const m = String(model || "").toLowerCase();
+    if (/gemini-3/.test(m)) return { thinkingLevel: l.geminiThinkingLevel };
+    if (/gemini-2\.5/.test(m)) return { thinkingBudget: /pro/.test(m) ? l.geminiProThinkingBudget : l.geminiThinkingBudget };
+    return null; // older models do not think and reject thinkingConfig
+  }
+  function trimSlash(u) { return String(u || "").replace(/\/+$/, ""); }
+
+  /** Build the provider HTTP request. `key` may be empty (keyless custom endpoints). */
+  function buildRequest(opts) {
+    const { provider, model, system, user, key, baseUrl, browser } = opts;
+    const l = Object.assign({}, OUTPUT_LIMITS, opts.limits || {});
+    const maxOutputTokens = clampOutputTokens(opts.maxOutputTokens, l);
+    if (!PROVIDER_IDS.includes(provider)) throw new Error("Unknown provider: " + provider);
+    if (!MODEL_NAME_RE.test(String(model || ""))) throw new Error("Invalid model name");
+    const base = trimSlash(baseUrl || DEFAULT_BASE_URLS[provider]);
+    if (!base) throw new Error("No base URL for provider " + provider);
+    const headers = { "content-type": "application/json" };
+    let url, body;
+    if (provider === "anthropic") {
+      url = base + "/messages";
+      if (key) headers["x-api-key"] = key;
+      headers["anthropic-version"] = "2023-06-01";
+      if (browser) headers["anthropic-dangerous-direct-browser-access"] = "true";
+      // No `thinking` block: extended thinking stays disabled.
+      body = { model, max_tokens: maxOutputTokens, system, messages: [{ role: "user", content: user }] };
+    } else if (provider === "gemini") {
+      url = `${base}/models/${encodeURIComponent(model)}:generateContent`;
+      if (key) headers["x-goog-api-key"] = key;
+      const generationConfig = { maxOutputTokens };
+      const thinking = geminiThinkingConfig(model, l);
+      if (thinking) generationConfig.thinkingConfig = thinking;
+      body = { systemInstruction: { parts: [{ text: system }] }, contents: [{ role: "user", parts: [{ text: user }] }], generationConfig };
+    } else {
+      url = base + "/chat/completions";
+      if (key) headers.authorization = "Bearer " + key;
+      body = { model, messages: [{ role: "system", content: system }, { role: "user", content: user }] };
+      if (provider === "openai") {
+        body.max_completion_tokens = maxOutputTokens; // includes reasoning tokens
+        if (isOpenAIReasoningModel(model)) body.reasoning_effort = l.openaiReasoningEffort;
+      } else {
+        body.max_tokens = maxOutputTokens;
+      }
+      if (provider === "openrouter") body.usage = { include: true };
+    }
+    return { url, headers, body, maxOutputTokens };
+  }
+
+  const num = v => (typeof v === "number" && Number.isFinite(v) ? v : null);
+
+  /** Normalise a provider JSON body into text + usage + identifiers. */
+  function parseResponse(provider, j) {
+    j = j || {};
+    let text = "", usage = null, responseId = null, modelId = null, finishReason = null;
+    if (provider === "anthropic") {
+      text = (j.content || []).filter(c => c && c.type === "text").map(c => c.text).join("\n");
+      responseId = j.id || null; modelId = j.model || null; finishReason = j.stop_reason || null;
+      if (j.usage) {
+        const cacheW = num(j.usage.cache_creation_input_tokens) || 0, cacheR = num(j.usage.cache_read_input_tokens) || 0;
+        const inp = num(j.usage.input_tokens), out = num(j.usage.output_tokens);
+        if (inp !== null || out !== null) usage = { inputTokens: (inp || 0) + cacheW + cacheR, outputTokens: out || 0, totalTokens: (inp || 0) + cacheW + cacheR + (out || 0), reasoningTokens: null, cacheReadTokens: cacheR, cacheWriteTokens: cacheW };
+      }
+    } else if (provider === "gemini") {
+      const cand = (j.candidates || [])[0] || {};
+      text = ((cand.content && cand.content.parts) || []).filter(p => !p.thought).map(p => p.text || "").join("\n");
+      responseId = j.responseId || null; modelId = j.modelVersion || null; finishReason = cand.finishReason || null;
+      const u = j.usageMetadata;
+      if (u) {
+        const thoughts = num(u.thoughtsTokenCount) || 0, cands = num(u.candidatesTokenCount) || 0, inp = num(u.promptTokenCount) || 0;
+        usage = { inputTokens: inp, outputTokens: cands + thoughts, totalTokens: num(u.totalTokenCount) ?? inp + cands + thoughts, reasoningTokens: thoughts, cacheReadTokens: num(u.cachedContentTokenCount) || 0, cacheWriteTokens: 0 };
+      }
+    } else {
+      const choice = (j.choices || [])[0] || {};
+      const content = choice.message && choice.message.content;
+      text = Array.isArray(content) ? content.map(c => (c && c.text) || "").join("\n") : (content || "");
+      responseId = j.id || null; modelId = j.model || null; finishReason = choice.finish_reason || null;
+      const u = j.usage;
+      if (u && (num(u.prompt_tokens) !== null || num(u.completion_tokens) !== null)) {
+        const inp = num(u.prompt_tokens) || 0, out = num(u.completion_tokens) || 0;
+        usage = { inputTokens: inp, outputTokens: out, totalTokens: num(u.total_tokens) ?? inp + out,
+          reasoningTokens: num(u.completion_tokens_details && u.completion_tokens_details.reasoning_tokens),
+          cacheReadTokens: num(u.prompt_tokens_details && u.prompt_tokens_details.cached_tokens) || 0, cacheWriteTokens: 0 };
+        if (provider === "openrouter" && num(u.cost) !== null) usage.providerReportedCostUsd = u.cost;
+      }
+    }
+    return { text: String(text || ""), usage, responseId, modelId, finishReason };
+  }
+
+  function providerErrorMessage(j, status) {
+    const e = j && (j.error || (Array.isArray(j) && j[0] && j[0].error));
+    const msg = (e && (e.message || (typeof e === "string" ? e : null))) || (j && j.message) || null;
+    return msg ? String(msg) : "HTTP " + status;
+  }
+
+  /** Pricing lookup: exact "provider/model", then "provider/*". Prices are USD per million tokens. */
+  function lookupPrice(pricing, provider, model) {
+    const table = (pricing && pricing.models) || {};
+    const hit = table[provider + "/" + model] || table[provider + "/*"];
+    if (!hit || !Number.isFinite(hit.inputPerMTok) || !Number.isFinite(hit.outputPerMTok)) return null;
+    return hit;
+  }
+  function costUsd(price, usage) {
+    if (!price || !usage) return null;
+    return (usage.inputTokens * price.inputPerMTok + usage.outputTokens * price.outputPerMTok) / 1e6;
+  }
+  /** Conservative input estimate (about 3 characters per token, plus framing). */
+  function estimateInputTokens(system, user) { return Math.ceil((String(system || "").length + String(user || "").length) / 3) + 32; }
+  function worstCaseCostUsd(price, system, user, maxOutputTokens) {
+    if (!price) return null;
+    return costUsd(price, { inputTokens: estimateInputTokens(system, user), outputTokens: maxOutputTokens });
+  }
+  /** Canonical string whose SHA-256 is the prompt hash (same on server and in the browser). */
+  function promptHashInput(system, user) { return JSON.stringify({ system: String(system || ""), user: String(user || "") }); }
+
+  const SECRET_FIELD_RE = /^(key|apikey|api_key|apiKey|authorization|x-api-key|x-goog-api-key|password|secret|token)$/i;
+  /** Deep copy without any secret-looking fields (used before anything is stored or exported). */
+  function stripSecrets(value, depth) {
+    depth = depth || 0;
+    if (depth > 30 || value === null || typeof value !== "object") return value;
+    if (Array.isArray(value)) return value.map(v => stripSecrets(v, depth + 1));
+    const out = {};
+    for (const [k, v] of Object.entries(value)) if (!SECRET_FIELD_RE.test(k)) out[k] = stripSecrets(v, depth + 1);
+    return out;
+  }
+  /** Remove literal secrets and common key shapes from free text such as provider error messages. */
+  function redactSecrets(text, secrets) {
+    let s = String(text == null ? "" : text);
+    for (const secret of secrets || []) if (secret && secret.length >= 6) s = s.split(secret).join("[redacted]");
+    return s.replace(/\b(sk|rk|pk|gsk|xai|AIza)[-_A-Za-z0-9]{12,}/g, "[redacted]").replace(/(Bearer\s+)[^\s"']+/gi, "$1[redacted]");
+  }
+
+  return { PROVIDER_IDS, DEFAULT_BASE_URLS, KEY_ENV_NAMES, OUTPUT_LIMITS, MODEL_NAME_RE, clampOutputTokens, isOpenAIReasoningModel,
+    buildRequest, parseResponse, providerErrorMessage, lookupPrice, costUsd, estimateInputTokens, worstCaseCostUsd,
+    promptHashInput, stripSecrets, redactSecrets };
+});
