@@ -1,0 +1,16 @@
+.chess-protocol{grid-column:1/-1}
+.chess-protocol h3{margin:16px 0 6px;font:600 13px/1.2 ui-sans-serif,system-ui}
+.protocol-fields{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
+.protocol-fields>div{flex:1 1 140px}
+.protocol-fields select[multiple]{min-height:92px}
+.protocol-check{display:flex;align-items:center;gap:6px;min-height:36px}
+.protocol-check input{width:auto}
+.tour-entry{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
+.tour-entry>input,.tour-entry>select{flex:1 1 130px;width:auto;min-width:0}
+.protocol-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+.protocol-actions select{width:auto;max-width:100%}
+.protocol-scroll{overflow:auto;max-height:320px}
+.protocol-table{width:100%;border-collapse:collapse;font-size:12px}
+.protocol-table th,.protocol-table td{padding:5px 8px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+.protocol-table th{color:var(--muted);position:sticky;top:0;background:var(--panel)}
+#tourProgress{width:100%}
