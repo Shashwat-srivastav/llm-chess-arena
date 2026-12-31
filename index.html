@@ -293,6 +293,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,su
 <link rel="stylesheet" href="css/observatory.css">
 
 <link rel="stylesheet" href="css/chess-protocol.css">
+<link rel="stylesheet" href="css/consistency.css">
 </head>
 <body>
 <header class="site-header">
@@ -390,7 +391,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,su
   <p class="note">Centipawns from the mover's side; loss is computed on scores capped at &plusmn;1000. Accuracy is the mean lichess-style per-move value. Fallback moves are excluded. <span id="engineStatus" role="status"></span></p>
   <div id="qualitySummary"></div>
   <details><summary>Per-move engine detail (latest 40 plies)</summary><div id="qualityMoves"></div></details>
-  <h3>Round-robin scheduler</h3>
+  <details id="tourPanel"><summary>Round-robin scheduler</summary>
   <p class="note">Every pair of entries meets. Each opening is played twice with colours swapped, all pairings get the same openings, and game order is shuffled from the seed. Retries, fallback rule, move limit and pause between moves come from the Rules panel.</p>
   <div id="tourEntries"></div>
   <div class="protocol-actions"><button type="button" id="tourAdd">Add entry</button></div>
@@ -407,6 +408,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,su
   <div class="note"><span id="tourCount"></span> <span id="tourStatus" role="status">Not started. Mock entries run without any API.</span></div>
   <div id="tourStandings"></div>
   <details><summary>Schedule and results</summary><div id="tourSchedule"></div></details>
+  </details>
 </section>
 <section class="card observation-registry" id="observationRegistry">
   <div class="registry-head"><div><h2>Observation registry</h2><p>Every observation is stored separately from interpretation. Select a field to see every record behind it. Each status has its own marker; definitions are not yet written.</p></div><div class="registry-tools"><input id="observationSearch" aria-label="Filter observations" placeholder="Filter observations…"><select id="observationFilter" aria-label="Observation domain"><option value="all">All domains</option></select><button id="exportObservations">Export observations</button><button id="exportCodebook">Download codebook (CSV)</button></div></div>
@@ -453,8 +455,8 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,su
     <article class="advanced-card span-4" data-domain="trials"><header><div><h3>Trial × round outcomes</h3><p>Outcome or event count by actual trial and round identifiers.</p></div></header><div id="advancedTrialHeatmap"></div></article>
     <article class="advanced-card span-8" data-domain="transitions"><header><div><h3>Event transition matrix</h3><p>Consecutive event types in recorded ingestion order.</p></div></header><div id="advancedEventTransitions"></div></article>
     <article class="advanced-card span-4" data-domain="values"><header><div><h3>Observed measurement levels</h3><p>Codebook levels in the filtered observation set.</p></div></header><div id="advancedValueTypes"></div></article>
-    <div id="advancedDomainCards" class="domain-bento-grid span-12"></div>
-    <article class="advanced-card span-12" data-domain="records"><header><div><h3>Evidence inspector</h3><p>Filtered events with provenance; full payload per row.</p></div></header><div id="advancedRecords"></div></article>
+    <details id="domainDetails" class="span-12"><summary>Per-domain charts (13)</summary><div id="advancedDomainCards" class="domain-bento-grid span-12"></div></details>
+    <article class="advanced-card span-12" data-domain="records"><header><div><h3>Evidence inspector</h3><p>Filtered events with provenance; full payload per row.</p></div></header><details id="evidenceDetails"><summary>Evidence rows</summary><div id="advancedRecords"></div></details></article>
   </div>
 </section>
 </main>
@@ -2856,6 +2858,7 @@ function renderResearchResults() {
 $("environment").onchange = () => {
   const chess = $("environment").value === "chess";
   document.querySelector(".board-wrap").classList.toggle("hidden", !chess);
+  $("chessProtocol").classList.toggle("hidden", !chess);
   $("start").textContent = chess ? "Start chess match" : "Start chess";
   $("runExperiment").classList.toggle("hidden", chess);
   $("experimentStatus").textContent = chess ? "Chess mode: pick the players and fixed frameworks in the match panel below, then press Start chess match." : "Ready to run a deterministic, seeded research experiment.";

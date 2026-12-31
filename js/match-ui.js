@@ -276,3 +276,21 @@
   build();
   render();
 })();
+
+// Jumping to evidence or a domain card opens its collapsed section first (capture runs before the scroll handlers).
+document.addEventListener("click", e => {
+  const open = id => { const d = document.getElementById(id); if (d) d.open = true; };
+  if (e.target.closest("[data-metric],[data-evidence-part],[data-event-ref]")) open("evidenceDetails");
+  if (e.target.closest("[data-matrix-domain]")) open("domainDetails");
+}, true);
+
+// Scrollable tables are reachable and named for keyboard and screen reader users.
+(() => {
+  const main = document.querySelector("main");
+  if (!main) return;
+  const label = () => main.querySelectorAll(".table-scroll:not([tabindex])").forEach(el => {
+    el.tabIndex = 0; el.setAttribute("role", "region"); el.setAttribute("aria-label", "Scrollable table");
+  });
+  new MutationObserver(label).observe(main, { childList: true, subtree: true });
+  label();
+})();

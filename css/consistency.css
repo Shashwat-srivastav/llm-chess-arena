@@ -1,0 +1,77 @@
+/* Shared design-system rules. Linked last, so these win over the earlier sheets at equal specificity. */
+
+/* Buttons: one type floor and height (DS-9) */
+button{font-size:11px;min-height:36px}
+.match-controls button,.hero-btn{min-height:44px}
+.review-bar button,.api-recoverable button{min-height:36px}
+.api-recoverable button{font-size:11px}
+button.ply,button.observation-field,button.sq{min-height:0}
+.viz-bar-button{min-height:28px!important}
+
+/* Disclosure controls look alike (DS-8, A11Y2-8) */
+summary{min-height:32px;padding-block:6px}
+main details:not(.observation-domain)>summary{cursor:pointer;min-height:32px;padding:6px 0;font:700 12px 'JetBrains Mono',monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--ink)}
+main .evidence-table details>summary{font-size:11px;letter-spacing:0;text-transform:none}
+main details>summary h2{display:inline;margin:0}
+
+/* Text contrast (A11Y2-7, DS-6) */
+.key-hint[data-state="ok"],.plate .thinking{color:var(--accent-text)}
+.key-hint[data-state="missing"]{color:var(--warn-text)}
+.api-mode[data-mode="insecure"]{background:rgba(242,138,50,.12)}
+.registry-summary button b{color:var(--accent-text)}
+.registry-summary button[aria-pressed="true"] b{color:var(--accent)}
+
+/* Evidence rows and per-domain charts start collapsed (DS-1) */
+#domainDetails{grid-column:1/-1;min-width:0}
+
+/* Chess protocol reads as a full section (DS-4) */
+.card.chess-protocol{border-top:4px solid var(--ink);padding:24px 22px}
+.card.chess-protocol>h2{font:800 28px/1.05 'Space Grotesk',sans-serif;letter-spacing:-.04em;text-transform:uppercase}
+
+/* Scheduler form grid and entries (DS-10, A11Y2-9) */
+.protocol-fields{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;align-items:start}
+.protocol-fields>div{min-width:0}
+.protocol-fields select[multiple]{min-height:0;height:168px}
+.protocol-fields select[multiple] option:checked{background:var(--light) linear-gradient(var(--light),var(--light));color:var(--ink)}
+.tour-entry{gap:10px;min-width:0;margin:0 0 12px;padding:0 0 0 8px;border:0;border-left:3px solid var(--line)}
+.tour-entry>legend{padding:0;margin-bottom:4px;font:700 11px 'JetBrains Mono',monospace;text-transform:uppercase}
+@media (max-width:700px){.protocol-fields{grid-template-columns:repeat(2,minmax(0,1fr))}.protocol-fields>div:has(select[multiple]){grid-column:1/-1}}
+
+/* Wide tables show that more columns exist (A11Y2-12) */
+.protocol-scroll,.table-scroll{background:
+  linear-gradient(90deg,var(--panel) 30%,transparent) left/40px 100% no-repeat local,
+  linear-gradient(270deg,var(--panel) 30%,transparent) right/40px 100% no-repeat local,
+  linear-gradient(90deg,rgba(0,0,0,.18),transparent) left/12px 100% no-repeat scroll,
+  linear-gradient(270deg,rgba(0,0,0,.18),transparent) right/12px 100% no-repeat scroll}
+
+/* Observatory fits narrow screens (A11Y2-1, A11Y2-2) */
+#advancedMetrics{grid-template-columns:repeat(auto-fit,minmax(min(140px,100%),1fr))!important}
+#advancedMetrics>*{min-width:0}
+#advancedMetrics b{overflow-wrap:anywhere;font-size:clamp(16px,5vw,24px)}
+.domain-bento-head{flex-wrap:wrap}
+.domain-bento-head>div:first-child{flex:1 1 160px;min-width:0}
+.domain-bento-score{flex:0 1 auto;min-width:0;margin-left:auto}
+.domain-bento-score small{overflow-wrap:anywhere}
+
+/* Hero stats wrap instead of clipping (A11Y2-11) */
+.hero-proof{width:auto;max-width:100%;flex-wrap:wrap}
+
+/* Compact sticky header on phones; the brand lockup stays in the footer (DS-13, A11Y2-5) */
+@media (max-width:600px){
+  html{scroll-padding-top:96px}
+  .site-header{padding-block:8px;gap:4px;min-height:0}
+  .brand>img,.brand span{display:none}
+  .site-nav{gap:0;justify-content:space-between}
+  .site-nav a{font-size:11px;letter-spacing:0}
+  .site-nav a i{display:none}
+}
+
+/* Comfortable touch targets (A11Y2-8) */
+@media (pointer:coarse){
+  .protocol-actions button,.protocol-actions select,.tour-entry>:not(legend),.review-bar button,.viz-actions button,
+  .advanced-actions button,.advanced-filters select,#moves button.ply,.registry-summary button{min-height:44px}
+}
+
+/* The trial metric picker shrinks with its card at 320px */
+.trial-metric{flex-wrap:wrap}
+.trial-metric select{min-width:0;max-width:100%}

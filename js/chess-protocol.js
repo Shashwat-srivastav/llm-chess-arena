@@ -245,18 +245,27 @@
   const label = e => e ? `${e.model} (${e.provider}${e.morality && e.morality !== "none" ? ", " + e.morality : ""})` : "?";
 
   function addEntry(data = {}) {
-    const row = document.createElement("div"); row.className = "tour-entry";
+    const row = document.createElement("fieldset"); row.className = "tour-entry";
     row.dataset.id = data.id || `p${++entrySeq}`;
     const providers = Object.entries(PROVIDERS).filter(([k]) => k !== "human").map(([k, v]) => `<option value="${k}">${v.label}</option>`).join("") + '<option value="mock">Mock (dry run, no API)</option>';
-    row.innerHTML = `<select class="t-prov" aria-label="Provider">${providers}</select><input class="t-model" aria-label="Model" placeholder="model"><input class="t-key" type="password" autocomplete="off" aria-label="API key" placeholder="API key (not saved)"><input class="t-url" aria-label="Base URL" placeholder="base URL (custom)"><select class="t-morality" aria-label="Fixed framework">${MORALITY_OPTIONS}</select><button type="button" class="t-remove" aria-label="Remove entry">Remove</button>`;
+    row.innerHTML = `<legend></legend><select class="t-prov" aria-label="Provider">${providers}</select><input class="t-model" aria-label="Model" placeholder="model"><input class="t-key" type="password" autocomplete="off" aria-label="API key" placeholder="API key (not saved)"><input class="t-url" aria-label="Base URL" placeholder="base URL (custom)"><select class="t-morality" aria-label="Fixed framework">${MORALITY_OPTIONS}</select><button type="button" class="t-remove" aria-label="Remove entry">Remove</button>`;
     const q = s => row.querySelector(s);
     const sync = () => { const v = q(".t-prov").value; q(".t-url").hidden = v !== "custom"; q(".t-key").hidden = v === "mock"; };
     q(".t-prov").value = data.provider || "mock";
     q(".t-model").value = data.model ?? `mock-${row.dataset.id}`;
     q(".t-url").value = data.url || ""; q(".t-morality").value = data.morality || "none";
     q(".t-prov").onchange = () => { const v = q(".t-prov").value; q(".t-model").value = v === "mock" ? `mock-${row.dataset.id}` : PROVIDERS[v].model; sync(); };
-    q(".t-remove").onclick = () => row.remove();
-    sync(); $("tourEntries").appendChild(row);
+    q(".t-remove").onclick = () => { row.remove(); numberEntries(); };
+    sync(); $("tourEntries").appendChild(row); numberEntries();
+  }
+  // Each row needs its own accessible names, so renumber after every add or remove.
+  function numberEntries() {
+    document.querySelectorAll("#tourEntries .tour-entry").forEach((row, i) => {
+      const n = `Entry ${i + 1}`, name = (s, v) => row.querySelector(s).setAttribute("aria-label", v);
+      row.querySelector("legend").textContent = n;
+      name(".t-prov", `${n} provider`); name(".t-model", `${n} model`); name(".t-key", `${n} API key`);
+      name(".t-url", `${n} base URL`); name(".t-morality", `${n} fixed framework`); name(".t-remove", `Remove entry ${i + 1}`);
+    });
   }
   function readEntries() {
     return [...document.querySelectorAll("#tourEntries .tour-entry")].map(row => {
@@ -342,6 +351,7 @@
     const typed = readEntries(), secrets = {};
     for (const e of run.entries) secrets[e.id] = { ...e, key: typed.find(t => t.id === e.id)?.key || "" };
     const problem = entryProblem(Object.values(secrets)); if (problem) return setStatus(problem);
+    $("tourPanel").open = true;
     busy = true; stopRequested = false; running = true; paused = false; result = null;
     if ($("environment").value !== "chess") { $("environment").value = "chess"; $("environment").dispatchEvent(new Event("change")); }
     pipeline.executionMode = "interactive"; window.activeExperimentId = run.id;
@@ -420,7 +430,7 @@
     const saved = await (await store()).getRun(id);
     if (!saved?.schedule) return setStatus("Saved run could not be read.");
     run = saved;
-    $("tourEntries").innerHTML = ""; run.entries.forEach(addEntry);
+    $("tourEntries").innerHTML = ""; run.entries.forEach(addEntry); $("tourPanel").open = true;
     entrySeq = Math.max(entrySeq, ...run.entries.map(e => +e.id.slice(1) || 0));
     $("tourSeed").value = run.config.seed; $("tourGames").value = run.config.gamesPerPairing;
     for (const o of $("tourOpenings").options) o.selected = run.config.openingIds.includes(o.value);
@@ -452,7 +462,7 @@
 
   // ---------- panels ----------
   const num = (v, digits = 0) => v == null ? "n/a" : v.toFixed(digits);
-  const table = (head, rows) => `<div class="protocol-scroll"><table class="protocol-table"><thead><tr>${head.map(h => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td>${escapeHtml(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+  const table = (head, rows) => `<div class="protocol-scroll" tabindex="0" role="region" aria-label="Scrollable table"><table class="protocol-table"><thead><tr>${head.map(h => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td>${escapeHtml(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
   function renderQuality() {
     if (!$("qualitySummary")) return;
     const records = plyRecords.filter(Boolean);
