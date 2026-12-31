@@ -41,3 +41,10 @@ Known limitation: the evaluator remains a declared pending-evaluation domain; no
 - Added restore-on-load behavior and explicit archive status feedback.
 - Added user-controlled local archive clearing and an archive-session control.
 - Kept the limitation explicit: this is browser-local persistence, not secure server-side storage or multi-user infrastructure.
+
+## 2026-12-31 archive port to the deployed page
+
+- Defect: the IndexedDB archive from the 30 December durable-local-state step existed only in `index1.html`. The deployed `index.html` (which has the newer observation mapper and visualization layer) had no archive, so the README overstated what the live app did and `tests\regression.ps1` failed on `index.html` at the `IndexedDB` check.
+- Repair: ported the archive into `index.html`. Events are archived after observation mapping, so their mapping status is kept. Every observation write is archived, not only the first write per field, which matches how the current pipeline keeps a history of writes. Restore rebuilds events, observation history, latest values per field, and pipeline counters, then re-renders the registry and both visualization surfaces. Added the **Archive session** and **Clear archive** controls and the archive status readout to the visualization header.
+- Verification: `tests\regression.ps1` PASS, `tests\browser-smoke.ps1` PASS, `git diff --check` PASS, and a headless-Chrome save, reload, restore and clear check PASS with no JavaScript errors (see `REGRESSION_TEST_REPORT.md`).
+- Remaining limitation: `index1.html` is still in the repository as an older variant without the newer visualization layer. Browser-local persistence is not secure server-side storage.

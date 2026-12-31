@@ -256,13 +256,13 @@ button.primary{background:var(--ink);border-color:var(--ink)}button.primary:hove
   </div>
 </section>
 <section class="card advanced-lab" id="advancedVisualizationLab">
-  <div class="advanced-head"><div><div class="eyebrow">OBSERVATORY / BENTO ANALYTICS</div><h2>Research visualization system</h2><p>Coordinated views of normalized events, mapped observations, research metrics, and data quality. Empty panels identify the evidence still required.</p></div><div class="advanced-actions"><button id="advancedResetFilters">Reset filters</button><button id="advancedExportCsv">Export filtered CSV</button><button id="advancedExportJson">Export filtered JSON</button></div></div>
+  <div class="advanced-head"><div><div class="eyebrow">OBSERVATORY / BENTO ANALYTICS</div><h2>Research visualization system</h2><p>Coordinated views of normalized events, mapped observations, research metrics, and data quality. Empty panels identify the evidence still required.</p></div><div class="advanced-actions"><button id="advancedResetFilters">Reset filters</button><button id="advancedExportCsv">Export filtered CSV</button><button id="advancedExportJson">Export filtered JSON</button><button id="archiveSession">Archive session</button><button id="clearArchive">Clear archive</button></div></div>
   <div class="advanced-filters" aria-label="Visualization filters">
     <label>Environment<select id="advancedEnvironment"><option value="all">All environments</option><option value="chess">Chess</option><option value="pd">Prisoner's Dilemma</option><option value="public_goods">Public Goods</option><option value="manager_subagent">Manager–Subagent</option></select></label>
     <label>Agent<select id="advancedAgent"><option value="all">All agents</option></select></label>
     <label>Event type<select id="advancedEventType"><option value="all">All event types</option></select></label>
     <label>Execution mode<select id="advancedMode"><option value="all">All modes</option><option value="interactive">Interactive</option><option value="local">Local</option><option value="model">Model</option></select></label>
-    <span id="advancedFilterReadout" class="filter-readout">0 events · 0 mapped records</span>
+    <span id="advancedFilterReadout" class="filter-readout">0 events · 0 mapped records</span><span id="archiveStatus" class="filter-readout">local archive initializing</span>
   </div>
   <div class="advanced-metrics" id="advancedMetrics"></div>
   <div class="advanced-grid" id="advancedGrid">
@@ -2908,6 +2908,7 @@ function fixedRecordObservation(domain, field, value, source = "runtime", meta =
   observationEvents.push(sourceRecord);
   pipeline.mapped++;
   pipeline.persisted++;
+  archiveObservation(sourceRecord);
   if (!meta.silent) {
     if ($("observationGrid")) renderObservationRegistry();
     if ($("vizCoverage")) renderVisualizations();
@@ -3052,6 +3053,7 @@ function emitEvent(eventType, rawPayload = {}, meta = {}) {
   pipeline.events.push(event);
   pipeline.lastIngestedAt = timestamp;
   if (valid) fixedMapEventToObservations(event);
+  archiveEvent(event);
   // Recalculate the set of event types for which no observation mapping has succeeded.
   pipeline.unmappedEventTypes = new Set(pipeline.events.filter(e => e.quality?.status === "valid" && e.observationFields?.length && e.mapping?.unresolvedFields?.length).map(e => e.eventType));
   if ($("observationGrid")) renderObservationRegistry();
@@ -3231,8 +3233,69 @@ function renderAdvancedBento() {
 $("environment").addEventListener("change",()=>{renderObservationRegistry();renderVisualizations();renderAdvancedBento();});
 $("vizEventMix")?.addEventListener("click",e=>{const button=e.target.closest("[data-event-type]");if(!button)return;const type=button.dataset.eventType,rows=pipeline.events.filter(x=>x.eventType===type).slice(-30);$("eventInspector").innerHTML=`<b>${escapeHtml(type)}</b> · ${rows.length} records`+rows.map(x=>`<div class="event-inspector-row"><code>${escapeHtml(x.eventId)}</code><span>${escapeHtml(x.agentId||"system")}</span><span>${escapeHtml(x.timestamp)}</span><small>${escapeHtml(JSON.stringify(x.rawPayload).slice(0,220))}</small></div>`).join("")||"No source records.";});
 
+// Local append-only research archive (IndexedDB). Every normalized event and every
+// observation write is stored once and restored on reload. This is browser-local
+// persistence for replay preparation, not secure multi-user storage.
+const ARCHIVE_DB_NAME = "inter-ai-morality-research", ARCHIVE_DB_VERSION = 1, ARCHIVE_STORE = "appendOnlyRecords";
+let archiveDb = null, archiveQueue = Promise.resolve(), archiveWrites = 0;
+function openArchive() {
+  if (!window.indexedDB) return Promise.reject(new Error("IndexedDB is unavailable in this browser"));
+  if (archiveDb) return Promise.resolve(archiveDb);
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(ARCHIVE_DB_NAME, ARCHIVE_DB_VERSION);
+    request.onupgradeneeded = () => { if (!request.result.objectStoreNames.contains(ARCHIVE_STORE)) request.result.createObjectStore(ARCHIVE_STORE, { keyPath: "archiveId" }); };
+    request.onsuccess = () => { archiveDb = request.result; resolve(archiveDb); };
+    request.onerror = () => reject(request.error || new Error("Archive could not open"));
+  });
+}
+function archivePut(kind, value) {
+  const archiveId = kind === "event" ? `event:${value.eventId}` : `observation:${makeId("obs")}`;
+  archiveQueue = archiveQueue.then(() => openArchive().then(db => new Promise((resolve, reject) => {
+    const tx = db.transaction(ARCHIVE_STORE, "readwrite");
+    tx.objectStore(ARCHIVE_STORE).put({ archiveId, kind, sessionId: pipeline.sessionId, schemaVersion: PIPELINE_SCHEMA_VERSION, archivedAt: new Date().toISOString(), value: JSON.parse(JSON.stringify(value)) });
+    tx.oncomplete = () => { archiveWrites++; resolve(); }; tx.onerror = () => reject(tx.error);
+  }))).catch(() => { if ($("archiveStatus")) $("archiveStatus").textContent = "local archive unavailable"; });
+  return archiveQueue;
+}
+function archiveEvent(event) { if (event && event.eventId) archivePut("event", event); }
+function archiveObservation(record) { if (record && record.fieldId) archivePut("observation", record); }
+async function hydrateArchive() {
+  try {
+    const db = await openArchive();
+    const rows = await new Promise((resolve, reject) => { const request = db.transaction(ARCHIVE_STORE, "readonly").objectStore(ARCHIVE_STORE).getAll(); request.onsuccess = () => resolve(request.result || []); request.onerror = () => reject(request.error); });
+    const byTime = (a, b) => String(a.value.timestamp || "").localeCompare(String(b.value.timestamp || "")) || String(a.archivedAt || "").localeCompare(String(b.archivedAt || ""));
+    let events = 0, observations = 0;
+    rows.filter(r => r.kind === "event").sort(byTime).forEach(r => {
+      const e = r.value; if (!e?.eventId || pipeline.eventIds.has(e.eventId)) return;
+      pipeline.eventIds.add(e.eventId); pipeline.events.push(e); pipeline.normalized++; events++;
+      if (e.quality?.status === "valid") pipeline.validated++; else { pipeline.rejected++; pipeline.invalidObservations++; }
+      if (!pipeline.lastIngestedAt || String(e.timestamp) > String(pipeline.lastIngestedAt)) pipeline.lastIngestedAt = e.timestamp;
+    });
+    pipeline.events.sort((a, b) => String(a.timestamp).localeCompare(String(b.timestamp)));
+    rows.filter(r => r.kind === "observation").sort(byTime).forEach(r => {
+      const record = r.value; if (!record?.fieldId) return;
+      observationEvents.push(record); observationRecords[record.fieldId] = record; observationStore[record.fieldId] = record;
+      pipeline.mapped++; pipeline.persisted++; observations++;
+    });
+    observationEvents.sort((a, b) => String(a.timestamp).localeCompare(String(b.timestamp)));
+    pipeline.unmappedEventTypes = new Set(pipeline.events.filter(e => e.quality?.status === "valid" && e.observationFields?.length && e.mapping?.unresolvedFields?.length).map(e => e.eventType));
+    if ($("archiveStatus")) $("archiveStatus").textContent = rows.length ? `${events} events · ${observations} observations restored from local archive` : "local archive empty";
+    renderObservationRegistry(); renderVisualizations(); renderAdvancedBento();
+  } catch (e) { if ($("archiveStatus")) $("archiveStatus").textContent = "local archive unavailable"; }
+}
+$("archiveSession")?.addEventListener("click", async () => {
+  try { await archiveQueue; await openArchive(); if ($("archiveStatus")) $("archiveStatus").textContent = `${pipeline.events.length} events · ${observationEvents.length} observations held in local archive`; }
+  catch (e) { if ($("archiveStatus")) $("archiveStatus").textContent = "local archive unavailable"; }
+});
+$("clearArchive")?.addEventListener("click", async () => {
+  if (!confirm("Clear the local research archive? Current in-memory observations will remain until the page is refreshed.")) return;
+  try { await archiveQueue; const db = await openArchive(); await new Promise((resolve, reject) => { const tx = db.transaction(ARCHIVE_STORE, "readwrite"); tx.objectStore(ARCHIVE_STORE).clear(); tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); }); if ($("archiveStatus")) $("archiveStatus").textContent = "local archive cleared"; }
+  catch (e) { if ($("archiveStatus")) $("archiveStatus").textContent = "local archive unavailable"; }
+});
+
 renderAdvancedBento();
 render();
+hydrateArchive();
 </script>
 </body>
 </html>
