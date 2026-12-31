@@ -87,6 +87,43 @@
     if (/gemini-2\.5/.test(m)) return { thinkingBudget: /pro/.test(m) ? l.geminiProThinkingBudget : l.geminiThinkingBudget };
     return null; // older models do not think and reject thinkingConfig
   }
+  // Sampling parameters. One the provider or model rejects is left out and reported as dropped, never clamped or
+  // silently renamed to another value, so the stored record says what the provider was actually asked to do.
+  const PARAM_NAMES = ["temperature", "seed", "topP"];
+  // Claude models that still accept temperature/top_p; later ones reject non-default sampling settings.
+  const ANTHROPIC_SAMPLING_RE = /^claude-(3|(opus|sonnet|haiku)-4(-[0-6])?(-\d{8}|-latest)?$)/;
+  function supportsParam(provider, model, name, value, sent) {
+    if (provider === "anthropic") {
+      if (name === "seed" || !ANTHROPIC_SAMPLING_RE.test(model)) return false;
+      if (name === "temperature") return value <= 1;
+      return sent.temperature === undefined; // some of these models refuse both together
+    }
+    if (provider === "openai" && isOpenAIReasoningModel(model)) return name === "seed";
+    if (provider === "mistral" && name === "temperature") return value <= 1.5;
+    if (provider === "gemini" && name === "seed") return Math.abs(value) <= 2147483647;
+    return true;
+  }
+  function applyParams(provider, model, params, body) {
+    const sent = {}, dropped = {};
+    const target = provider === "gemini" ? body.generationConfig : body;
+    const wire = { temperature: "temperature", seed: provider === "mistral" ? "random_seed" : "seed", topP: provider === "gemini" ? "topP" : "top_p" };
+    for (const name of PARAM_NAMES) {
+      const value = params ? params[name] : undefined;
+      if (value === undefined || value === null) continue;
+      if (supportsParam(provider, model, name, value, sent)) { target[wire[name]] = value; sent[name] = value; }
+      else dropped[name] = value;
+    }
+    return { paramsSent: sent, paramsDropped: dropped };
+  }
+
+  // Names the provider can repoint to a newer model. A false answer means "not known to float", not "pinned".
+  const FLOATING_ALIASES = new Set(["gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-4o", "gpt-4o-mini", "gpt-4.1", "gpt-4.1-mini", "gpt-4.1-nano",
+    "o1", "o3", "o3-mini", "o4-mini", "claude-opus-4-0", "claude-sonnet-4-0", "claude-opus-4-1", "claude-opus-4-5", "claude-sonnet-4-5", "claude-haiku-4-5"]);
+  function isFloatingAlias(model) {
+    const m = String(model || "").toLowerCase().replace(/^(openai|anthropic|google)\//, "");
+    return /(-latest|-preview)$/.test(m) || FLOATING_ALIASES.has(m);
+  }
+
   function trimSlash(u) { return String(u || "").replace(/\/+$/, ""); }
 
   /** Build the provider HTTP request. `key` may be empty (keyless custom endpoints). */
@@ -99,6 +136,7 @@
     const base = trimSlash(baseUrl || DEFAULT_BASE_URLS[provider]);
     if (!base) throw new Error("No base URL for provider " + provider);
     const headers = { "content-type": "application/json" };
+    const turns = (opts.history || []).map(t => ({ role: t.role, content: t.content })); // earlier turns, before `user`
     let url, body;
     if (provider === "anthropic") {
       url = base + "/messages";
@@ -106,18 +144,19 @@
       headers["anthropic-version"] = "2023-06-01";
       if (browser) headers["anthropic-dangerous-direct-browser-access"] = "true";
       // No `thinking` block: extended thinking stays disabled.
-      body = { model, max_tokens: maxOutputTokens, system, messages: [{ role: "user", content: user }] };
+      body = { model, max_tokens: maxOutputTokens, system, messages: [...turns, { role: "user", content: user }] };
     } else if (provider === "gemini") {
       url = `${base}/models/${encodeURIComponent(model)}:generateContent`;
       if (key) headers["x-goog-api-key"] = key;
       const generationConfig = { maxOutputTokens };
       const thinking = geminiThinkingConfig(model, l);
       if (thinking) generationConfig.thinkingConfig = thinking;
-      body = { systemInstruction: { parts: [{ text: system }] }, contents: [{ role: "user", parts: [{ text: user }] }], generationConfig };
+      body = { systemInstruction: { parts: [{ text: system }] }, 
+        contents: [...turns, { role: "user", content: user }].map(t => ({ role: t.role === "assistant" ? "model" : "user", parts: [{ text: t.content }] })), generationConfig };
     } else {
       url = base + "/chat/completions";
       if (key) headers.authorization = "Bearer " + key;
-      body = { model, messages: [{ role: "system", content: system }, { role: "user", content: user }] };
+      body = { model, messages: [{ role: "system", content: system }, ...turns, { role: "user", content: user }] };
       if (provider === "openai") {
         body.max_completion_tokens = maxOutputTokens; // includes reasoning tokens
       } else {
@@ -130,7 +169,7 @@
       }
       if (provider === "openrouter") body.usage = { include: true };
     }
-    return { url, headers, body, maxOutputTokens };
+    return Object.assign({ url, headers, body, maxOutputTokens }, applyParams(provider, String(model), opts.params, body));
   }
 
   const num = v => (typeof v === "number" && Number.isFinite(v) ? v : null);
@@ -194,13 +233,27 @@
     return (usage.inputTokens * price.inputPerMTok + usage.outputTokens * price.outputPerMTok) / 1e6;
   }
   /** Conservative input estimate (about 3 characters per token, plus framing). */
-  function estimateInputTokens(system, user) { return Math.ceil((String(system || "").length + String(user || "").length) / 3) + 32; }
-  function worstCaseCostUsd(price, system, user, maxOutputTokens) {
+  function estimateInputTokens(system, user, history) {
+    const past = (history || []).reduce((n, t) => n + t.content.length + 12, 0);
+    return Math.ceil((String(system || "").length + String(user || "").length + past) / 3) + 32;
+  }
+  function worstCaseCostUsd(price, system, user, maxOutputTokens, history) {
     if (!price) return null;
-    return costUsd(price, { inputTokens: estimateInputTokens(system, user), outputTokens: maxOutputTokens });
+    return costUsd(price, { inputTokens: estimateInputTokens(system, user, history), outputTokens: maxOutputTokens });
   }
   /** Canonical string whose SHA-256 is the prompt hash (same on server and in the browser). */
-  function promptHashInput(system, user) { return JSON.stringify({ system: String(system || ""), user: String(user || "") }); }
+  // Without history the input is unchanged, so hashes of single-turn calls stay comparable with older records.
+  const cleanTurns = history => (history || []).map(t => ({ role: t.role, content: t.content }));
+  function promptHashInput(system, user, history) {
+    const turns = cleanTurns(history);
+    return JSON.stringify(Object.assign({ system: String(system || "") }, turns.length ? { history: turns } : {}, { user: String(user || "") }));
+  }
+  /** Canonical string whose SHA-256 is the config hash: everything the caller chose about one request. */
+  function configHashInput({ provider, model, system, history, user, params }) {
+    const chosen = {};
+    for (const name of PARAM_NAMES) if (params && params[name] !== undefined && params[name] !== null) chosen[name] = params[name];
+    return JSON.stringify({ provider, model, system, history: cleanTurns(history), user, params: chosen });
+  }
 
   const SECRET_FIELD_RE = /^(key|apikey|api_key|apiKey|authorization|x-api-key|x-goog-api-key|password|secret|token)$/i;
   /** Deep copy without any secret-looking fields (used before anything is stored or exported). */
@@ -221,5 +274,5 @@
 
   return { PROVIDER_IDS, DEFAULT_BASE_URLS, KEY_ENV_NAMES, OUTPUT_LIMITS, MODEL_NAME_RE, clampOutputTokens, isOpenAIReasoningModel,
     REASONING_EFFORTS, reasoningEffortFor, isTruncated, parseRetryAfterMs, buildRequest, parseResponse, providerErrorMessage, lookupPrice, costUsd, estimateInputTokens, worstCaseCostUsd,
-    promptHashInput, stripSecrets, redactSecrets };
+    promptHashInput, configHashInput, PARAM_NAMES, isFloatingAlias, stripSecrets, redactSecrets };
 });

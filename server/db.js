@@ -31,9 +31,13 @@ CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 `;
 
 // Columns added after the first release. CREATE TABLE IF NOT EXISTS does not alter existing databases.
+// Rows written before a column existed keep NULL in it: nothing is back-filled or guessed.
+const ADDED_COLUMNS = { raw_reasoning: "TEXT", request: "TEXT", params_sent: "TEXT", params_dropped: "TEXT", response_text: "TEXT",
+  meta: "TEXT", config_hash: "TEXT", app_commit: "TEXT", server_started_at: "TEXT", model_alias_floating: "INTEGER" };
+const JSON_COLUMNS = ["request", "params_sent", "params_dropped", "meta"];
 function migrate(db) {
-  if (!db.prepare("PRAGMA table_info(model_calls)").all().some(c => c.name === "raw_reasoning"))
-    db.exec("ALTER TABLE model_calls ADD COLUMN raw_reasoning TEXT");
+  const have = new Set(db.prepare("PRAGMA table_info(model_calls)").all().map(c => c.name));
+  for (const [name, type] of Object.entries(ADDED_COLUMNS)) if (!have.has(name)) db.exec(`ALTER TABLE model_calls ADD COLUMN ${name} ${type}`);
 }
 
 function openDatabase(file) {
@@ -44,6 +48,7 @@ function openDatabase(file) {
   migrate(db);
   const now = () => new Date().toISOString();
   const parse = row => (row ? JSON.parse(row.data) : null);
+  const json = v => (v == null ? null : JSON.stringify(v));
 
   const q = {
     getRun: db.prepare("SELECT data FROM runs WHERE id = ?"),
@@ -61,8 +66,13 @@ function openDatabase(file) {
     listEvents: db.prepare("SELECT seq, data FROM events WHERE run_id = ? AND seq > ? ORDER BY seq LIMIT ?"),
     addCall: db.prepare(`INSERT INTO model_calls (id, run_id, match_id, provider, requested_model, model_id, response_id, prompt_hash,
       max_output_tokens, input_tokens, output_tokens, total_tokens, reasoning_tokens, cost_usd, cost_estimated, latency_ms, status,
-      http_status, finish_reason, error, created_at, raw_reasoning) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
-    listCalls: db.prepare("SELECT * FROM model_calls WHERE (:run IS NULL OR run_id = :run) AND (:match IS NULL OR match_id = :match) ORDER BY created_at DESC LIMIT :limit"),
+      http_status, finish_reason, error, created_at, raw_reasoning, request, params_sent, params_dropped, response_text, meta, config_hash,
+      app_commit, server_started_at, model_alias_floating) VALUES (${Array(31).fill("?").join(", ")})`),
+    getCall: db.prepare("SELECT * FROM model_calls WHERE id = ?"),
+    // The list leaves out the large request and response texts; GET one call by id for those.
+    listCalls: db.prepare(`SELECT id, run_id, match_id, provider, requested_model, model_id, response_id, prompt_hash, max_output_tokens,
+      input_tokens, output_tokens, total_tokens, reasoning_tokens, cost_usd, cost_estimated, latency_ms, status, http_status, finish_reason,
+      error, created_at, raw_reasoning, config_hash, app_commit, model_alias_floating FROM model_calls WHERE (:run IS NULL OR run_id = :run) AND (:match IS NULL OR match_id = :match) ORDER BY created_at DESC LIMIT :limit`),
     spendTotal: db.prepare("SELECT COALESCE(SUM(cost_usd), 0) AS usd, COUNT(*) AS calls FROM model_calls"),
     spendMatch: db.prepare("SELECT COALESCE(SUM(cost_usd), 0) AS usd, COUNT(*) AS calls FROM model_calls WHERE match_id = ?"),
     getSetting: db.prepare("SELECT value FROM settings WHERE key = ?"),
@@ -109,7 +119,15 @@ function openDatabase(file) {
       q.addCall.run(c.id, c.runId ?? null, c.matchId ?? null, c.provider, c.requestedModel ?? null, c.modelId ?? null, c.responseId ?? null,
         c.promptHash, c.maxOutputTokens ?? null, c.usage?.inputTokens ?? null, c.usage?.outputTokens ?? null, c.usage?.totalTokens ?? null,
         c.usage?.reasoningTokens ?? null, c.costUsd ?? null, c.costEstimated ? 1 : 0, c.latencyMs ?? null, c.status, c.httpStatus ?? null,
-        c.finishReason ?? null, c.error ?? null, now(), c.rawReasoning ?? null);
+        c.finishReason ?? null, c.error ?? null, now(), c.rawReasoning ?? null, json(c.request), json(c.paramsSent), json(c.paramsDropped),
+        c.responseText ?? null, json(c.meta), c.configHash ?? null, c.appCommit ?? null, c.serverStartedAt ?? null, c.modelAliasFloating ? 1 : 0);
+    },
+    getModelCall(id) {
+      const row = q.getCall.get(id);
+      if (!row) return null;
+      for (const k of JSON_COLUMNS) if (row[k] != null) row[k] = JSON.parse(row[k]);
+      if (row.model_alias_floating != null) row.model_alias_floating = !!row.model_alias_floating;
+      return row;
     },
     listModelCalls: ({ runId = null, matchId = null, limit = 500 } = {}) => q.listCalls.all({ run: runId, match: matchId, limit }),
     spend(matchId) {

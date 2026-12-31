@@ -64,12 +64,19 @@ prompt hash** (of `JSON.stringify({system, user})`, identical in browser and ser
 input/output/total/reasoning tokens, cost (and whether estimated), latency, status, HTTP status, finish
 reason, redacted error, run and match IDs.
 
+Reproducibility columns (added by migration; NULL in older rows): `request` (JSON: system, history, user,
+reasoningEffort), `response_text`, `params_sent`, `params_dropped`, `meta`, `config_hash` (SHA-256 of
+provider, model, system, history, user and requested params; see `configHashInput`), `app_commit`,
+`server_started_at`, `model_alias_floating`. With `history`, the prompt hash covers
+`{system, history, user}`. Only the configured keys are removed from stored prompts and replies.
+
 ## API (all JSON; token header required except for /api/session)
 
 | Route | Purpose |
 |---|---|
 | `GET /api/session` | token, which provider keys are configured (booleans only), limits, spend |
-| `POST /api/model` | `{provider, model, system, user, matchId?, runId?, maxOutputTokens?, customUrl?}` |
+| `POST /api/model` | `{provider, model, system, user, history?, params?, meta?, matchId?, runId?, maxOutputTokens?, customUrl?}`; `history` is `[{role: "user"\|"assistant", content}]` before `user`, `params` is `{temperature?, seed?, topP?}`, `meta` is an object up to 4 KB. The reply includes `callId`, `configHash`, `paramsSent`, `paramsDropped` |
+| `GET /api/model-calls/:id` | full record of one call |
 | `GET /api/spend?matchId=` · `GET/PUT /api/limits` · `GET /api/pricing` | spend readout and limits |
 | `GET /api/runs` · `GET/PUT /api/runs/:id` · `GET/POST /api/runs/:id/events` | run store |
 | `GET/PUT /api/matches/:id` · `GET /api/runs/:id/matches` · `GET /api/model-calls?runId=&matchId=` | matches, call log |
