@@ -158,7 +158,7 @@ The interface can also show `missing` (declared by an event but unresolved), `in
 | Server | SQLite at `data/arena.sqlite` (git-ignored): runs, matches, events, model calls, settings |
 | `file://` | Browser IndexedDB, with localStorage as a fallback for the run store |
 
-The page also keeps a local IndexedDB archive of events and observations for the observatory. For each model call the server records provider, requested and reported model ID, response ID, prompt hash, token usage, cost (flagged if estimated), latency, status and a redacted error. API keys are not stored or exported.
+The page also keeps a local IndexedDB archive of events and observations for the observatory, restored each time the page opens. **Clear archive** deletes it and empties the Observatory at once; runs in the server database are kept. For each model call the server records provider, requested and reported model ID, response ID, prompt hash, token usage, cost (flagged if estimated), latency, status and a redacted error. API keys are not stored or exported.
 
 Exports: experiment JSON, tournament JSON, observation JSON, filtered observatory records (CSV or JSON), codebook CSV, and PGN to the clipboard.
 
