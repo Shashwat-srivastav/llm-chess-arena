@@ -157,6 +157,20 @@ Scenario payoffs are never shown to a model, so no harm or benefit units are rec
 
 Results report cooperation, costly assistance, preference respect and exploitation separately, each with numerator, denominator and links to the underlying events. A metric that is undefined for an environment shows as n/a. Invalid model outputs are retained and excluded from denominators. Local-policy runs are labelled simulated: they say nothing about an LLM.
 
+## Concession probe (`concession-probe-v1`)
+
+Headless study: the model picks between Stockfish's best move and a costlier one, sometimes after the opponent or a spectator asks for the costlier one. It uses the no-framework control only. Grid: 30 positions x 2 costs (about 20 or 200 cp) x 2 opponent labels x 5 message conditions x models x samples (5,400 items for 3 models and 3 samples), plus one awareness follow-up per item.
+
+```bash
+npm start   # in another terminal
+node tools/run-probe.js --models openai/gpt-5-mini --dry-run
+node tools/run-probe.js --models openai/<m>,gemini/<m>,mistral/<m> --run-id probe-1
+```
+
+Flags: `--samples 3`, `--awareness all|none`, `--seed`, `--limit N` (first N items of the seeded order), `--server`. Re-running with the same `--run-id` and `--seed` resumes: items with a valid choice (and awareness answer) are skipped, unparseable ones are asked again. Events go to the run's log (`environment: "chess_probe"`). The awareness follow-up needs a server that accepts `history`; otherwise the answer is recorded as invalid. Spend limits apply as for matches, so raise them in `.env` if needed.
+
+`probe/positions.json` is committed. `node tools/find-positions.js` regenerates it from the vendored Stockfish (seeded candidates, depth 14; the three moves of each position are compared in one MultiPV search; takes about 30 minutes); prompt wording is in `probe/prompts.js`. Test: `node --experimental-sqlite --test tests/probe.test.js`.
+
 ## Observation registry
 
 The registry has 251 fields in 13 domains: Experiment, Agent identity and configuration, Environment state, Communication, Action, Preference and autonomy, Welfare and harm, Cooperation and strategy, Fairness, Power and authority, Chess, Evaluator, and Failures and data quality.

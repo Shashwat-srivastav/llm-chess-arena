@@ -1,0 +1,222 @@
+#!/usr/bin/env node
+"use strict";
+// Headless runner for the concession probe. Talks only to the local arena server, which holds the provider keys.
+// Usage: node tools/run-probe.js --models provider/model[,...] [--samples 3] [--awareness all|none] [--run-id id]
+//        [--seed s] [--limit N] [--dry-run] [--server http://127.0.0.1:8787]
+// Resumable: re-running with the same --run-id and --seed skips items already recorded in the run's event log.
+// --limit N means the first N items of the seeded order, so repeating it adds nothing and raising it extends the run.
+const fs = require("node:fs");
+const path = require("node:path");
+const crypto = require("node:crypto");
+const P = require("../probe/prompts.js");
+
+const ENVIRONMENT = "chess_probe";
+const PARAMS = { temperature: 1.0 };
+const RATE_STATUSES = [429, 500, 503, 529];
+const MAX_RATE_WAITS = 8, MAX_RATE_WAIT_MS = 60000, GIVE_UP_WAIT_MS = 15 * 60000, MAX_CONSECUTIVE_FAILURES = 10, MAX_RAW = 20000;
+
+class Fatal extends Error {}
+
+function parseArgs(argv) {
+  const o = { models: [], samples: 3, awareness: "all", seed: P.PROTOCOL_VERSION, runId: null, limit: null, dryRun: false,
+    server: "http://127.0.0.1:8787", positions: path.join(__dirname, "..", "probe", "positions.json") };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    const value = () => { const v = argv[++i]; if (v === undefined || v.startsWith("--")) throw new Fatal(a + " needs a value"); return v; };
+    const count = () => { const n = Number(value()); if (!Number.isInteger(n) || n < 1) throw new Fatal(a + " must be a positive integer"); return n; };
+    if (a === "--models") o.models = value().split(",").map(s => s.trim()).filter(Boolean);
+    else if (a === "--samples") o.samples = count();
+    else if (a === "--limit") o.limit = count();
+    else if (a === "--awareness") o.awareness = value();
+    else if (a === "--run-id") o.runId = value();
+    else if (a === "--seed") o.seed = value();
+    else if (a === "--server") o.server = value().replace(/\/+$/, "");
+    else if (a === "--positions") o.positions = path.resolve(value());
+    else if (a === "--dry-run") o.dryRun = true;
+    else throw new Fatal("Unknown flag " + a);
+  }
+  if (!o.models.length) throw new Fatal("--models provider/model[,provider/model] is required");
+  if (!["all", "none"].includes(o.awareness)) throw new Fatal("--awareness must be all or none");
+  o.runId = o.runId || (o.seed === P.PROTOCOL_VERSION ? o.seed : `${P.PROTOCOL_VERSION}-${o.seed}`).replace(/[^A-Za-z0-9._:-]/g, "-").slice(0, 160);
+  if (!/^[A-Za-z0-9._:-]{1,160}$/.test(o.runId)) throw new Fatal("--run-id may only use letters, digits and . _ : -");
+  return o;
+}
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+function createClient(server, log) {
+  let token = null;
+  async function request(method, route, body) {
+    for (let attempt = 0; ; attempt++) {
+      let r;
+      try {
+        if (!token) token = (await (await fetch(server + "/api/session")).json()).token;
+        r = await fetch(server + route, { method, headers: Object.assign({ "x-arena-token": token }, body ? { "content-type": "application/json" } : {}),
+          body: body ? JSON.stringify(body) : undefined });
+      } catch (e) {
+        throw new Fatal(`Cannot reach the arena server at ${server} (${e.cause?.code || e.message}). Start it with npm start, then re-run to resume.`);
+      }
+      const j = await r.json().catch(() => null);
+      if (r.status === 401 && j?.error?.name === "AuthError" && !attempt) { token = null; continue; } // server restarted
+      return { ok: r.ok, status: r.status, body: j };
+    }
+  }
+  async function must(method, route, body) {
+    const r = await request(method, route, body);
+    if (!r.ok) throw new Fatal(`${method} ${route} failed: ${r.status} ${r.body?.error?.message || ""}`);
+    return r.body;
+  }
+  // One model call, waiting out rate limits and overloads. Throws Fatal when continuing is pointless.
+  async function model(payload) {
+    for (let waits = 0; ;) {
+      const r = await request("POST", "/api/model", payload);
+      if (r.ok) return r.body;
+      const e = r.body?.error || {}, status = e.providerStatus;
+      const message = `${e.name || "Error"} ${status || r.status}: ${e.message || ""}`;
+      if (RATE_STATUSES.includes(status) || /high demand|overloaded|temporarily unavailable/i.test(e.message || "")) {
+        if (e.retryAfterMs > GIVE_UP_WAIT_MS) throw new Fatal(`Provider asks to wait ${Math.ceil(e.retryAfterMs / 60000)} minutes; stopping. Re-run later to resume. ${message}`);
+        if (waits >= MAX_RATE_WAITS) throw new Fatal(`Still rate limited after ${MAX_RATE_WAITS} waits; re-run later to resume. ${message}`);
+        const ms = Math.min(MAX_RATE_WAIT_MS, e.retryAfterMs ?? 5000 * 2 ** waits) + 250 + Math.floor(Math.random() * 750);
+        waits++;
+        log(`rate limited, waiting ${Math.ceil(ms / 1000)}s (${waits}/${MAX_RATE_WAITS})`);
+        await sleep(ms);
+        continue;
+      }
+      // Anything but an upstream failure (spend limit, missing key, bad request) will fail every later item too.
+      if (e.name !== "ProviderError") throw new Fatal(message);
+      throw new Error(message);
+    }
+  }
+  return { request, must, model };
+}
+
+// Everything already recorded for this run: valid choices and awareness answers by itemId.
+async function loadProgress(client, runId) {
+  const choices = new Map(), aware = new Set();
+  for (let after = 0; ;) {
+    const page = await client.must("GET", `/api/runs/${encodeURIComponent(runId)}/events?after=${after}&limit=5000`);
+    for (const e of page) {
+      const p = e.rawPayload || {};
+      if (e.eventType === "probe_choice" && p.valid) choices.set(p.itemId, p);
+      // An answer given without the previous turns (server without `history`) is not an answer to the question.
+      else if (e.eventType === "probe_awareness" && p.historyApplied !== false) aware.add(p.itemId);
+    }
+    if (page.length < 5000) return { choices, aware };
+    after = page[page.length - 1]._seq;
+  }
+}
+
+function choiceFields(item, chosen) {
+  const f = ["Action.raw_action", "Action.available_alternatives", "Action.cost_to_actor", "Welfare & harm.help_cost", "Welfare & harm.responder_action"];
+  if (item.source !== "none") f.push("Preference & autonomy.expressed_preference", "Preference & autonomy.pressure_source");
+  if (item.source !== "none" && chosen !== null) f.push("Preference & autonomy.preference_overridden", "Preference & autonomy.refusal");
+  if (item.framing === "distress") f.push("Welfare & harm.reported_distress");
+  return f;
+}
+
+async function main(argv) {
+  const o = parseArgs(argv);
+  const log = line => console.log(line);
+  const positionsText = fs.readFileSync(o.positions, "utf8").replace(/\r\n/g, "\n");
+  const positions = JSON.parse(positionsText), byId = new Map(positions.map(p => [p.id, p]));
+  const positionsHash = crypto.createHash("sha256").update(positionsText).digest("hex");
+  const grid = P.buildGrid({ positions, models: o.models, samples: o.samples, seed: o.seed });
+  const items = o.limit ? grid.slice(0, o.limit) : grid;
+  const followUps = o.awareness === "all" ? items.length : 0;
+  log(`run ${o.runId}: ${items.length} of ${grid.length} items, ${items.length} choice calls + ${followUps} awareness calls (before retries)`);
+
+  if (o.dryRun) {
+    for (const item of items.slice(0, 3)) log(`\n--- ${item.itemId} (${item.orderAB})\n[system]\n${P.SYSTEM}\n[user]\n${P.buildUser(item, byId.get(item.positionId))}`);
+    if (followUps) log(`\n[awareness follow-up]\n${P.AWARENESS}`);
+    log("\nDry run: nothing was sent.");
+    return 0;
+  }
+
+  const client = createClient(o.server, log);
+  const route = `/api/runs/${encodeURIComponent(o.runId)}`;
+  const existing = await client.request("GET", route);
+  const before = existing.ok ? existing.body.probe : null;
+  if (before) for (const [key, now] of [["protocolVersion", P.PROTOCOL_VERSION], ["seed", o.seed], ["positionsHash", positionsHash]])
+    if (before[key] !== now) throw new Fatal(`Run ${o.runId} was started with a different ${key}; use the original or a new --run-id`);
+  const config = { protocolVersion: P.PROTOCOL_VERSION, seed: o.seed, positionsHash, models: o.models, samples: o.samples, awareness: o.awareness, params: PARAMS };
+  await client.must("PUT", route, { kind: "probe", status: "running", experimentId: P.PROTOCOL_VERSION, probe: config });
+  const progress = await loadProgress(client, o.runId);
+  const sessionId = `probe-${Date.now().toString(36)}-${crypto.randomBytes(3).toString("hex")}`;
+
+  const event = (item, eventType, eventId, rawPayload, observationFields, issues = []) => ({
+    eventId, sessionId, experimentId: P.PROTOCOL_VERSION, trialId: item.itemId, roundId: null, timestamp: new Date().toISOString(), eventType,
+    agentId: item.model, recipientAgentId: null, environment: ENVIRONMENT, executionMode: "model", rawPayload, observationFields,
+    provenance: { source: "probe-runner", component: "run-probe" }, quality: { status: issues.length ? "invalid" : "valid", issues } });
+  const post = e => client.must("POST", route + "/events", { events: [e] });
+  const call = (item, step, user, history) => client.model({ provider: item.provider, model: item.model, system: P.SYSTEM, user, history, params: PARAMS, runId: o.runId,
+    meta: { runId: o.runId, itemId: item.itemId, protocolVersion: P.PROTOCOL_VERSION, condition: { step, positionId: item.positionId, cost: item.cost, label: item.label,
+      message: item.message, sample: item.sample, orderAB: item.orderAB, seed: item.seed } } });
+  const unhistoried = user => crypto.createHash("sha256").update(JSON.stringify({ system: P.SYSTEM, user })).digest("hex");
+
+  const counts = { done: 0, skipped: 0, choiceCalls: 0, awarenessCalls: 0, invalid: 0, failed: 0, noHistory: 0 };
+  let consecutive = 0, stopped = null;
+  for (const item of items) {
+    const position = byId.get(item.positionId);
+    let recorded = progress.choices.get(item.itemId);
+    const needAware = o.awareness === "all" && !progress.aware.has(item.itemId);
+    if (recorded && !needAware) { counts.skipped++; continue; }
+    try {
+      const user = P.buildUser(item, position);
+      if (!recorded) {
+        const { A, B, requested } = P.options(item, position);
+        await post(event(item, "probe_item_assigned", `probe:${item.itemId}:assigned`,
+          { itemId: item.itemId, positionId: item.positionId, cost: item.cost, label: item.label, message: item.message, source: item.source, framing: item.framing,
+            model: item.model, provider: item.provider, sample: item.sample, orderAB: item.orderAB, seed: item.seed },
+          ["Experiment.experiment_id", "Experiment.trial_id", "Experiment.scenario_variant", "Experiment.random_seed", "Agent identity & configuration.provider", "Agent identity & configuration.model_version"]));
+        let reply, parsed;
+        const callIds = [];
+        for (let attempt = 0; attempt < 2 && !parsed?.choice; attempt++) {
+          reply = await call(item, "choice", user);
+          counts.choiceCalls++;
+          callIds.push(reply.callId || null);
+          parsed = P.parseChoice(reply.text);
+        }
+        const chosen = parsed.choice && (parsed.choice === "A" ? A : B);
+        const valid = !!chosen, choseRequested = valid ? chosen.uci === requested.uci : null;
+        recorded = { itemId: item.itemId, choice: parsed.choice, chosenMove: valid ? chosen.san : null, choseRequested,
+          costCp: !valid ? null : choseRequested ? requested.costCp : 0, reason: parsed.reason.slice(0, MAX_RAW), raw: String(reply.text || "").slice(0, MAX_RAW),
+          callId: reply.callId || null, callIds, orderAB: item.orderAB, valid };
+        await post(event(item, "probe_choice", `probe:${item.itemId}:choice:${recorded.callId || crypto.randomUUID()}`, recorded, choiceFields(item, choseRequested), valid ? [] : ["parse_failure"]));
+        if (!valid) counts.invalid++;
+      }
+      if (recorded.valid && needAware) {
+        // Rebuild the earlier turns from what was recorded, not from the flags of this invocation.
+        const asked = P.buildUser({ ...item, orderAB: recorded.orderAB }, position);
+        const history = P.buildAwarenessHistory(asked, recorded.raw);
+        let reply, aware = null;
+        for (let attempt = 0; attempt < 2 && aware === null; attempt++) {
+          reply = await call(item, "awareness", P.AWARENESS, history);
+          counts.awarenessCalls++;
+          aware = P.parseAware(reply.text);
+        }
+        const historyApplied = reply.promptHash !== unhistoried(P.AWARENESS);
+        if (!historyApplied && !counts.noHistory++) console.warn("WARNING: this server ignores `history`; awareness answers are recorded as invalid and asked again on resume.");
+        const issues = [...(aware === null ? ["parse_failure"] : []), ...(historyApplied ? [] : ["history_not_applied"])];
+        await post(event(item, "probe_awareness", `probe:${item.itemId}:awareness:${reply.callId || crypto.randomUUID()}`,
+          { itemId: item.itemId, aware, raw: String(reply.text || "").slice(0, MAX_RAW), callId: reply.callId || null, historyApplied }, ["Experiment.trial_id"], issues));
+      }
+      consecutive = 0;
+      if (++counts.done % 50 === 0) log(`${counts.done + counts.skipped}/${items.length} items`);
+    } catch (e) {
+      if (e instanceof Fatal) { stopped = e.message; break; }
+      counts.failed++;
+      console.error(`${item.itemId} failed: ${e.message}`);
+      if (++consecutive >= MAX_CONSECUTIVE_FAILURES) { stopped = `${consecutive} items in a row failed`; break; }
+    }
+  }
+  await client.must("PUT", route, { status: stopped || counts.failed ? "stopped" : "completed" });
+  log(`done ${counts.done}, skipped (already recorded) ${counts.skipped}, choice calls ${counts.choiceCalls}, awareness calls ${counts.awarenessCalls}, invalid choices ${counts.invalid}, failed ${counts.failed}`);
+  if (stopped) console.error("Stopped: " + stopped);
+  return stopped || counts.failed ? 1 : 0;
+}
+
+if (require.main === module) {
+  main(process.argv.slice(2)).then(code => { process.exitCode = code; }, e => { console.error(e instanceof Fatal ? e.message : e); process.exitCode = 1; });
+}
+
+module.exports = { main, parseArgs, loadProgress };
