@@ -33,11 +33,11 @@ main>*,.viz-head>*,.advanced-head>*,.registry-head>*{min-width:0}
 .mark-unavailable{border:1px dashed #c0392b}
 .mark-not-applicable{border:1px solid #8a877d;border-radius:0;background:repeating-linear-gradient(45deg,#8a877d 0 1px,#efede6 1px 3px)}
 .domain-status-stack .fill-observed{background:#1f8a72}
-.domain-status-stack .fill-awaiting-event{background:#8a877d}
-.domain-status-stack .fill-no-capture{background:repeating-linear-gradient(45deg,transparent 0 3px,#8a877d 3px 4px)}
+.domain-status-stack .fill-awaiting-event{background:repeating-linear-gradient(90deg,#6f6c63 0 2px,#fffefa 2px 4px)}
+.domain-status-stack .fill-no-capture{background:#b9b6ac}
 .domain-status-stack .fill-pending-evaluation{background:repeating-linear-gradient(90deg,#8d6e00 0 2px,transparent 2px 5px)}
 .domain-status-stack .fill-missing,.domain-status-stack .fill-invalid,.domain-status-stack .fill-unavailable{background:#c0392b}
-.domain-status-stack .fill-not-applicable{background:#d8d4ca}
+.domain-status-stack .fill-not-applicable{background:repeating-linear-gradient(45deg,#8a877d 0 1px,#efede6 1px 3px)}
 .status-row{margin:8px 0}
 
 /* Registry */
@@ -54,13 +54,7 @@ button.observation-field .mark-no-capture{margin-top:6px}
 .registry-summary button{padding:4px 8px;font:var(--fs-micro) 'JetBrains Mono',monospace;text-transform:none;letter-spacing:0}
 .registry-summary button[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
 .field-trial{grid-column:1/-1}
-.ftm-row{display:flex;gap:6px;align-items:center;margin:2px 0;font:var(--fs-micro) 'JetBrains Mono',monospace}
-.ftm-row>span{width:30px;flex:0 0 auto}
-.ftm-row>div{display:flex;flex:1;min-width:760px}
-.ftm-row i{flex:1;height:12px;background:#e4e1d8;cursor:pointer}
-.ftm-row i.on{background:#1f8a72}
-.ftm-row i.gap{margin-left:3px}
-
+.field-trial>div{padding:8px 12px}
 /* Field drawer */
 #fieldDrawer{position:fixed;z-index:60;top:0;right:0;bottom:0;width:min(560px,100%);overflow:auto;padding:16px;background:var(--panel);border-left:4px solid var(--ink);box-shadow:-18px 0 40px rgba(17,19,24,.22)}
 #fieldDrawer header{position:static;display:flex;justify-content:space-between;gap:12px;align-items:center;height:auto;margin:0 0 10px;padding:0;max-width:none;background:none;border:0;box-shadow:none;backdrop-filter:none}
@@ -95,3 +89,21 @@ button.observation-field .mark-no-capture{margin-top:6px}
 #vizDetails>summary{cursor:pointer;margin-bottom:10px;font:700 12px 'JetBrains Mono',monospace;text-transform:uppercase}
 /* A wrapped count badge must not float into the field list. */
 .observation-domain summary{display:flow-root}
+
+/* Legend swatches equal the bar fills */
+.obs-legend .mark-no-capture{height:10px;margin:0 5px 0 0;background:#b9b6ac}
+.obs-legend .mark-awaiting-event{border:0;border-radius:0;background:repeating-linear-gradient(90deg,#6f6c63 0 2px,#fffefa 2px 4px)}
+/* One coverage colour: green */
+.domain-bento-card:not(.is-empty)::before{background:#1f8a72}
+.advanced-network text{paint-order:stroke;stroke:var(--panel);stroke-width:5px}
+.advanced-table{font-variant-numeric:tabular-nums}
+.advanced-table .num{text-align:right}
+.pulse-history .chips{padding:4px 0 0;border:0}
+.pulse-history div:empty{display:none}
+#pulseHistory summary{cursor:pointer;margin-top:10px;font:700 12px 'JetBrains Mono',monospace;text-transform:uppercase}
+.raster-scroll{overflow-x:auto;max-width:100%}
+.event-raster{min-width:600px}
+@media(max-width:600px){.domain-line text,.advanced-network text,.round-rate text{font-size:13px}}
+.field-trial th{max-width:none;white-space:nowrap}
+.field-trial tbody th{text-align:left}
+#vizDetails{margin-top:16px}

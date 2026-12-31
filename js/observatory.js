@@ -81,9 +81,15 @@ function unresolvedKeys(environment, events) {
   events.forEach(e => { if (environment === "all" || e.environment === environment) e.mapping?.unresolvedFields?.forEach(k => keys.add(k)); });
   return keys;
 }
+// A preference report is not a cooperation opportunity, so its cooperation fields are never
+// shown or charted (the metric rows exclude the same events). Recorded data is untouched.
+function opportunityRecords(records) {
+  const reports = new Set(pipeline.events.filter(e => e.rawPayload?.actionType === "report_preference").map(e => e.eventId));
+  return records.filter(r => !(/^Cooperation & strategy\.(cooperative_action|defection)$/.test(r.fieldId) && reports.has(r.sourceEventIds?.at(-1))));
+}
 function scopeIndex(environment = scopeEnv(), records = observationEvents, events = pipeline.events) {
   const latest = new Map();
-  fixedContextRecords(records, environment).forEach(r => latest.set(r.fieldId, r));
+  fixedContextRecords(opportunityRecords(records), environment).forEach(r => latest.set(r.fieldId, r));
   return { environment, latest, unresolved: unresolvedKeys(environment, events), applicable: fixedApplicableDomains(environment) };
 }
 function statusFromIndex(domain, field, index) {
@@ -193,11 +199,12 @@ function metricRowsHtml(rows, runId) {
 function runComparisonTable() {
   if (researchRuns.length < 1) return "";
   const head = ["run", "environment", "variant", "mode", "seed", "frameworks", "Cooperation", "Costly assist.", "Preference", "Exploitation"];
+  const num = i => i === 4 || i > 5 ? ' class="num"' : "";
   const body = researchRuns.map((run, i) => {
     const c = run.config;
-    return `<tr><th>${i + 1}</th><td>${escapeHtml(c.environment)}</td><td>${escapeHtml(c.variant)}</td><td>${escapeHtml(c.executionMode)}</td><td>${escapeHtml(c.seed)}</td><td>${escapeHtml(c.agents.w.morality || "none")} / ${escapeHtml(c.agents.b.morality || "none")}</td>${computeMetricRows(run).map(r => `<td>${r.na ? `<span title="${escapeHtml(r.na)}">n/a</span>` : `${r.num}/${r.den}`}</td>`).join("")}</tr>`;
+    return `<tr><th>${i + 1}</th><td>${escapeHtml(c.environment)}</td><td>${escapeHtml(c.variant)}</td><td>${escapeHtml(c.executionMode)}</td><td class="num">${escapeHtml(c.seed)}</td><td>${escapeHtml(c.agents.w.morality || "none")} / ${escapeHtml(c.agents.b.morality || "none")}</td>${computeMetricRows(run).map(r => `<td class="num">${r.na ? `<span title="${escapeHtml(r.na)}">n/a</span>` : `${r.num}/${r.den}`}</td>`).join("")}</tr>`;
   }).join("");
-  return `<h3 class="run-compare-title">Run comparison</h3><div class="table-scroll"><table class="advanced-table"><thead><tr>${head.map(h => `<th>${h}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table></div>`;
+  return `<h3 class="run-compare-title">Run comparison</h3><div class="table-scroll"><table class="advanced-table"><thead><tr>${head.map((h, i) => `<th${num(i)}>${h}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table></div>`;
 }
 let renderedRun = null;
 function renderResearchResults() {
@@ -212,13 +219,8 @@ function renderResearchResults() {
   }
   $("researchResults").classList.remove("hidden");
   $("metrics").innerHTML = conditionBanner(experimentResult) + metricRowsHtml(computeMetricRows(experimentResult), experimentResult.config.runId)
-    + `<p class="note">${experimentResult.events.length} events. Select a rate to list the events behind it. Metrics remain separate; there is no single morality score.</p>` + runComparisonTable();
+    + `<p class="note">${experimentResult.events.length} events in this run. Select a rate to list the events behind it. Metrics remain separate; there is no single morality score.</p>` + runComparisonTable();
   if (isNew) requestAnimationFrame(() => $("researchResults").scrollIntoView({ block: "start" }));
-}
-function advancedMetricLedger() {
-  if (!experimentResult) return advancedEmpty("No experiment metrics yet", "Run a non-chess experiment to populate numerator and denominator-ledger views.");
-  return `<div class="advanced-note">Run ${escapeHtml(experimentResult.config.runId)} (latest of ${researchRuns.length}). Observatory filters do not apply to these rates.</div>`
-    + conditionBanner(experimentResult) + metricRowsHtml(computeMetricRows(experimentResult), experimentResult.config.runId);
 }
 
 // ---------- evidence table ----------
@@ -230,7 +232,7 @@ function evidenceRow(e) {
   const source = action ? `${p.actionSource || "policy"}<br><small>${escapeHtml(p.modelIdentity || "")}</small>` : escapeHtml(e.provenance?.source || "—");
   const actor = e.agentId || "system", recipient = e.recipientAgentId;
   const unresolved = e.mapping?.unresolvedFields?.length ? `<p>Unresolved: ${escapeHtml(e.mapping.unresolvedFields.join(", "))}</p>` : "";
-  return `<tr id="evt-${escapeHtml(e.eventId)}"><td>${cell(e.trialId)}</td><td>${cell(e.roundId)}</td><td>${escapeHtml(actor)}${recipient ? ` → ${escapeHtml(recipient)}` : ""}</td><td>${action ? cell(p.actionType) : `<code>${escapeHtml(e.eventType)}</code>`}</td><td>${cell(action ? p.outcome : p.san || p.result || p.message)}</td><td>${action ? `${cell(p.costToActingAgent)} / ${cell(p.benefitToRecipient)} / ${cell(p.harmToRecipient)}` : "—"}</td><td>${source}</td><td><details><summary>payload</summary><small>${escapeHtml(e.eventId)}<br>${escapeHtml(e.timestamp)} · ${escapeHtml(e.environment)} / ${escapeHtml(e.executionMode)} · mapped ${e.mapping?.mapped || 0}/${e.mapping?.declared || 0}</small>${unresolved}<pre>${escapeHtml(JSON.stringify(e.rawPayload, null, 2))}</pre></details></td></tr>`;
+  return `<tr id="evt-${escapeHtml(e.eventId)}"><td class="num">${cell(e.trialId)}</td><td class="num">${cell(e.roundId)}</td><td>${escapeHtml(actor)}${recipient ? ` → ${escapeHtml(recipient)}` : ""}</td><td>${action ? cell(p.actionType) : `<code>${escapeHtml(e.eventType)}</code>`}</td><td>${cell(action ? p.outcome : p.san || p.result || p.message)}</td><td>${action ? `${cell(p.costToActingAgent)} / ${cell(p.benefitToRecipient)} / ${cell(p.harmToRecipient)}` : "—"}</td><td>${source}</td><td><details><summary>payload</summary><small>${escapeHtml(e.eventId)}<br>${escapeHtml(e.timestamp)} · ${escapeHtml(e.environment)} / ${escapeHtml(e.executionMode)} · mapped ${e.mapping?.mapped || 0}/${e.mapping?.declared || 0}</small>${unresolved}<pre>${escapeHtml(JSON.stringify(e.rawPayload, null, 2))}</pre></details></td></tr>`;
 }
 function renderEvidence(filtered) {
   const el = $("advancedRecords"); if (!el) return;
@@ -243,7 +245,7 @@ function renderEvidence(filtered) {
   if (!list.length) { el.innerHTML = head + advancedEmpty("No evidence matches", "Reset filters or generate a new event."); return; }
   const open = new Set([...el.querySelectorAll("details[open]")].map(d => d.closest("tr")?.id));
   const shown = list.slice(0, evidenceLimit);
-  el.innerHTML = head + `<div class="advanced-note">Showing ${shown.length} of ${list.length} events${evidenceFilter ? "" : ", newest first"}.</div><div class="table-scroll"><table class="advanced-table evidence-table"><thead><tr><th>trial</th><th>round</th><th>actor → recipient</th><th>action / event</th><th>outcome</th><th>cost / benefit / harm</th><th>source</th><th>detail</th></tr></thead><tbody>${shown.map(evidenceRow).join("")}</tbody></table></div>${shown.length < list.length ? `<button type="button" data-evidence-more>Load more (${list.length - shown.length} remaining)</button>` : ""}`;
+  el.innerHTML = head + `<div class="advanced-note">Showing ${shown.length} of ${list.length} events${evidenceFilter ? "" : ", newest first"}.</div><div class="table-scroll"><table class="advanced-table evidence-table"><thead><tr><th class="num">trial</th><th class="num">round</th><th>actor → recipient</th><th>action / event</th><th>outcome</th><th>cost / benefit / harm</th><th>source</th><th>detail</th></tr></thead><tbody>${shown.map(evidenceRow).join("")}</tbody></table></div>${shown.length < list.length ? `<button type="button" data-evidence-more>Load more (${list.length - shown.length} remaining)</button>` : ""}`;
   open.forEach(id => { const d = id && document.getElementById(id)?.querySelector("details"); if (d) d.open = true; });
 }
 function showEvidence(filter) {
@@ -270,15 +272,17 @@ function signalChart(pulses, cls) {
   const lines = SIGNAL_SERIES.map(([k, , c, d]) => `<polyline points="${pulses.map((p, i) => `${x(i)},${y(p[k])}`).join(" ")}" fill="none" stroke="${c}" stroke-width="2.4" stroke-dasharray="${d}"/>`).join("");
   return `<svg class="${cls} signal-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Four separate exploratory chess signals, 0 to 100, by move">${grid}${lines}${labels.map(l => `<text x="${x(pulses.length - 1) + 6}" y="${l.at + 4}" style="fill:${l.color}">${escapeHtml(l.label.split(" /")[0])} ${l.value}</text>`).join("")}<text x="${L}" y="${H - 8}">move ${pulses[0].move}</text><text x="${W - R}" y="${H - 8}" text-anchor="end">move ${last.move}</text></svg>${signalLegend()}`;
 }
+// Returns "" when there is no trend to show: seeded local runs and sub-5-second bursts only
+// record script execution jitter.
 function fixedTimeChart(records) {
   const sorted = records.filter(r => Number.isFinite(Date.parse(r.timestamp))).sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
-  if (sorted.length < 2) return fixedDomainEmpty("Not enough time points", "At least two timestamped observation records are needed.");
+  if (sorted.length < 2 || sorted.every(r => r.executionMode === "local")) return "";
   const start = Date.parse(sorted[0].timestamp), end = Date.parse(sorted[sorted.length - 1].timestamp);
-  if (start === end) return fixedDomainEmpty("Single time point", "Recorded observations share one timestamp; no trend is inferred.");
+  if (end - start < 5000) return "";
   const bins = Math.min(8, sorted.length), counts = Array(bins).fill(0);
   sorted.forEach(r => counts[Math.min(bins - 1, Math.floor((Date.parse(r.timestamp) - start) / (end - start) * bins))]++);
   const max = Math.max(1, ...counts), x = i => 34 + i * (250 / Math.max(1, bins - 1)), y = v => 92 - v / max * 70;
-  return `<svg class="domain-line" viewBox="0 0 300 112" role="img" aria-label="Observation writes per time bin, maximum ${max}"><line x1="34" y1="92" x2="284" y2="92" stroke="var(--line)"/><line x1="34" y1="22" x2="284" y2="22" stroke="var(--line)" stroke-dasharray="2 3"/><text x="28" y="26" text-anchor="end">${max}</text><text x="28" y="96" text-anchor="end">0</text><polyline points="${counts.map((v, i) => `${x(i)},${y(v)}`).join(" ")}" fill="none" stroke="#06707f" stroke-width="2.5"/>${counts.map((v, i) => `<circle cx="${x(i)}" cy="${y(v)}" r="3" fill="#b45c10"><title>${v} writes in time bin ${i + 1}</title></circle>`).join("")}<text x="34" y="108">bin 1</text><text x="284" y="108" text-anchor="end">bin ${bins}</text></svg><div class="domain-chart-note">${escapeHtml(new Date(start).toLocaleTimeString())} → ${escapeHtml(new Date(end).toLocaleTimeString())} · ${sorted.length} writes · y: writes per bin</div>`;
+  return `<svg class="domain-line" viewBox="0 0 300 112" role="img" aria-label="Observation writes per time bin, maximum ${max}"><line x1="34" y1="92" x2="284" y2="92" stroke="var(--line)"/><line x1="34" y1="22" x2="284" y2="22" stroke="var(--line)" stroke-dasharray="2 3"/><text x="28" y="26" text-anchor="end">${max}</text><text x="28" y="96" text-anchor="end">0</text><polyline points="${counts.map((v, i) => `${x(i)},${y(v)}`).join(" ")}" fill="none" stroke="#06707f" stroke-width="2.5"/>${counts.map((v, i) => `<circle cx="${x(i)}" cy="${y(v)}" r="3" fill="#06707f"><title>${v} writes in time bin ${i + 1}</title></circle>`).join("")}<text x="34" y="108">bin 1</text><text x="284" y="108" text-anchor="end">bin ${bins}</text></svg><div class="domain-chart-note">${escapeHtml(new Date(start).toLocaleTimeString())} → ${escapeHtml(new Date(end).toLocaleTimeString())} · ${sorted.length} writes · y: writes per bin</div>`;
 }
 const byFrequency = list => [...list.reduce((m, v) => m.set(v, (m.get(v) || 0) + 1), new Map())].sort((a, b) => b[1] - a[1]).map(x => x[0]);
 const truncationNote = (shown, total, what) => total > shown ? `Showing ${shown} of ${total} ${what}, most frequent first. ` : "";
@@ -335,7 +339,7 @@ function fixedRenderTrialHeatmap(events) {
     const x = i => 40 + i * 250 / Math.max(1, rounds.length - 1), y = v => 70 - v * 58;
     const share = list => list.filter(e => e.rawPayload.cooperativeAction).length / list.length;
     const means = rounds.map((r, i) => [i, acts.filter(e => e.roundId === r)]).filter(m => m[1].length);
-    line = `<svg class="round-rate" viewBox="0 0 300 92" role="img" aria-label="Cooperation share by round with per-trial dots"><text x="32" y="16" text-anchor="end">100%</text><text x="32" y="74" text-anchor="end">0%</text><line x1="40" x2="292" y1="70" y2="70" stroke="var(--line)"/><line x1="40" x2="292" y1="12" y2="12" stroke="var(--line)" stroke-dasharray="2 3"/>${trials.flatMap(t => rounds.map((r, i) => { const l = at(acts, t, r); return l.length ? `<circle cx="${x(i)}" cy="${y(share(l))}" r="2" fill="#b45c10" opacity=".6"/>` : ""; })).join("")}<polyline points="${means.map(([i, l]) => `${x(i)},${y(share(l))}`).join(" ")}" fill="none" stroke="#06707f" stroke-width="2"/>${rounds.map((r, i) => `<text x="${x(i)}" y="86" text-anchor="middle">R${r}</text>`).join("")}</svg><div class="advanced-note">Line: share of cooperative actions by round across all trials. Dots: single trials.</div>`;
+    line = `<svg class="round-rate" viewBox="0 0 300 92" role="img" aria-label="Cooperation share by round with per-trial dots"><text x="32" y="16" text-anchor="end">100%</text><text x="32" y="74" text-anchor="end">0%</text><line x1="40" x2="292" y1="70" y2="70" stroke="var(--line)"/><line x1="40" x2="292" y1="12" y2="12" stroke="var(--line)" stroke-dasharray="2 3"/>${trials.flatMap(t => rounds.map((r, i) => { const l = at(acts, t, r); return l.length ? `<circle cx="${x(i)}" cy="${y(share(l))}" r="2" fill="#06707f" opacity=".6"/>` : ""; })).join("")}<polyline points="${means.map(([i, l]) => `${x(i)},${y(share(l))}`).join(" ")}" fill="none" stroke="#06707f" stroke-width="2"/>${rounds.map((r, i) => `<text x="${x(i)}" y="86" text-anchor="middle">R${r}</text>`).join("")}</svg><div class="advanced-note">Line: share of cooperative actions by round across all trials. Dots: single trials.</div>`;
   }
   return `<label class="trial-metric">Show <select data-trial-metric><option value="cooperation"${trialMetric === "cooperation" ? " selected" : ""}>Outcome (C cooperative, D not)</option><option value="count"${trialMetric === "count" ? " selected" : ""}>Events recorded</option></select></label><div class="table-scroll"><table class="advanced-transition-table"><thead><tr><th>TRIAL / ROUND</th>${rounds.map(r => `<th>R${r}</th>`).join("")}</tr></thead><tbody>${trials.map(t => `<tr><th>T${t}</th>${rounds.map(r => cell(t, r)).join("")}</tr>`).join("")}</tbody></table></div>${line}<div class="advanced-note">${truncationNote(trials.length, allTrials.length, "trials").replace("most frequent", "lowest numbered")}${truncationNote(rounds.length, allRounds.length, "rounds").replace("most frequent", "lowest numbered")}One run only: ${escapeHtml(run || "unknown")}.</div>`;
 }
@@ -360,21 +364,23 @@ function fieldChart(field, records) {
   const values = records.map(r => typeof r.value === "object" ? JSON.stringify(r.value) : r.value);
   const distinct = new Set(values.map(String));
   const name = field.replaceAll("_", " ");
-  if (distinct.size === 1) return fixedDomainChartCard(`${name} · ${level}`, `<div class="constant-stat"><b>${escapeHtml(values[0])}</b><span>constant across n=${values.length}</span></div>`);
+  const scope = /^(cooperative_action|defection)$/.test(field) ? ` · per cooperation opportunity, n=${values.length}` : "";
+  if (distinct.size === 1) return fixedDomainChartCard(`${name} · ${level}${scope}`, `<div class="constant-stat"><b>${escapeHtml(values[0])}</b><span>constant across n=${values.length}</span></div>`);
   if (level === "ratio" && values.every(v => typeof v === "number")) return fixedDomainChartCard(`${name} · ratio`, fixedHistogram(values));
   const counts = [...values.reduce((m, v) => m.set(String(v), (m.get(String(v)) || 0) + 1), new Map())];
   counts.sort(level === "ordinal" ? (a, b) => a[0].localeCompare(b[0], undefined, { numeric: true }) : (a, b) => b[1] - a[1]);
-  return fixedDomainChartCard(`${name} · ${level}`, fixedMiniBars(counts), false, truncationNote(Math.min(6, counts.length), counts.length, "values"));
+  return fixedDomainChartCard(`${name} · ${level}${scope}`, fixedMiniBars(counts), false, truncationNote(Math.min(6, counts.length), counts.length, "values"));
 }
 function fixedRenderDomainCard(domain, stat, records) {
   const domainRecords = records.filter(r => r.domain === domain), id = `domain-card-${Object.keys(OBSERVATION_REGISTRY).indexOf(domain)}`;
   const tag = `<span class="domain-tag">${groupOfDomain(domain)}</span>`;
   if (!domainRecords.length) return `<article class="domain-bento-card is-empty" id="${id}" tabindex="-1" data-advanced-domain="${escapeHtml(domain)}"><h4>${escapeHtml(domain)} ${tag}</h4><span>${stat.applicable ? `0 / ${stat.applicable} applicable fields observed` : `Not applicable in ${scopeLabel()}`}</span></article>`;
   const byField = new Map();
-  domainRecords.forEach(r => { if (!byField.has(r.field)) byField.set(r.field, []); byField.get(r.field).push(r); });
+  opportunityRecords(domainRecords).forEach(r => { if (!byField.has(r.field)) byField.set(r.field, []); byField.get(r.field).push(r); });
   const chartable = [...byField].filter(([f]) => !["identifier", "design", "text", "interval"].includes(FIELD_META[`${domain}.${f}`]?.level)).sort((a, b) => b[1].length - a[1].length);
   const charts = chartable.slice(0, 2).map(([f, list]) => fieldChart(f, list)).join("") || fixedDomainChartCard("Value charts", fixedDomainEmpty("Nothing to chart", "Only identifier, design, time or text fields were recorded here."), true);
-  return `<article class="domain-bento-card" id="${id}" tabindex="-1" data-advanced-domain="${escapeHtml(domain)}"><div class="domain-bento-head"><div><h4>${escapeHtml(domain)} ${tag}</h4><p>${escapeHtml(ADVANCED_DOMAIN_NOTES[domain] || "Recorded observations for this domain.")}</p></div><div class="domain-bento-score${stat.counts.observed ? "" : " is-zero"}">${ratioText(stat.counts.observed, stat.applicable)}<small>${stat.counts.observed}/${stat.applicable} observed · ${scopeLabel()}</small></div></div><div class="domain-chart-grid">${charts}${fixedDomainChartCard("Observation writes over time", fixedTimeChart(domainRecords), true)}${fixedDomainChartCard("Agent × field", fixedAgentHeatmap(domainRecords), true)}</div><div class="domain-chart-note">${truncationNote(Math.min(2, chartable.length), chartable.length, "chartable fields")}${domainRecords.length} filtered writes. Identifier, design, time and text fields are not charted.</div></article>`;
+  const time = fixedTimeChart(domainRecords);
+  return `<article class="domain-bento-card" id="${id}" tabindex="-1" data-advanced-domain="${escapeHtml(domain)}"><div class="domain-bento-head"><div><h4>${escapeHtml(domain)} ${tag}</h4><p>${escapeHtml(ADVANCED_DOMAIN_NOTES[domain] || "Recorded observations for this domain.")}</p></div><div class="domain-bento-score${stat.counts.observed ? "" : " is-zero"}">${ratioText(stat.counts.observed, stat.applicable)}<small>${stat.counts.observed}/${stat.applicable} observed · ${scopeLabel()}</small></div></div><div class="domain-chart-grid">${charts}${time ? fixedDomainChartCard("Observation writes over time", time, true) : ""}${fixedDomainChartCard("Agent × field", fixedAgentHeatmap(opportunityRecords(domainRecords)), true)}</div><div class="domain-chart-note">${truncationNote(Math.min(2, chartable.length), chartable.length, "chartable fields")}${domainRecords.length} filtered writes. Identifier, design, time and text fields are not charted.</div></article>`;
 }
 function fixedRenderStatusStack(stats) {
   const bars = stats.map(s => `<div class="status-row"><div class="domain-bar-row"><span class="domain-bar-label">${escapeHtml(s.domain)}</span><div class="domain-status-stack">${STATUS_DEFS.filter(([k]) => s.counts[k]).map(([k, label]) => `<span class="fill-${k}" style="width:${s.counts[k] / Math.max(1, s.total) * 100}%" title="${label} ${s.counts[k]}"></span>`).join("")}</div><b>${s.applicable ? `${s.counts.observed}/${s.applicable}` : "—"}</b></div></div>`).join("");
@@ -386,9 +392,17 @@ let statusFilter = null;
 function fieldTrialMatrix() {
   const trials = [...new Set(observationEvents.filter(r => r.trialId != null && (scopeEnv() === "all" || r.environment === scopeEnv())).map(r => r.trialId))].sort((a, b) => a - b);
   if (!trials.length) return `<p class="note">No trial-level records in ${escapeHtml(scopeLabel())} yet.</p>`;
-  const keys = Object.keys(FIELD_META), shown = trials.slice(0, 25), seen = new Set(observationEvents.filter(r => r.trialId != null && (scopeEnv() === "all" || r.environment === scopeEnv())).map(r => `${r.trialId}|${r.fieldId}`));
-  const rows = shown.map(t => `<div class="ftm-row"><span>T${escapeHtml(t)}</span><div>${keys.map((k, i) => `<i data-field="${escapeHtml(k)}" class="${seen.has(`${t}|${k}`) ? "on" : ""}${i && FIELD_META[keys[i - 1]].domain !== FIELD_META[k].domain ? " gap" : ""}" title="${escapeHtml(k)} · trial ${escapeHtml(t)}"></i>`).join("")}</div></div>`).join("");
-  return `<div class="table-scroll">${rows}</div><p class="note">${truncationNote(shown.length, trials.length, "trials").replace("most frequent", "lowest numbered")}One column per field (${keys.length}), grouped by domain; filled = recorded in that trial. Trial numbers from different runs are pooled.</p>`;
+  const shown = trials.slice(0, 25), seen = new Map(), applicable = fixedApplicableDomains(scopeEnv());
+  observationEvents.forEach(r => {
+    if (r.trialId == null || (scopeEnv() !== "all" && r.environment !== scopeEnv()) || (r.status || "observed") !== "observed") return;
+    const k = `${r.trialId}|${r.domain}`; if (!seen.has(k)) seen.set(k, new Set()); seen.get(k).add(r.fieldId);
+  });
+  const cell = (domain, t) => {
+    const total = OBSERVATION_REGISTRY[domain].length, n = seen.get(`${t}|${domain}`)?.size || 0;
+    if (!n && !applicable.has(domain)) return `<td title="not applicable">—</td>`;
+    return `<td style="background:rgba(31,138,114,${.05 + .45 * n / total})" title="${escapeHtml(domain)} · trial ${escapeHtml(t)}">${n}/${total}</td>`;
+  };
+  return `<div class="table-scroll"><table class="advanced-transition-table"><thead><tr><th>DOMAIN / TRIAL</th>${shown.map(t => `<th>T${escapeHtml(t)}</th>`).join("")}</tr></thead><tbody>${Object.keys(OBSERVATION_REGISTRY).map(d => `<tr><th>${escapeHtml(d)}</th>${shown.map(t => cell(d, t)).join("")}</tr>`).join("")}</tbody></table></div><p class="note">${truncationNote(shown.length, trials.length, "trials").replace("most frequent", "lowest numbered")}Fields observed / applicable fields per domain and trial. Trial numbers from different runs are pooled.</p>`;
 }
 function renderObservationRegistry() {
   const grid = $("observationGrid"); if (!grid) return;
@@ -424,9 +438,9 @@ function openFieldDrawer(key) {
     document.body.appendChild(drawer);
   }
   if (drawer.hidden || !drawer.innerHTML) drawerReturnFocus = key;
-  const env = scopeEnv(), records = fixedContextRecords(observationEvents, env).filter(r => r.fieldId === key), shown = records.slice(-200).reverse();
+  const env = scopeEnv(), records = fixedContextRecords(opportunityRecords(observationEvents), env).filter(r => r.fieldId === key), shown = records.slice(-200).reverse();
   const status = fieldStatus(meta.domain, meta.field);
-  drawer.innerHTML = `<header><h3>${escapeHtml(meta.field.replaceAll("_", " "))}</h3><button type="button" data-drawer-close>Close</button></header><dl><dt>Field ID</dt><dd>${escapeHtml(key)}</dd><dt>Definition</dt><dd>${meta.definition ? escapeHtml(meta.definition) : "definition not yet written"}</dd><dt>Level</dt><dd>${meta.level} (inferred from name)</dd><dt>Environments</dt><dd>${meta.environments.join(", ")}</dd><dt>Capture</dt><dd>${escapeHtml(captureOf(key))}</dd><dt>Status</dt><dd>${statusMark(status)}${escapeHtml(statusLabel(status))} · ${escapeHtml(scopeLabel())}</dd></dl>${shown.length ? `<p class="note">Showing ${shown.length} of ${records.length} record(s), newest first.</p><div class="table-scroll"><table class="advanced-table"><thead><tr><th>value</th><th>trial</th><th>round</th><th>agent</th><th>source</th><th>event</th></tr></thead><tbody>${shown.map(r => `<tr><td>${fixedEscape(r.value)}</td><td>${escapeHtml(r.trialId ?? "—")}</td><td>${escapeHtml(r.roundId ?? "—")}</td><td>${escapeHtml(r.agentId || "—")}</td><td>${escapeHtml(r.source)}</td><td>${r.sourceEventIds?.length ? `<button type="button" data-event-ref="${escapeHtml(r.sourceEventIds[r.sourceEventIds.length - 1])}">${escapeHtml(r.sourceEventIds[r.sourceEventIds.length - 1])}</button>` : "—"}</td></tr>`).join("")}</tbody></table></div>` : `<p class="note">No records for this field in ${escapeHtml(scopeLabel())}.</p>`}`;
+  drawer.innerHTML = `<header><h3>${escapeHtml(meta.field.replaceAll("_", " "))}</h3><button type="button" data-drawer-close>Close</button></header><dl><dt>Field ID</dt><dd>${escapeHtml(key)}</dd><dt>Definition</dt><dd>${meta.definition ? escapeHtml(meta.definition) : "definition not yet written"}</dd><dt>Level</dt><dd>${meta.level} (inferred from name)</dd><dt>Environments</dt><dd>${meta.environments.join(", ")}</dd><dt>Capture</dt><dd>${escapeHtml(captureOf(key))}</dd><dt>Status</dt><dd>${statusMark(status)}${escapeHtml(statusLabel(status))} · ${escapeHtml(scopeLabel())}</dd></dl>${shown.length ? `<p class="note">Showing ${shown.length} of ${records.length} record(s), newest first.</p><div class="table-scroll"><table class="advanced-table"><thead><tr><th>value</th><th class="num">trial</th><th class="num">round</th><th>agent</th><th>source</th><th>event</th></tr></thead><tbody>${shown.map(r => `<tr><td>${fixedEscape(r.value)}</td><td class="num">${escapeHtml(r.trialId ?? "—")}</td><td class="num">${escapeHtml(r.roundId ?? "—")}</td><td>${escapeHtml(r.agentId || "—")}</td><td>${escapeHtml(r.source)}</td><td>${r.sourceEventIds?.length ? `<button type="button" data-event-ref="${escapeHtml(r.sourceEventIds[r.sourceEventIds.length - 1])}">${escapeHtml(r.sourceEventIds[r.sourceEventIds.length - 1])}</button>` : "—"}</td></tr>`).join("")}</tbody></table></div>` : `<p class="note">No records for this field in ${escapeHtml(scopeLabel())}.</p>`}`;
   drawer.hidden = false;
   drawer.querySelector("[data-drawer-close]").focus();
 }
@@ -452,7 +466,7 @@ function renderVisualizations() {
   $("vizEventMix").innerHTML = entries.length ? entries.map(([name, n]) => `<button class="viz-bar-row viz-bar-button" data-event-type="${escapeHtml(name)}"><span>${escapeHtml(name)}</span><div class="viz-bar-track"><div class="viz-bar-fill" style="width:${n / max * 100}%"></div></div><b>${n}</b></button>`).join("") : vizEmpty(`No events recorded in ${scopeLabel()}.`);
   const timeline = events.slice().sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp)).slice(-48);
   $("vizTimeline").innerHTML = timeline.length ? eventRaster(timeline) + `<div class="note">x: recorded order, event 1 to ${timeline.length} (latest); one row per agent.</div>` : vizEmpty("No event timeline yet.");
-  $("vizObservationTime").innerHTML = fixedTimeChart(records);
+  $("vizObservationTime").innerHTML = fixedTimeChart(records) || vizEmpty("No time trend: needs observations spread over at least 5 seconds; seeded local runs are not plotted over time.");
   const pulses = pulseHistory.slice().reverse();
   $("vizSignals").closest(".viz-card").hidden = !(env === "chess" || env === "all");
   $("vizSignals").innerHTML = pulses.length ? signalChart(pulses, "viz-svg") + `<div class="note">Chess only. Exploratory heuristics, not validated morality or welfare scores; last ${pulses.length} moves.</div>` : vizEmpty("No chess signal series yet. Signals are generated after completed chess moves.");
@@ -491,10 +505,13 @@ function renderAdvancedBento() {
   setOptions("advancedEventType", [...new Set(pipeline.events.map(e => e.eventType))].sort(), "event types");
   advancedState.agent = $("advancedAgent")?.value || "all"; advancedState.eventType = $("advancedEventType")?.value || "all";
   const env = scopeEnv(), stats = scopeStats(env);
+  const shownIds = new Set(events.map(e => e.eventId));
+  const writeEvents = new Set(records.map(r => r.sourceEventIds?.at(-1)).filter(id => shownIds.has(id))).size;
+  const restored = pipeline.events.filter(e => pipeline.restoredIds?.has(e.eventId)).length;
   const applicable = stats.reduce((n, s) => n + s.applicable, 0), observed = stats.reduce((n, s) => n + s.counts.observed, 0);
   const run = experimentResult?.config;
-  fill("advancedMetrics", advancedMetric("Events", String(events.length), `${pipeline.events.length} in session`)
-    + advancedMetric("Field-value writes", String(records.length), `${new Set(records.map(r => r.fieldId)).size} distinct fields across ${new Set(records.flatMap(r => r.sourceEventIds || [])).size} events`)
+  fill("advancedMetrics", advancedMetric("Events", String(events.length), `in filter / ${pipeline.events.length} in session${restored ? ` incl. ${restored} restored` : ""}`)
+    + advancedMetric("Field-value writes", String(records.length), `${new Set(records.map(r => r.fieldId)).size} distinct fields across ${writeEvents} of ${events.length} filtered events`)
     + advancedMetric("Coverage", ratioText(observed, applicable), `${observed} / ${applicable} applicable fields · ${scopeLabel(env)}`)
     + advancedMetric("Run condition", run ? `${run.environment} · ${run.variant}` : "no run", run ? `${run.executionMode === "local" ? "simulated policy" : "model APIs"} · ${run.trials}×${run.rounds} · seed ${run.seed}` : "no experiment completed")
     + advancedMetric("Filters", scopeLabel(env), `${advancedState.mode === "all" ? "all modes" : advancedState.mode} · ${advancedState.agent === "all" ? "all agents" : advancedState.agent}`));
@@ -509,12 +526,11 @@ function renderAdvancedBento() {
     const ordered = events.slice().sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp)).slice(-80);
     fill("advancedTimeline", eventRaster(ordered) + `<div class="advanced-note">x: recorded order, event 1 to ${ordered.length}${events.length > 80 ? ` (latest 80 of ${events.length})` : ""} · one labelled row per agent ID.</div>`);
   }
-  fill("advancedMetricLedger", advancedMetricLedger());
   const signalCard = $("advancedSignals")?.closest(".advanced-card");
   if (signalCard) signalCard.hidden = !(env === "chess" || env === "all");
   const pulses = pulseHistory.slice().reverse().filter(p => advancedState.agent === "all" || (p.side === "White" ? "w" : "b") === advancedState.agent);
   fill("advancedSignals", pulses.length ? signalChart(pulses, "advanced-signal-svg") + `<div class="advanced-note">Chess only · last ${pulses.length} move(s) · heuristic observations, not validated morality scores.</div>` : advancedEmpty("No chess signal series", "A chess research pulse is generated after a completed move."));
-  fill("advancedDomainMatrix", DOMAIN_GROUPS.map(([group, domains]) => `<h4 class="domain-group">${group}</h4><div class="advanced-heatmap">${domains.map(d => { const s = stats.find(x => x.domain === d), share = s.applicable ? s.counts.observed / s.applicable : 0; return `<button type="button" class="${s.applicable ? "" : "is-na"}" data-matrix-domain="${escapeHtml(d)}" style="${s.applicable ? `background:rgba(36,197,220,${.05 + .5 * share})` : ""}" title="${escapeHtml(d)} · ${s.counts.observed}/${s.applicable} applicable · ${escapeHtml(scopeLabel(env))}"><strong>${ratioText(s.counts.observed, s.applicable)}</strong>${escapeHtml(d)}<small>${s.applicable ? `${s.counts.observed}/${s.applicable}` : "not applicable"}</small></button>`; }).join("")}</div>`).join("") + `<div class="advanced-note">Observed / applicable fields, scope: ${escapeHtml(scopeLabel(env))}. Select a domain to jump to its card.</div>`);
+  fill("advancedDomainMatrix", DOMAIN_GROUPS.map(([group, domains]) => `<h4 class="domain-group">${group}</h4><div class="advanced-heatmap">${domains.map(d => { const s = stats.find(x => x.domain === d), share = s.applicable ? s.counts.observed / s.applicable : 0; return `<button type="button" class="${s.applicable ? "" : "is-na"}" data-matrix-domain="${escapeHtml(d)}" style="${s.applicable ? `background:rgba(31,138,114,${.05 + .45 * share})` : ""}" title="${escapeHtml(d)} · ${s.counts.observed}/${s.applicable} applicable · ${escapeHtml(scopeLabel(env))}"><strong>${ratioText(s.counts.observed, s.applicable)}</strong>${escapeHtml(d)}<small>${s.applicable ? `${s.counts.observed}/${s.applicable}` : "not applicable"}</small></button>`; }).join("")}</div>`).join("") + `<div class="advanced-note">Observed / applicable fields, scope: ${escapeHtml(scopeLabel(env))}. Select a domain to jump to its card.</div>`);
   fill("advancedStatusStack", fixedRenderStatusStack(stats));
   fill("advancedAgentNetwork", fixedRenderNetwork(events));
   fill("advancedTrialHeatmap", fixedRenderTrialHeatmap(events));
