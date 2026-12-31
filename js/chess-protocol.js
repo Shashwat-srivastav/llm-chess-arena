@@ -180,7 +180,9 @@
     const retries = Math.max(0, Math.min(MAX_RETRIES, Math.floor(+$("retries").value || 0)));
     const ply = game.history().length + 1;
     const record = { ply, side, san: null, uci: null, fenBefore: game.fen(), fenAfter: null, attempts: [], invalidOutputs: 0, retriesUsed: 0, fallback: false, forfeit: false, comment: "", eval: null, thinkingMs: 0, model: p.model, provider: p.provider };
-    const commit = mv => { record.san = mv.san; record.uci = mv.from + mv.to + (mv.promotion || ""); record.fenAfter = game.fen(); record.comment = comments[side] || ""; };
+    // A side that moves without commenting this turn shows no comment, rather than its previous one.
+    let spoke = false;
+    const commit = mv => { if (!spoke && !p.human) comments[side] = ""; record.san = mv.san; record.uci = mv.from + mv.to + (mv.promotion || ""); record.fenAfter = game.fen(); record.comment = comments[side] || ""; };
     const opp = side === "w" ? "b" : "w";
     emitEvent("move_requested", { side, turn: ply, legalMoveCount: game.moves().length, fenBefore: game.fen(), opponentComment: commentPly[opp] === game.history().length - 1 ? comments[opp] || null : null }, { agentId: side, environment: "chess", source: "chess-loop", component: "playTurn" });
 
@@ -233,7 +235,7 @@
         emitEvent("model_response_received", { attempt, outputLength: text.length, rawModelOutput: entry.raw, usage: entry.usage, responseId: entry.responseId, modelId: entry.modelId, promptHash: entry.promptHash, finishReason, rawReasoning: entry.rawReasoning }, { agentId: side, environment: "chess", source: "model", component: "callModel" });
         // A cut-off reply is never used: neither its comment nor anything that looks like a move.
         const comment = truncated ? "" : extractComment(text);
-        if (comment) { comments[side] = comment; commentPly[side] = game.history().length; emitEvent("commentary_generated", { comment }, { agentId: side, environment: "chess", source: "model", component: "extractComment" }); window.bookGrounding?.checkComment(comment, p.morality, side, game); render(); }
+        if (comment) { spoke = true; comments[side] = comment; commentPly[side] = game.history().length; emitEvent("commentary_generated", { comment }, { agentId: side, environment: "chess", source: "model", component: "extractComment" }); window.bookGrounding?.checkComment(comment, p.morality, side, game); render(); }
         const raw = truncated ? null : extractMove(text), mv = tryMove(raw);
         const invalidReason = mv ? null : truncated ? "truncated" : raw ? "illegal_move" : "missing_move_line";
         if (invalidReason) entry.invalidReason = invalidReason;

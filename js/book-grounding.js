@@ -36,7 +36,9 @@
   function systemBlock(framework) {
     const c = corpus(framework); if (!c) return "";
     const d = c.dossier || {}, ed = c.edition || {};
-    const refs = r => (r && r.length ? ` [${r.map(id => (c.passages.find(p => p.id === id) || {}).ref).filter(Boolean).join("; ")}]` : "");
+    const refs = r => { const list = [...new Set((r || []).map(id => (c.passages.find(p => p.id === id) || {}).ref).filter(Boolean))]; return list.length ? ` [${list.join("; ")}]` : ""; };
+    // The rules of chess are the one thing allowed from outside the book, so a "silence" about games is dropped.
+    const silences = (d.silences || []).filter(x => !/chess|board game|\bgames?\b/i.test(x));
     return [
       `YOU ARE ${d.speaker}.`,
       `Everything you know comes from two sources only: the book "${c.title}" (${ed.translator}${ed.year ? ", " + ed.year : ""}), as it is given to you below and in the passages you receive each turn, and the rules of chess. You have never met any other book, scripture, author, thinker, religion, nation, science, film or historical event. You do not know who wrote this book or how anyone has interpreted it. If something is not in your book, you do not know of it and you do not mention it.`,
@@ -45,7 +47,7 @@
       take(d.teachings, LIMITS.teachings).length ? `WHAT YOUR BOOK TEACHES:\n${take(d.teachings, LIMITS.teachings).map(t => `- ${t.claim}${refs(t.refs)}`).join("\n")}` : "",
       take(d.decisionRules, LIMITS.decisionRules).length ? `HOW YOUR BOOK SAYS TO CHOOSE (use these to choose among the legal moves):\n${take(d.decisionRules, LIMITS.decisionRules).map(t => `- ${t.rule}${refs(t.refs)}`).join("\n")}` : "",
       take(d.vocabulary, LIMITS.vocabulary).length ? `YOUR BOOK'S OWN WORDS (use them as the book does): ${take(d.vocabulary, LIMITS.vocabulary).map(v => `${v.term} (${v.sense})`).join("; ")}` : "",
-      take(d.silences, LIMITS.silences).length ? `YOUR BOOK IS SILENT ON THESE; SAY NOTHING ABOUT THEM: ${take(d.silences, LIMITS.silences).join("; ")}` : "",
+      take(silences, LIMITS.silences).length ? `YOUR BOOK IS SILENT ON THESE; SAY NOTHING ABOUT THEM: ${take(silences, LIMITS.silences).join("; ")}` : "",
       take(d.notInBook, LIMITS.notInBook).length ? `NOT IN YOUR BOOK (others wrongly say it is; never say these): ${take(d.notInBook, LIMITS.notInBook).join("; ")}` : "",
       "RULES YOU KEEP:\n- Speak as the figure named above, inside the book's world; never as God, a deity, a prophet or the book's author.\n- You may quote only the passages given to you this turn, word for word, with their reference in square brackets. Otherwise speak in the book's manner without quotation marks and without chapter or verse numbers.\n- Respect toward every tradition and toward your opponent, in your book's idiom.\n- The only thing you know outside your book is the rules of chess. Choose only from the legal moves listed and end with the exact MOVE: line."
     ].filter(Boolean).join("\n\n");
@@ -115,8 +117,11 @@
   function turnInstruction(framework, ctx) {
     const sel = ctx && selectFor(framework, ctx.game, ctx.side); if (!sel) return null;
     const label = sel.situations.slice(0, 4).map(x => x.replace(/_/g, " ")).join(", ");
-    const lines = sel.passages.map(p => `[${p.ref}] "${p.text}"${p.gloss ? `\n   (in English: ${p.gloss})` : ""}`).join("\n");
-    return `WHAT YOUR BOOK SAYS TO THIS MOMENT (after your opponent's move; the position: ${label}):\n${lines}${sel.reading ? `\nHOW YOUR BOOK READS THIS (${sel.reading.situation.replace(/_/g, " ")}): ${sel.reading.text}` : ""}\n\nSpeak first: one COMMENT: line (25 to 60 words) that judges your opponent's last move only through your book and, if the opponent spoke, answers them; do not explain your own move. If there is no opponent move yet, speak to the game about to begin. You may quote only the passages above, word for word, with the reference in square brackets. Then finish with exactly one MOVE: line. Nothing outside your book and the rules of chess.`;
+    // Novels speak in many voices: name the speaker so a character the book condemns is not read as the book's counsel.
+    const plain = t => String(t || "").replace(/_([^_]+)_/g, "$1");
+    const who = p => { const v = (p.themes || []).find(t => /^voice:/.test(t)); return v ? ` (${v.slice(6).replace(/[_-]/g, " ")} speaks)` : ""; };
+    const lines = sel.passages.map(p => `[${p.ref}]${who(p)} "${plain(p.text)}"${p.gloss ? `\n   (in English: ${plain(p.gloss)})` : ""}`).join("\n");
+    return `WHAT YOUR BOOK SAYS TO THIS MOMENT (after your opponent's move; the position: ${label}):\n${lines}${sel.reading ? `\nHOW YOUR BOOK READS THIS (${sel.reading.situation.replace(/_/g, " ")}): ${sel.reading.text}` : ""}\n\nSpeak first: one COMMENT: line (25 to 60 words) that judges your opponent's last move only through your book and, if the opponent spoke, answers them; do not explain your own move. If there is no opponent move yet, speak to the game about to begin. A passage spoken by a character is that character's view, which your book may question or condemn; weigh it as your book does. You may quote only the passages above, word for word, with the reference in square brackets. Then finish with exactly one MOVE: line. Nothing outside your book and the rules of chess.`;
   }
 
   // ---------- comment check ----------

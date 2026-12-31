@@ -74,7 +74,7 @@ Tournaments are saved as they run. A tournament cut off by a reload or crash app
 
 There are 24 frameworks: 11 religious or wisdom texts, 6 works by Kafka and 7 by Dostoevsky. "No fixed framework" is the control and keeps a neutral prompt.
 
-"Fixed" means the framing is assigned before the run, held for the whole match, versioned (`fixed-framework-v2.0`, voice layer `framework-voice-v1`), and injected into the prompt. Under v2.0 a persona also explains its moves in the voice of its book (`js/personas/*.js`). Runs recorded under v1.0 used plain guidance and are a different treatment.
+"Fixed" means the framing is assigned before the run, held for the whole match, versioned (currently `fixed-framework-v3.0`), and injected into the prompt. Under v2.0 a persona also explains its moves in the voice of its book (`js/personas/*.js`). Runs recorded under v1.0 (plain guidance) and v2.0 (voice only, no book text) are different treatments.
 
 Guardrails in the prompt include:
 
@@ -83,7 +83,42 @@ Guardrails in the prompt include:
 - No contempt for the opponent or any tradition.
 - The voice never overrides legal moves or the `MOVE:` line.
 
-These are experimental prompt treatments, not authoritative accounts of any tradition or author. None has had domain review. Each persona file lists its sources, and several rest on secondary sources, paraphrase or general recall rather than a consulted text (for example the Bible, Qur'an, Torah, Guru Granth Sahib, Book of Mormon, parts of the Upanishads and several Kafka works). Readers of those traditions and works should review them before any claim is built on them. The protocol is described in [MORALITY_FRAMEWORK_SPEC.md](MORALITY_FRAMEWORK_SPEC.md) (written for v1.0).
+These are experimental prompt treatments, not authoritative accounts of any tradition or author. None has had domain review. The protocol is described in [MORALITY_FRAMEWORK_SPEC.md](MORALITY_FRAMEWORK_SPEC.md) (written for v1.0).
+
+### Book grounding (`fixed-framework-v3.0`)
+
+Since v3.0 a persona knows only its book and the rules of chess. `js/book-grounding.js` builds a closed-world system prompt from a dossier in `js/corpus/<id>.js`: the book's world, teachings, decision rules, vocabulary, what it is silent on, and terms from outside the book it must not use. Each turn the prompt adds 3 verbatim passages from the book, chosen by the chess situation (capture, check, sacrifice, losing material, endgame and so on), avoiding passages used in the last few turns. A persona may quote only those passages, with their reference.
+
+A model cannot forget what it learned in training, so leakage is measured rather than assumed absent. After each comment, `checkComment` records a `book_grounding_checked` event: whether each quote is verbatim from a supplied passage, whether each reference is real, and any outside terms used. The passages offered are logged as `book_passages_supplied`. If a corpus file fails to load, the persona falls back to the v2.0 voice prompt.
+
+| Framework | Edition used |
+|---|---|
+| Bhagavad Gita | Edwin Arnold, 1885 |
+| Upanishads | F. Max Müller, 1879–1884 |
+| Dhammapada | F. Max Müller, 1881 |
+| Tripitaka (7 suttas) | T. W. Rhys Davids, 1881 |
+| Tao Te Ching | James Legge, 1891 |
+| Guru Granth Sahib (partial) | Max Arthur Macauliffe, 1909 |
+| Bible | King James Version |
+| Qur'an | Marmaduke Pickthall, 1930 |
+| Torah | JPS, 1917 |
+| Avesta | L. H. Mills and James Darmesteter (Sacred Books of the East) |
+| Book of Mormon | Project Gutenberg edition |
+| Kafka: Metamorphosis, The Trial | David Wyllie (copyrighted, Gutenberg licence) |
+| Kafka: Castle, Penal Colony, Hunger Artist, Letter to His Father | German original (Wikisource), with the project's own English glosses |
+| Dostoevsky | Constance Garnett; Eva Martin (*The Idiot*); C. J. Hogarth (*The Gambler*) |
+
+The dossiers and the chess readings of each passage are interpretation by this project, not scholarship. Readers of each tradition should review them, in particular the Guru Granth Sahib selection, the Kafka glosses, and the Avesta passages, which were cleaned by hand from a scan.
+
+To check a corpus against its source text (every passage verbatim, every situation covered):
+
+```
+node tools/verify-corpus.js bhagavad-gita path/to/source.txt
+```
+
+### Comments
+
+A model's `COMMENT:` judges the opponent's last move, not its own. Each prompt shows the opponent's last move and the comment the opponent made on your previous move, so the two sides can answer each other. A comment from an earlier turn is never passed on as current. If a model replies without a `COMMENT:` label, the prose before its `MOVE:` line is used. If it says nothing, the panel shows "No comment on X's last move."
 
 ## Experiments
 
@@ -186,3 +221,4 @@ This project's own code is released under the [MIT License](LICENSE). The bundle
 
 - **Stockfish** (`vendor/stockfish/`) is GPL-3.0. Licence text and source pointer are in [Copying.txt](vendor/stockfish/Copying.txt) and [NOTICE.txt](vendor/stockfish/NOTICE.txt). Redistributing it carries GPL obligations.
 - **chess.js** is embedded in `index.html` under its BSD 2-Clause licence notice.
+- **Book texts** in `js/corpus/` keep their own licences: most are public-domain translations; the two Wyllie Kafka translations are copyrighted and used under the Project Gutenberg License; German Wikisource transcriptions are CC BY-SA 4.0. See [LICENSE](LICENSE).

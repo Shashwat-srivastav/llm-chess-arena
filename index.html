@@ -2598,8 +2598,9 @@ function render() {
     + row("Random fallbacks", stats.w.fallback, stats.b.fallback)
     + row("API calls", stats.w.calls, stats.b.calls)
     + row("Avg response", avg(stats.w), avg(stats.b));
-  $("commentW").textContent = comments.w || "Waiting for White.";
-  $("commentB").textContent = comments.b || "Waiting for Black.";
+  const moved = c => game.history({ verbose: true }).some(m => m.color === c);
+  $("commentW").textContent = comments.w || (moved("w") ? "No comment on Black's last move." : "Waiting for White.");
+  $("commentB").textContent = comments.b || (moved("b") ? "No comment on White's last move." : "Waiting for Black.");
   window.matchUI?.afterRender();
 }
 function log(side, text, bad) {
@@ -2630,8 +2631,14 @@ function extractMove(text) {
   return tagged.length ? tagged[tagged.length - 1][1] : null;
 }
 function extractComment(text) {
-  const m = [...String(text || "").matchAll(/COMMENT:\s*(.+?)(?=\n|MOVE:|$)/gi)];
-  return m.length ? m[m.length - 1][1].trim().slice(0, 700) : "";
+  const t = String(text || "");
+  const m = [...t.matchAll(/COMMENT:\s*(.+?)(?=\n|MOVE:|$)/gi)];
+  if (m.length) return m[m.length - 1][1].trim().slice(0, 700);
+  // Some models drop the label: then the prose before the final MOVE: line is the comment. (Moves are never read
+  // from prose; a comment may be.) A reply with no MOVE: line yields no comment, since it is retried anyway.
+  const tags = [...t.matchAll(/(^|\n)\s*\**MOVE:|MOVE:/g)];
+  if (!tags.length) return "";
+  return t.slice(0, tags[tags.length - 1].index).replace(/\s+/g, " ").trim().slice(0, 700);
 }
 function runChessResearchPulse(side, move) {
   const captured = !!move?.captured, check = !!move?.san && /\+|#/.test(move.san), persona = FRAMEWORK_PERSONAS[players[side]?.morality]?.summary || "No fixed framework";

@@ -59,13 +59,14 @@ const { createServer } = require("../server/server");
       game = new Chess(); comments = { w: "", b: "" }; commentPly = { w: -1, b: -1 }; resetStats(); running = true; paused = false;
       document.getElementById("engineEnabled").checked = false; window.chessProtocol.reset();
       for (let i = 0; i < n; i++) await window.chessProtocol.playPly();
-      running = false; return game.history();
+      running = false; return { history: game.history(), comments: { ...comments }, panel: document.getElementById("commentW").textContent };
     }, n); };
     const start = mock.requests.length;
-    const moves = await plies(4, ["COMMENT: A quiet beginning.\nMOVE: e4", "COMMENT: Your e4 claims the centre boldly.\nMOVE: e5", "MOVE: Nf3", "MOVE: Nc6"]);
-    check(moves.join(" ") === "e4 e5 Nf3 Nc6", "four plies played: " + moves.join(" "));
+    const moves = await plies(4, ["COMMENT: A quiet beginning.\nMOVE: e4", "Your e4 claims the centre boldly.\nMOVE: e5", "MOVE: Nf3", "MOVE: Nc6"]);
+    check(moves.history.join(" ") === "e4 e5 Nf3 Nc6", "four plies played: " + moves.history.join(" "));
+    check(moves.comments.w === "" && /No comment on Black/.test(moves.panel), "a side that moves without commenting shows no comment, not its old one");
     check(/YOUR OPPONENT'S LAST MOVE: e4/.test(userOf(start + 1)) && /YOUR OPPONENT'S COMMENT ON YOUR LAST MOVE: "A quiet beginning\."/.test(userOf(start + 1)), "Black sees White's move and White's comment");
-    check(/YOUR OPPONENT'S COMMENT ON YOUR LAST MOVE \(e4\): "Your e4 claims the centre boldly\."/.test(userOf(start + 2)), "White sees Black's comment on White's e4");
+    check(/YOUR OPPONENT'S COMMENT ON YOUR LAST MOVE \(e4\): "Your e4 claims the centre boldly\."/.test(userOf(start + 2)), "White sees Black's comment on White's e4, even without a COMMENT: label");
     check(/YOUR OPPONENT'S COMMENT ON YOUR LAST MOVE \(e5\): \(they made no comment this turn\)/.test(userOf(start + 3)), "a stale comment is not passed on when the opponent said nothing");
     check(/opponent's last move/i.test(mock.requests[start].body.messages.find(m => m.role === "system").content), "the comment is asked to be about the opponent's move");
 

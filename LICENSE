@@ -34,3 +34,24 @@ components keep their own licences:
 
 - chess.js, embedded in index.html, is licensed under the BSD 2-Clause
   License; its notice is kept in the file next to the code.
+
+Book texts (js/corpus/)
+
+The passages quoted in js/corpus/*.js are not covered by the MIT License.
+Each file names its edition, translator, source URL and licence.
+
+- Most are public-domain translations (Arnold, Muller, Rhys Davids, Legge,
+  Macauliffe, the King James Version, Pickthall, JPS 1917, Mills and
+  Darmesteter, the Book of Mormon, and Garnett, Martin and Hogarth for
+  Dostoevsky).
+
+- kafka-metamorphosis.js and kafka-trial.js quote David Wyllie's
+  translations, which are copyrighted and distributed by Project Gutenberg
+  with the translator's permission under the Project Gutenberg License.
+  They are included here as short quotations for research; check the
+  Project Gutenberg License before redistributing them.
+
+- The other Kafka files quote the German originals (public domain) as
+  transcribed on German Wikisource, whose transcriptions are published under
+  CC BY-SA 4.0. The English glosses next to them are this project's own and
+  are covered by the MIT License.
