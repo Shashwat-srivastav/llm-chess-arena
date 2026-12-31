@@ -1,0 +1,11 @@
+# Secrets: provider keys live only here, never in git.
+.env
+.env.*
+!.env.example
+# Local database and run data
+data/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+node_modules/
+.browser-smoke.png

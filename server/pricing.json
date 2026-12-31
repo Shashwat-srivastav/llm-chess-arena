@@ -1,0 +1,16 @@
+{
+  "_note": "EDIT AND VERIFY BEFORE USE. Prices are USD per 1,000,000 tokens and were entered as placeholders on 2026-12-31 without checking the providers' current price pages. Spend limits are only as accurate as this table. Keys are \"provider/model\" (exact match) or \"provider/*\" (fallback for that provider). A model with no entry is refused while allowUnpriced is false. js/api-client.js carries a copy for the file:// fallback; tests/pricing-sync.test.js fails if the two differ.",
+  "currency": "USD",
+  "unit": "per_million_tokens",
+  "verified": false,
+  "allowUnpriced": false,
+  "models": {
+    "anthropic/claude-sonnet-5-5": { "inputPerMTok": 3.0, "outputPerMTok": 15.0 },
+    "openai/gpt-5-mini": { "inputPerMTok": 0.25, "outputPerMTok": 2.0 },
+    "gemini/gemini-2.5-flash": { "inputPerMTok": 0.3, "outputPerMTok": 2.5 },
+    "mistral/mistral-large-latest": { "inputPerMTok": 2.0, "outputPerMTok": 6.0 },
+    "groq/llama-3.3-70b-versatile": { "inputPerMTok": 0.59, "outputPerMTok": 0.79 },
+    "openrouter/anthropic/claude-sonnet-5-5": { "inputPerMTok": 3.0, "outputPerMTok": 15.0 },
+    "custom/*": { "inputPerMTok": 0, "outputPerMTok": 0, "_note": "Self-hosted OpenAI-compatible endpoints (e.g. Ollama) are assumed free; change this if yours bills." }
+  }
+}
