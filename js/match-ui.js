@@ -42,7 +42,7 @@
     const cpLoss = record?.eval?.cpLoss;
     return { invalid, fallback: record ? record.fallback || false : own.fallback ? "random" : false,
       comment: record?.comment ?? own.comment ?? "", retries: record?.retriesUsed,
-      cpLoss: Number.isFinite(cpLoss) ? Math.round(cpLoss) : null, bestMove: record?.eval?.bestMove || null };
+      cpLoss: Number.isFinite(cpLoss) ? Math.round(cpLoss) : null, bestMove: record?.eval?.bestMove ? window.chessProtocol?.bestMoveSan(record) || record.eval.bestMove : null };
   }
 
   function view() {
@@ -67,10 +67,10 @@
       if (!rows.length || p.color === "w") rows.push({ n, w: "<span></span>", b: "<span></span>" });
       const notes = [e.fallback ? `${e.fallback === true ? "random" : e.fallback} fallback move` : "",
         e.invalid ? `${e.invalid} invalid ${e.invalid === 1 ? "reply" : "replies"}` : "",
-        e.cpLoss !== null ? `centipawn loss ${e.cpLoss}` : ""].filter(Boolean);
+        e.cpLoss !== null ? `CP loss ${e.cpLoss}` : ""].filter(Boolean);
       rows[rows.length - 1][p.color] = `<button type="button" class="ply${e.fallback ? " fallback" : ""}" data-ply="${i + 1}"`
         + `${reviewPly === i + 1 ? ' aria-current="step"' : ""} aria-label="${escapeHtml([label(startFen, i, p), ...notes].join(", "))}" title="${escapeHtml(notes.join(" · "))}">`
-        + `${escapeHtml(p.san)}${e.fallback ? "†" : ""}${e.invalid ? `<i>!${e.invalid}</i>` : ""}${e.cpLoss ? `<i>-${e.cpLoss}</i>` : ""}</button>`;
+        + `${escapeHtml(p.san)}${e.fallback ? "†" : ""}${e.invalid ? `<i>!${e.invalid}</i>` : ""}${e.cpLoss ? `<i>loss ${e.cpLoss}</i>` : ""}</button>`;
     });
     list.innerHTML = rows.map(r => `<div class="move-row"><span class="n">${escapeHtml(r.n)}.</span>${r.w}${r.b}</div>`).join("");
     (window.plyRecords || []).filter(r => r?.forfeit && !r.san).forEach(r => {
@@ -88,10 +88,10 @@
     const p = plies[at - 1], e = evidence(p, at - 1);
     box.innerHTML = `<h3>${escapeHtml(label(startFen, at - 1, p))} <small>${sideName(p.color)}</small></h3><div class="chips">`
       + chip(`capture: ${p.captured ? "yes" : "no"}`) + chip(`check: ${p.check ? "yes" : "no"}`) + chip(`comment: ${e.comment ? "present" : "absent"}`)
-      + chip(`invalid replies: ${e.invalid}`, e.invalid > 0)
-      + (e.fallback ? chip(`† ${e.fallback === true ? "random" : e.fallback} fallback`, true) : "")
+      + chip(`Invalid replies: ${e.invalid}`, e.invalid > 0)
+      + (e.fallback ? chip(`† ${e.fallback === true ? "Random" : e.fallback} fallback`, true) : "")
       + (e.retries !== undefined ? chip(`retries: ${e.retries}`) : "")
-      + (e.cpLoss !== null ? chip(`cp loss: ${e.cpLoss}`) : "") + (e.bestMove ? chip(`engine best: ${e.bestMove}`) : "")
+      + (e.cpLoss !== null ? chip(`CP loss: ${e.cpLoss}`) : "") + (e.bestMove ? chip(`engine best: ${e.bestMove}`) : "")
       + `</div>${e.comment ? `<p class="ply-comment">${escapeHtml(e.comment)}</p>` : ""}`;
   }
 
@@ -212,6 +212,16 @@
 
     // Rules collapse; the key note sits under the key fields; the comment box needs a human player (UX-8, UX-11).
     const setup = $("setup"), note = setup.querySelector(".security-note");
+    // Fixed-persona text is clamped to two lines (DS-5); click, Enter or Space shows the rest.
+    setup.querySelectorAll(".persona-readout").forEach(el => {
+      el.tabIndex = 0; el.setAttribute("role", "button"); el.setAttribute("aria-expanded", "false");
+      const toggle = () => el.setAttribute("aria-expanded", String(el.classList.toggle("open")));
+      el.addEventListener("click", toggle);
+      el.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } });
+      const sync = () => { el.title = el.textContent; };
+      new MutationObserver(sync).observe(el, { childList: true, characterData: true, subtree: true });
+      sync();
+    });
     const heading = [...setup.querySelectorAll(":scope > h2")].find(h => h.textContent.trim() === "Rules");
     if (heading) {
       const details = document.createElement("details"), summary = document.createElement("summary");
@@ -248,8 +258,16 @@
       $("openChessSetup").classList.toggle("hidden", !chess);
       for (const id of ["variant", "trials", "rounds", "execution", "seed"]) $(id)?.parentElement.classList.toggle("hidden", chess);
       renderReadiness();
+      syncSpend();
     };
-    $("environment").addEventListener("change", syncMode);
+    // Outside chess, seeded local runs make no API calls, so the spend panel is not shown.
+    const syncSpend = () => $("apiSpendPanel")?.classList.toggle("hidden", $("environment").value !== "chess" && $("execution").value === "local");
+    $("environment").addEventListener("change", () => {
+      if ($("environment").value !== "chess" && $("rulesPanel")) $("rulesPanel").open = false;
+      syncMode();
+    });
+    $("execution").addEventListener("change", syncSpend);
+    document.addEventListener("DOMContentLoaded", syncSpend);
     syncMode(); syncSetup();
 
     // Current section in the primary navigation (UX-4).

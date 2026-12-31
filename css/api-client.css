@@ -1,25 +1,25 @@
 /* "API access & spend" panel and key-field hints injected by js/api-client.js into #setup. */
 .api-panel{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
 .api-panel h2{margin:0 0 8px}
-.api-panel h3{margin:10px 0 6px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
-.api-mode{margin:0 0 8px;padding:8px 9px;font-size:12px;line-height:1.45;border-left:3px solid var(--line);background:rgba(127,127,127,.06)}
+.api-panel h3{margin:10px 0 6px;color:var(--muted)}
+.api-mode{margin:0 0 8px;padding:8px 9px;font-size:var(--fs-small);line-height:1.45;border-left:3px solid var(--line);background:rgba(127,127,127,.06)}
 .api-mode[data-mode="server"]{border-left-color:var(--accent)}
-.api-mode[data-mode="insecure"]{border-left-color:var(--warn);background:rgba(168,69,47,.08)}
+.api-mode[data-mode="insecure"]{border-left-color:var(--warn);background:rgba(242,138,50,.12)}
 .api-mode code,.api-last code{font:12px/1.3 "JetBrains Mono",ui-monospace,monospace;word-break:break-all}
 .api-spend{margin:0 0 4px;display:grid;grid-template-columns:1fr 1fr;gap:6px}
-.api-spend dt{font-size:11px;color:var(--muted)}
+.api-spend dt{font-size:var(--fs-micro);color:var(--muted)}
 .api-spend dd{margin:0;font-variant-numeric:tabular-nums;font-size:13px}
 .api-spend small{color:var(--muted)}
-.api-note{margin:6px 0 0;font-size:11px;line-height:1.4;color:var(--muted)}
-.api-last{margin-top:8px;font-size:12px}
+.api-note{margin:6px 0 0;font-size:var(--fs-micro);line-height:1.4;color:var(--muted)}
+.api-last{margin-top:8px;font-size:var(--fs-small)}
 .api-last summary{cursor:pointer;color:var(--muted)}
 .api-last dl{display:grid;grid-template-columns:max-content 1fr;gap:3px 10px;margin:6px 0 0}
 .api-last dt{color:var(--muted)}
 .api-last dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .api-recoverable ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}
-.api-recoverable li{display:flex;gap:8px;align-items:center;justify-content:space-between;font-size:12px}
-.api-recoverable button{font-size:12px;padding:4px 8px}
-.key-hint{margin-top:4px;font-size:11px;line-height:1.35;color:var(--muted)}
+.api-recoverable li{display:flex;gap:8px;align-items:center;justify-content:space-between;font-size:var(--fs-small)}
+.api-recoverable button{font-size:var(--fs-small);padding:4px 8px}
+.key-hint{margin-top:4px;font-size:var(--fs-micro);line-height:1.35;color:var(--muted)}
 .key-hint[data-state="ok"]{color:var(--accent)}
 .key-hint[data-state="missing"]{color:var(--warn)}
 input.key:disabled{opacity:.85;cursor:not-allowed}

@@ -1,5 +1,5 @@
 .chess-protocol{grid-column:1/-1}
-.chess-protocol h3{margin:16px 0 6px;font:600 13px/1.2 ui-sans-serif,system-ui}
+.chess-protocol h3{margin:16px 0 6px}
 .protocol-fields{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
 .protocol-fields>div{flex:1 1 140px}
 .protocol-fields select[multiple]{min-height:92px}

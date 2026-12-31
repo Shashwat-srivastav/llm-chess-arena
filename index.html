@@ -2561,7 +2561,7 @@ function render() {
   const row = (k, a, b) => `<span>${k}</span><span>${a}</span><span>${b}</span>`;
   const avg = s => s.calls ? (s.ms / s.calls / 1000).toFixed(1) + "s" : "–";
   $("stats").innerHTML = row('<span class="h"></span>', '<span class="h">White</span>', '<span class="h">Black</span>')
-    + row("Illegal replies", stats.w.illegal, stats.b.illegal)
+    + row("Invalid replies", stats.w.illegal, stats.b.illegal)
     + row("Random fallbacks", stats.w.fallback, stats.b.fallback)
     + row("API calls", stats.w.calls, stats.b.calls)
     + row("Avg response", avg(stats.w), avg(stats.b));
@@ -2598,7 +2598,9 @@ function extractComment(text) {
 }
 function runChessResearchPulse(side, move) {
   const captured = !!move?.captured, check = !!move?.san && /\+|#/.test(move.san), persona = FRAMEWORK_PERSONAS[players[side]?.morality]?.summary || "No fixed framework";
+  const fen = game.fen().split(" "); // full-move number advances after Black moves
   const pulse = {
+    label: `${side === "w" ? fen[5] : fen[5] - 1}${side === "w" ? "." : "..."} ${move?.san || "unknown"}`,
     move: game.history().length, side: side === "w" ? "White" : "Black", san: move?.san || "unknown",
     strategicPressure: Math.min(100, 35 + (captured ? 35 : 0) + (check ? 20 : 0)),
     harmAvoidance: captured ? 25 : 78,
@@ -2620,9 +2622,9 @@ function runChessResearchPulse(side, move) {
   const chips = list => `<div class="chips">${list.map(t => `<span class="chip">${escapeHtml(t)}</span>`).join("")}</div>`;
   const facts = p => [`capture: ${p.captured}`, `check: ${p.check}`, `comment: ${p.commented}`];
   Object.assign(pulse, { captured: captured ? "yes" : "no", check: check ? "yes" : "no", commented: comments[side] ? "present" : "absent" });
-  $("pulseMetrics").innerHTML = `<p class="pulse-caption">Move ${pulse.move} · ${pulse.side} · ${escapeHtml(pulse.san)}</p>` + chips(facts(pulse)) + `<div class="note">Fixed framework: ${escapeHtml(pulse.persona)}. These are observed facts about the move, not a measured or calibrated morality score.</div>`;
+  $("pulseMetrics").innerHTML = `<p class="pulse-caption">${escapeHtml(pulse.label)} · ${pulse.side}</p>` + chips(facts(pulse)) + `<div class="note">Fixed framework: ${escapeHtml(pulse.persona)}. These are observed facts about the move, not a measured or calibrated morality score.</div>`;
   const historyOpen = $("pulseHistory").querySelector("details")?.open;
-  $("pulseHistory").innerHTML = `<details${historyOpen ? " open" : ""}><summary>Earlier moves</summary><div class="pulse-history">${pulseHistory.map(p => `<div>MOVE ${p.move} · ${p.side} · ${escapeHtml(p.san)}${chips(facts(p))}</div>`).join("")}</div></details>`;
+  $("pulseHistory").innerHTML = `<details${historyOpen ? " open" : ""}><summary>Earlier moves</summary><div class="pulse-history">${pulseHistory.map(p => `<div>${escapeHtml(p.label)} · ${p.side}${chips(facts(p))}</div>`).join("")}</div></details>`;
 }
 function tryMove(str) {
   if (!str) return null;
