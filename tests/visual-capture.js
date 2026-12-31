@@ -28,7 +28,7 @@ const { createServer } = require("../server/server");
     await pg.goto(base); await pg.waitForFunction(() => document.documentElement.dataset.apiMode); await pg.waitForTimeout(600);
     await pg.selectOption("#environment", "manager_subagent"); await pg.fill("#trials", "4"); await pg.fill("#rounds", "4"); await pg.click("#runExperiment"); await pg.waitForTimeout(4000); console.log(tag, "exp:", await pg.innerText("#experimentStatus"));
     await shot(pg, `${tag}-08-builder`, "#experimentSetup"); await shot(pg, `${tag}-09-results`, "#researchResults");
-    await shot(pg, `${tag}-10-registry`, "#observationRegistry"); await shot(pg, `${tag}-11-advanced`, "#advancedVisualizationLab"); await shot(pg, `${tag}-12-vizlab`, "#visualizationLab");
+    await shot(pg, `${tag}-10-registry`, "#observationRegistry"); await shot(pg, `${tag}-11-advanced`, "#advancedVisualizationLab"); await pg.evaluate(() => { const v = document.querySelector("#visualizationLab"); for (let e = v; e; e = e.parentElement) if (e.tagName === "DETAILS") e.open = true; }); await shot(pg, `${tag}-12-vizlab`, "#visualizationLab");
     const field = await pg.$("#observationGrid [data-field]"); if (field) { await pg.evaluate(() => document.querySelectorAll("#observationGrid details").forEach(d => d.open = true)); await (await pg.$("#observationGrid .status-observed [data-field], #observationGrid [data-field]")).click(); await pg.waitForTimeout(400); await shot(pg, `${tag}-13-drawer`); }
     await pg.keyboard.press("Escape"); await shot(pg, `${tag}-14-populated-full`, null, true);
     console.log(tag, "height", await pg.evaluate(() => document.documentElement.scrollHeight)); await pg.close();

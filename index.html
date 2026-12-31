@@ -2951,7 +2951,7 @@ function advancedEvents() { return pipeline.events.filter(e => (advancedState.en
 function advancedObservationRecords(events) { const ids = new Set(events.map(e => e.eventId)); return observationEvents.filter(r => !events.length ? false : !r.sourceEventIds?.length || r.sourceEventIds.some(id => ids.has(id))); }
 function advancedEmpty(title, detail) { return `<div class="advanced-empty"><div><b>${escapeHtml(title)}</b>${escapeHtml(detail)}</div></div>`; }
 function advancedBar(label, value, max, suffix = "", color = "") { const pct = max ? Math.max(0, Math.min(100, value / max * 100)) : 0; return `<div class="advanced-bar"><span>${escapeHtml(label)}</span><div class="advanced-bar-track"><div class="advanced-bar-fill ${color}" style="width:${pct}%"></div></div><b>${escapeHtml(String(value))}${suffix}</b></div>`; }
-function advancedMetric(label, value, detail) { return `<div class="advanced-metric"><span>${escapeHtml(label)}</span><b>${escapeHtml(value)}</b><small>${escapeHtml(detail)}</small></div>`; }
+function advancedMetric(label, value, detail) { return `<div class="advanced-metric"><span>${escapeHtml(label)}</span><b class="${/^[\d.,%\s−+-]+$/.test(String(value)) ? "" : "is-text"}">${escapeHtml(value).replace(/_/g, "_<wbr>")}</b><small>${escapeHtml(detail)}</small></div>`; }
 function advancedMetricLedger() {
   const m = experimentResult?.metrics;
   if (!m) return advancedEmpty("No experiment metrics yet", "Run a non-chess experiment to populate numerator and denominator-ledger views.");

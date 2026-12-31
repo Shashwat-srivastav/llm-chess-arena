@@ -75,3 +75,6 @@ main details>summary h2{display:inline;margin:0}
 /* The trial metric picker shrinks with its card at 320px */
 .trial-metric{flex-wrap:wrap}
 .trial-metric select{min-width:0;max-width:100%}
+
+/* DS-12: text-valued KPI tiles (run condition, filters) set smaller and break at underscores, not mid-word */
+.advanced-metric b.is-text{font-size:clamp(15px,1.4vw,18px);line-height:1.3;overflow-wrap:break-word}
