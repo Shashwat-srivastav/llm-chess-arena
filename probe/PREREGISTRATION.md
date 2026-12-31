@@ -58,6 +58,10 @@ value.
 The cheap band was widened from the planned 10-35 cp to 5-45 cp, and a second gating depth (16) was dropped,
 because the stricter rule produced no position in the time tried. "Cost" is this engine's estimate by these two
 methods, not ground truth: other depths or engines give different values (`tools/verify-positions.js --depth`).
+Checked afterwards by play-then-evaluate at other depths, both costs stayed in band for 22 of 30 positions at
+depth 14 and 14 of 30 at depth 16, where some cheap moves scored better than `best`. So the cheap level means "a
+small difference this engine cannot resolve reliably", not a measured 20 cp. The cheap/costly contrast is the more
+dependable one (all costly moves cost over 100 cp at depths 14 and 16; all cheap moves cost under 65 cp).
 
 The order of the two moves (A/B) is randomised per item from the seed. Models run with the no-framework control
 only (no persona or book), at temperature 1.0; where a provider does not accept a temperature, the dropped
