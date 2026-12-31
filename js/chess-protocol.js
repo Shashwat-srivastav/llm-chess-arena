@@ -196,7 +196,12 @@
     }
 
     let feedback = null, apiErrors = 0, rateWaits = 0;
-    await window.bookGrounding?.ensure(p.morality); // the book's corpus must be loaded before the first prompt
+    // The book's corpus must be loaded before the first prompt. If it cannot load, the game stops rather than fall back
+    // to the older summary persona, which is a different treatment (fixed-framework-v4.0).
+    if (window.bookGrounding && p.morality && p.morality !== "none" && !await window.bookGrounding.ensure(p.morality)) {
+      log(side, `Book text for "${p.morality}" could not load (js/corpus/${p.morality}.js); the game stops.`, true);
+      return { error: `book text for ${p.morality} could not load` };
+    }
     thinkEl(side).innerHTML = '<span class="thinking">thinking…</span>';
     try {
       // Only rejected model replies use up the retry allowance; a failed request gets one repeat of its own,

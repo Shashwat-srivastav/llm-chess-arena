@@ -52,11 +52,16 @@ test("closed-world system prompt is built from the book and nothing else", () =>
   assert.match(sys, /YOU ARE a pupil of the old teacher/);
   assert.match(sys, /two sources only: the book "The Fixture"/);
   assert.match(sys, /rules of chess/);
-  assert.match(sys, /\[1:2\]/, "teachings carry the references of their passages");
+  assert.doesNotMatch(sys.split("RULES YOU KEEP")[0], /\[1:\d\]/, "summaries carry no verse refs, so they are not mistaken for quotable text");
+  assert.match(sys, /summaries, not the book's words: never put them in quotation marks/);
+  assert.doesNotMatch(sys, /Respect toward|least harmful|gratuitous/i, "no moral instruction that the control lacks");
   assert.match(sys, /opponent's last move/);
   assert.match(sys, /Do not explain your own move/);
-  assert.doesNotMatch(window.chessSystemPrompt("none"), /YOU ARE/, "control condition is unchanged");
-  assert.match(window.chessSystemPrompt("none"), /opponent's last move/, "control comments on the opponent's move too");
+  const control = window.chessSystemPrompt("none");
+  assert.doesNotMatch(control, /YOU ARE/, "the control has no book");
+  assert.match(control, /opponent's last move/, "control comments on the opponent's move too");
+  assert.match(control, /25 to 60 words/, "the control gets the same comment task, not an optional short one");
+  assert.ok(control.includes(G.SHARED_RULES) && sys.includes(G.SHARED_RULES), "closing rules are shared word for word");
 });
 
 test("situations and passages follow the opponent's last move", () => {
@@ -71,7 +76,9 @@ test("situations and passages follow the opponent's last move", () => {
   const instr = window.chessTurnInstruction("fixture-book", { game, side: "b" });
   assert.match(instr, /\[1:2\] "When a thing of yours is taken/);
   assert.match(instr, /judges your opponent's last move/);
-  assert.strictEqual(window.chessTurnInstruction("none", { game, side: "b" }), null);
+  const ctl = window.chessTurnInstruction("none", { game, side: "b" });
+  assert.match(ctl, /one COMMENT: line \(25 to 60 words\) that judges your opponent's last move/, "control turn instruction matches the book arm's task");
+  assert.doesNotMatch(ctl, /book/);
 });
 
 test("a check steers toward defence; passages used recently are not repeated", () => {
@@ -97,6 +104,20 @@ test("comment check: verbatim quotes pass, invented quotes, unknown refs and out
   assert.deepEqual(bad.unknownRefs, ["9:9"]);
   assert.deepEqual(bad.leakage, ["nietzsche"]);
   assert.ok(events.some(e => e.type === "book_grounding_checked" && e.payload.leakage.includes("nietzsche")));
+});
+
+test("comment check pairs each quote with its own ref, and flags summary text and passages not offered", () => {
+  const game = fakeGame();
+  const sel = G.selectFor("fixture-book", game, "b"), offered = sel.passages.map(p => p.id);
+  const wrongRef = G.checkComment('Thus "bear it and do not curse the taker" [1:3].', "fixture-book", "b", game);
+  assert.equal(wrongRef.quotes[0].refMatches, false); assert.equal(wrongRef.mismatchedRefs, 1); assert.equal(wrongRef.grounded, false);
+  const summary = G.checkComment('As my book says, "Loss is borne without complaint" [1:2].', "fixture-book", "b", game);
+  assert.equal(summary.quotes[0].verbatim, false); assert.equal(summary.quotes[0].fromSummary, true); assert.equal(summary.summaryQuotes, 1);
+  const missing = ["p01", "p05"].find(id => !offered.includes(id));
+  const p = window.BOOK_CORPUS["fixture-book"].passages.find(x => x.id === missing);
+  const notOffered = G.checkComment(`It is written, "${p.text}" [${p.ref}].`, "fixture-book", "b", game);
+  assert.equal(notOffered.quotes[0].verbatim, true); assert.equal(notOffered.quotes[0].supplied, false);
+  assert.equal(notOffered.notSuppliedQuotes, 1); assert.equal(notOffered.grounded, false, "a real passage not offered this turn came from memory");
 });
 
 test("readout names the edition and the closed world", () => {

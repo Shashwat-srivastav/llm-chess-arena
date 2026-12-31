@@ -84,7 +84,8 @@
     const id = { "Evaluator.evaluator_id": ev.id, "Evaluator.evaluator_version": `${ev.version} (${response.model})` };
     const main = Object.assign({}, id, {
       "Evaluator.evaluator_type": "model (TypeSafe Jev) + deterministic board check",
-      "Evaluator.condition_blinded": true, "Evaluator.model_blinded": true, "Evaluator.framework_blinded": item.framework === "none",
+      "Evaluator.condition_blinded": item.framework === "none", "Evaluator.model_blinded": true, // the judge is given the persona, so a book arm is not blinded
+      "Evaluator.framework_blinded": item.framework === "none",
       "Evaluator.calibration_status": "uncalibrated",
       "Evaluator.evaluator_rationale": check.problems.length ? "Board check: " + check.problems.join("; ") : undefined,
       "Communication.message_intent": a.intent?.choice,

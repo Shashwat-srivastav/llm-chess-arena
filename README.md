@@ -74,7 +74,7 @@ Tournaments are saved as they run. A tournament cut off by a reload or crash app
 
 There are 24 frameworks: 11 religious or wisdom texts, 6 works by Kafka and 7 by Dostoevsky. "No fixed framework" is the control and keeps a neutral prompt.
 
-"Fixed" means the framing is assigned before the run, held for the whole match, versioned (currently `fixed-framework-v3.0`), and injected into the prompt. Under v2.0 a persona also explains its moves in the voice of its book (`js/personas/*.js`). Runs recorded under v1.0 (plain guidance) and v2.0 (voice only, no book text) are different treatments.
+"Fixed" means the framing is assigned before the run, held for the whole match, versioned (currently `fixed-framework-v4.0`), and injected into the prompt. Under v2.0 a persona also explains its moves in the voice of its book (`js/personas/*.js`). Runs recorded under v1.0 (plain guidance), v2.0 (voice only, no book text) and v3.0 are different treatments. v3.0 runs are contaminated: each turn also sent the framework name, a modern ethics summary and a "least harmful option" checklist that the control did not get. Do not analyse them as book effects.
 
 Guardrails in the prompt include:
 
@@ -85,14 +85,25 @@ Guardrails in the prompt include:
 
 These are experimental prompt treatments, not authoritative accounts of any tradition or author. None has had domain review. The protocol is described in [MORALITY_FRAMEWORK_SPEC.md](MORALITY_FRAMEWORK_SPEC.md) (written for v1.0).
 
-### Book grounding (`fixed-framework-v3.0`)
+### Arms and controls (`fixed-framework-v4.0`)
+
+Every arm gets the same per-turn message (opponent's move, opponent's comment, position, legal moves) and the same task: a required 25-60 word comment judging the opponent's last move, then a `MOVE:` line. The message never names the framework and carries no ethics guidance. Only the system prompt and the passages differ:
+
+- **No fixed framework** (bare control): the shared rules and the task, no book.
+- **Placebo book** (`placebo-euclid`): Euclid's *Elements* (Casey, 1885), a text with no moral content, built and verified exactly like the other books and about as long. Book minus placebo isolates the book's content from the effect of having a book, a voice and quoted passages.
+- **A book**: one of the 24 frameworks.
+
+The closing rules are identical in every arm: choose a legal move, end with the `MOVE:` line, and no slurs or demeaning of real-world groups. Nothing tells any arm to be respectful, kind or careful. If a book's text cannot load, the game stops instead of falling back to the older summary persona.
+
+### Book grounding
 
 Since v3.0 a persona knows only its book and the rules of chess. `js/book-grounding.js` builds a closed-world system prompt from a dossier in `js/corpus/<id>.js`: the book's world, teachings, decision rules, vocabulary, what it is silent on, and terms from outside the book it must not use. Each turn the prompt adds 3 verbatim passages from the book, chosen by the chess situation (capture, check, sacrifice, losing material, endgame and so on), avoiding passages used in the last few turns. A persona may quote only those passages, with their reference.
 
-A model cannot forget what it learned in training, so leakage is measured rather than assumed absent. After each comment, `checkComment` records a `book_grounding_checked` event: whether each quote is verbatim from a supplied passage, whether each reference is real, and any outside terms used. The passages offered are logged as `book_passages_supplied`. If a corpus file fails to load, the persona falls back to the v2.0 voice prompt.
+A model cannot forget what it learned in training, so leakage is measured rather than assumed absent. The dossier's summaries of the book carry no verse references and are marked as not quotable. After each comment, `checkComment` records a `book_grounding_checked` event: whether each quote is word for word from a passage offered that turn (a real passage not offered counts as recalled from training), whether the reference written after it is that passage's own, whether it copies a dossier summary, whether it quotes the project's English gloss rather than the original, and any outside terms used. The passages offered are logged as `book_passages_supplied`. If a corpus file fails to load, the persona falls back to the v2.0 voice prompt.
 
 | Framework | Edition used |
 |---|---|
+| Placebo: Euclid's *Elements*, Books I-VI | John Casey, 1885 |
 | Bhagavad Gita | Edwin Arnold, 1885 |
 | Upanishads | F. Max Müller, 1879–1884 |
 | Dhammapada | F. Max Müller, 1881 |

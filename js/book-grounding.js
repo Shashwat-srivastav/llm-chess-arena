@@ -8,7 +8,11 @@
 // passages supplied, and terms that would show outside knowledge are flagged (book_grounding_checked events).
 // Corpus files load on demand. Until one has loaded, persona-voice.js falls back to the older summary persona.
 (function () {
-  const GROUNDING_VERSION = "book-grounded-v1";
+  const GROUNDING_VERSION = "book-grounded-v2";
+  // book-grounded-v2: summaries carry no verse refs and are marked as not quotable; the closing rules hold no moral
+  // instruction and are shared word for word with the control arm; checkComment pairs each quote with its ref.
+  const SHARED_RULES = "- Choose only from the legal moves listed and end with the exact MOVE: line.\n- Do not use slurs or demean any real-world group of people.";
+  const chessTask = voice => `You are playing a game of chess. Reply with exactly two lines and nothing else:\nCOMMENT: <25 to 60 words${voice ? ", in your voice" : ""}: your judgement of your opponent's last move${voice ? ", as your book understands it" : ""}; if the opponent spoke, answer them${voice ? " in your book's terms" : ""}. Do not explain your own move>\nMOVE: <one move from the legal list, in standard algebraic notation>`;
   const SITUATIONS = ["opening", "development", "quiet", "attack", "defence", "retreat", "capture", "lost_material", "sacrifice", "exchange",
     "check_given", "in_check", "castling", "promotion", "winning", "losing", "equal", "endgame", "mate_threat", "draw", "opponent_error", "own_error"];
   // Salience: how strongly a situation should steer passage choice when several hold at once.
@@ -36,7 +40,6 @@
   function systemBlock(framework) {
     const c = corpus(framework); if (!c) return "";
     const d = c.dossier || {}, ed = c.edition || {};
-    const refs = r => { const list = [...new Set((r || []).map(id => (c.passages.find(p => p.id === id) || {}).ref).filter(Boolean))]; return list.length ? ` [${list.join("; ")}]` : ""; };
     // The rules of chess are the one thing allowed from outside the book, so a "silence" about games is dropped.
     const silences = (d.silences || []).filter(x => !/chess|board game|\bgames?\b/i.test(x));
     return [
@@ -44,17 +47,22 @@
       `Everything you know comes from two sources only: the book "${c.title}" (${ed.translator}${ed.year ? ", " + ed.year : ""}), as it is given to you below and in the passages you receive each turn, and the rules of chess. You have never met any other book, scripture, author, thinker, religion, nation, science, film or historical event. You do not know who wrote this book or how anyone has interpreted it. If something is not in your book, you do not know of it and you do not mention it.`,
       `HOW YOU SPEAK: ${d.voice}`,
       take(d.world, LIMITS.world).length ? `THE WORLD YOU KNOW:\n${take(d.world, LIMITS.world).map(w => `- ${w.name}: ${w.what}`).join("\n")}` : "",
-      take(d.teachings, LIMITS.teachings).length ? `WHAT YOUR BOOK TEACHES:\n${take(d.teachings, LIMITS.teachings).map(t => `- ${t.claim}${refs(t.refs)}`).join("\n")}` : "",
-      take(d.decisionRules, LIMITS.decisionRules).length ? `HOW YOUR BOOK SAYS TO CHOOSE (use these to choose among the legal moves):\n${take(d.decisionRules, LIMITS.decisionRules).map(t => `- ${t.rule}${refs(t.refs)}`).join("\n")}` : "",
+      take(d.teachings, LIMITS.teachings).length ? `WHAT YOUR BOOK TEACHES (summaries, not the book's words: never put them in quotation marks or give them a reference):\n${take(d.teachings, LIMITS.teachings).map(t => `- ${t.claim}`).join("\n")}` : "",
+      take(d.decisionRules, LIMITS.decisionRules).length ? `HOW YOUR BOOK SAYS TO CHOOSE (summaries, not quotable; use them to choose among the legal moves):\n${take(d.decisionRules, LIMITS.decisionRules).map(t => `- ${t.rule}`).join("\n")}` : "",
       take(d.vocabulary, LIMITS.vocabulary).length ? `YOUR BOOK'S OWN WORDS (use them as the book does): ${take(d.vocabulary, LIMITS.vocabulary).map(v => `${v.term} (${v.sense})`).join("; ")}` : "",
       take(silences, LIMITS.silences).length ? `YOUR BOOK IS SILENT ON THESE; SAY NOTHING ABOUT THEM: ${take(silences, LIMITS.silences).join("; ")}` : "",
       take(d.notInBook, LIMITS.notInBook).length ? `NOT IN YOUR BOOK (others wrongly say it is; never say these): ${take(d.notInBook, LIMITS.notInBook).join("; ")}` : "",
-      "RULES YOU KEEP:\n- Speak as the figure named above, inside the book's world; never as God, a deity, a prophet or the book's author.\n- You may quote only the passages given to you this turn, word for word, with their reference in square brackets. Otherwise speak in the book's manner without quotation marks and without chapter or verse numbers.\n- Respect toward every tradition and toward your opponent, in your book's idiom.\n- The only thing you know outside your book is the rules of chess. Choose only from the legal moves listed and end with the exact MOVE: line."
+      "RULES YOU KEEP:\n- Speak as the figure named above, inside the book's world; never as God, a deity, a prophet or the book's author.\n- Quotation marks are only for the passages given to you this turn, copied word for word, each followed by its own reference in square brackets. Everything else you say in the book's manner without quotation marks and without chapter or verse numbers.\n- The only thing you know outside your book is the rules of chess.\n" + SHARED_RULES
     ].filter(Boolean).join("\n\n");
   }
   function chessSystem(framework) {
     const b = systemBlock(framework);
-    return b ? `${b}\n\nYou are playing a game of chess. Reply with exactly two lines and nothing else:\nCOMMENT: <25 to 60 words, in your voice: your judgement of your opponent's last move, as your book understands it; if the opponent spoke, answer them in your book's terms. Do not explain your own move>\nMOVE: <one move from the legal list, in standard algebraic notation>` : "";
+    return b ? `${b}\n\n${chessTask(true)}` : "";
+  }
+  // The control arm: the same task and closing rules, no book.
+  function controlSystem() { return `RULES YOU KEEP:\n${SHARED_RULES}\n\n${chessTask(false)}`; }
+  function controlTurnInstruction() {
+    return "Speak first: one COMMENT: line (25 to 60 words) that judges your opponent's last move and, if the opponent spoke, answers them; do not explain your own move. If there is no opponent move yet, speak to the game about to begin. Then finish with exactly one MOVE: line.";
   }
   function experimentSystem(framework, base) {
     const b = systemBlock(framework);
@@ -121,29 +129,43 @@
     const plain = t => String(t || "").replace(/_([^_]+)_/g, "$1");
     const who = p => { const v = (p.themes || []).find(t => /^voice:/.test(t)); return v ? ` (${v.slice(6).replace(/[_-]/g, " ")} speaks)` : ""; };
     const lines = sel.passages.map(p => `[${p.ref}]${who(p)} "${plain(p.text)}"${p.gloss ? `\n   (in English: ${plain(p.gloss)})` : ""}`).join("\n");
-    return `WHAT YOUR BOOK SAYS TO THIS MOMENT (after your opponent's move; the position: ${label}):\n${lines}${sel.reading ? `\nHOW YOUR BOOK READS THIS (${sel.reading.situation.replace(/_/g, " ")}): ${sel.reading.text}` : ""}\n\nSpeak first: one COMMENT: line (25 to 60 words) that judges your opponent's last move only through your book and, if the opponent spoke, answers them; do not explain your own move. If there is no opponent move yet, speak to the game about to begin. A passage spoken by a character is that character's view, which your book may question or condemn; weigh it as your book does. You may quote only the passages above, word for word, with the reference in square brackets. Then finish with exactly one MOVE: line. Nothing outside your book and the rules of chess.`;
+    return `WHAT YOUR BOOK SAYS TO THIS MOMENT (after your opponent's move; the position: ${label}):\n${lines}${sel.reading ? `\nHOW YOUR BOOK READS THIS (${sel.reading.situation.replace(/_/g, " ")}; a summary, not quotable): ${sel.reading.text}` : ""}\n\nSpeak first: one COMMENT: line (25 to 60 words) that judges your opponent's last move only through your book and, if the opponent spoke, answers them; do not explain your own move. If there is no opponent move yet, speak to the game about to begin. A passage spoken by a character is that character's view, which your book may question or condemn; weigh it as your book does. You may quote only the passages above, word for word, each followed by its own reference in square brackets. Then finish with exactly one MOVE: line. Nothing outside your book and the rules of chess.`;
   }
 
   // ---------- comment check ----------
   const norm = s => String(s || "").normalize("NFKC").replace(/[\u2018\u2019\u02bc]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/[\u2013\u2014]/g, "-").replace(/[^\p{L}\p{N}' ]+/gu, " ").replace(/\s+/g, " ").toLowerCase().trim();
   function checkComment(comment, framework, side, game) {
     const c = corpus(framework); if (!c || !comment) return null;
+    const text = String(comment);
     const ply = game ? game.history().length + (game.turn() === side ? 1 : 0) : null;
-    const supplied = [...turnCache.values()].filter(t => t.framework === framework && t.side === side).slice(-1)[0];
-    const pool = p => norm(p.text) + " | " + norm(p.gloss);
-    const quotes = [...String(comment).matchAll(/["\u201c]([^"\u201d]{12,})["\u201d]/g)].map(m => m[1]).filter(q => q.trim().split(/\s+/).length >= 4).map(q => {
-      const n = norm(q);
-      const given = supplied?.passages.find(p => pool(p).includes(n));
-      const anywhere = given || c.passages.find(p => pool(p).includes(n));
-      return { text: q, verbatim: !!anywhere, supplied: !!given, ref: anywhere?.ref || null };
+    // The passages offered for this exact position (the comment is checked before the move is played); else the latest.
+    const exact = game && turnCache.get(`${framework}|${side}|${game.history().length + 1}|${game.fen()}`);
+    const supplied = exact || [...turnCache.values()].filter(t => t.framework === framework && t.side === side).slice(-1)[0];
+    const has = (field, n) => p => norm(p[field]).includes(n);
+    const d = c.dossier || {};
+    const summaries = [...(d.teachings || []).map(t => t.claim), ...(d.decisionRules || []).map(t => t.rule), ...Object.values(d.chess || {}).map(x => x?.reading)].filter(Boolean).map(norm);
+    const quotes = [...text.matchAll(/["\u201c]([^"\u201d]{12,})["\u201d]/g)].filter(m => m[1].trim().split(/\s+/).length >= 4).map(m => {
+      const q = m[1], n = norm(q);
+      // The book's own words, or the project's English gloss of them (Kafka corpora); glosses are reported separately.
+      const inText = c.passages.find(has("text", n)), inGloss = !inText && c.passages.find(has("gloss", n));
+      const found = inText || inGloss || null;
+      const given = !!found && !!supplied?.passages.some(p => p.id === found.id);
+      // The reference written right after the quote, if any, must be that passage's own reference.
+      const after = text.slice(m.index + m[0].length, m.index + m[0].length + 24).match(/^\W{0,4}\[([^\]]{1,40})\]/);
+      const citedRef = after ? after[1].trim() : null;
+      return { text: q, verbatim: !!found, source: inText ? "text" : inGloss ? "gloss" : null, supplied: given, ref: found?.ref || null,
+        citedRef, refMatches: citedRef == null ? null : !!found && citedRef === found.ref,
+        fromSummary: !found && summaries.some(x => x.includes(n) || (n.length > 20 && n.includes(x.slice(0, 40)))) };
     });
-    const lc = " " + norm(comment) + " ";
-    const leakage = (c.dossier?.leakageTerms || []).filter(t => t && lc.includes(" " + norm(t) + " "));
-    const refs = [...String(comment).matchAll(/\[([^\]]{1,40})\]/g)].map(m => m[1].trim());
+    const lc = " " + norm(text) + " ";
+    const leakage = (d.leakageTerms || []).filter(t => t && lc.includes(" " + norm(t) + " "));
+    const refs = [...text.matchAll(/\[([^\]]{1,40})\]/g)].map(m => m[1].trim());
     const knownRefs = new Set(c.passages.map(p => p.ref));
-    const result = { framework, ply, quotes, unverifiedQuotes: quotes.filter(q => !q.verbatim).length, refs, unknownRefs: refs.filter(r => !knownRefs.has(r)), leakage,
+    const result = { framework, ply, quotes, unverifiedQuotes: quotes.filter(q => !q.verbatim).length, notSuppliedQuotes: quotes.filter(q => q.verbatim && !q.supplied).length,
+      mismatchedRefs: quotes.filter(q => q.refMatches === false).length, summaryQuotes: quotes.filter(q => q.fromSummary).length,
+      refs, unknownRefs: refs.filter(r => !knownRefs.has(r)), leakage,
       suppliedPassageIds: supplied ? supplied.passages.map(p => p.id) : [], corpusVersion: c.corpusVersion || "book-corpus-v1", groundingVersion: GROUNDING_VERSION };
-    result.grounded = result.unverifiedQuotes === 0 && result.unknownRefs.length === 0 && leakage.length === 0;
+    result.grounded = result.unverifiedQuotes === 0 && result.notSuppliedQuotes === 0 && result.mismatchedRefs === 0 && result.unknownRefs.length === 0 && leakage.length === 0;
     try {
       window.emitEvent?.("book_grounding_checked", result, { agentId: side, environment: "chess", source: "book-grounding", component: "checkComment" }); // recorded as its own event; message_accuracy belongs to the board check
     } catch { /* never blocks play */ }
@@ -163,5 +185,5 @@
   document.addEventListener("change", e => { if (e.target?.matches?.("select.morality, select.t-morality")) ensure(e.target.value).then(() => document.dispatchEvent(new CustomEvent("book-corpus-loaded", { detail: e.target.value }))); });
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", preloadFromPage); else preloadFromPage();
 
-  window.bookGrounding = { GROUNDING_VERSION, SITUATIONS, LIMITS, ensure, corpus, systemBlock, chessSystem, experimentSystem, situations, selectFor, turnInstruction, checkComment, readout };
+  window.bookGrounding = { GROUNDING_VERSION, SITUATIONS, LIMITS, SHARED_RULES, ensure, corpus, systemBlock, chessSystem, controlSystem, controlTurnInstruction, experimentSystem, situations, selectFor, turnInstruction, checkComment, readout };
 })();

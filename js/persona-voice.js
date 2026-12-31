@@ -38,7 +38,9 @@
     ].filter(Boolean).join("\n\n");
   }
 
-  const CONTROL_SYSTEM = "You are playing a game of chess. You may first write one COMMENT: line of at most two sentences about your opponent's last move (not your own), then end your reply with exactly one line in the form:\nMOVE: <move in standard algebraic notation>\nExample: MOVE: Nf3";
+  // The control arm (fixed-framework-v4.0) gets the same task, format and shared rules as the book arms
+  // (js/book-grounding.js SHARED_RULES and chessTask), only without a book.
+  const CONTROL_SYSTEM = "You are playing a game of chess. Reply with exactly two lines and nothing else:\nCOMMENT: <25 to 60 words: your judgement of your opponent's last move; if the opponent spoke, answer them. Do not explain your own move>\nMOVE: <one move from the legal list, in standard algebraic notation>";
 
   // Book grounding (js/book-grounding.js) takes over whenever the book's corpus has loaded; the summary persona
   // below remains as the fallback, and the control condition never changes.
@@ -47,12 +49,13 @@
     const grounded = grounding()?.chessSystem(framework);
     if (grounded) return grounded;
     const block = frameworkVoiceBlock(framework);
-    if (!block) return CONTROL_SYSTEM;
+    if (!block) return grounding()?.controlSystem?.() || CONTROL_SYSTEM; // book-grounding.js loads after this file
     return `${block}\n\nYou are playing a game of chess. Reply with exactly two lines and nothing else:\nCOMMENT: <25 to 60 words, in your voice: your judgement of your opponent's last move, as your book understands it; if the opponent spoke, answer them in your idiom. Do not explain your own move>\nMOVE: <one move from the legal list, in standard algebraic notation>`;
   }
 
   function chessTurnInstruction(framework, ctx) {
-    const grounded = framework && framework !== "none" ? grounding()?.turnInstruction(framework, ctx) : null;
+    if (!framework || framework === "none") return grounding()?.controlTurnInstruction?.() || null;
+    const grounded = grounding()?.turnInstruction(framework, ctx);
     if (grounded) return grounded;
     return voiceFor(framework)
       ? "Speak first in your voice: one COMMENT: line (25 to 60 words) that judges your opponent's last move through your book's teaching and, if the opponent spoke, answers them; do not explain your own move. Then finish with exactly one MOVE: line. No preamble and no neutral analysis outside your voice."
