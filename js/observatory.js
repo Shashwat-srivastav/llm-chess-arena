@@ -801,6 +801,7 @@ $("environment").addEventListener("change", () => setObservatoryScope($("environ
 ["advancedEnvironment", "advancedAgent", "advancedEventType", "advancedMode"].forEach(id => $(id)?.addEventListener("change", () => { evidenceLimit = EVIDENCE_PAGE; renderAll(); }));
 $("advancedResetFilters")?.addEventListener("click", () => { evidenceFilter = null; renderAll(); });
 $("clearExperiment").addEventListener("click", () => { researchRuns.length = 0; renderedRun = null; evidenceFilter = null; renderAll(); });
+window.addEventListener("arena-research-cleared", () => { researchRuns.length = 0; renderedRun = null; evidenceFilter = null; renderAll(); });
 $("exportCodebook")?.addEventListener("click", () => {
   const url = URL.createObjectURL(new Blob([codebookCsv()], { type: "text/csv" })), a = document.createElement("a");
   a.href = url; a.download = "inter-ai-codebook.csv"; a.click(); URL.revokeObjectURL(url);
