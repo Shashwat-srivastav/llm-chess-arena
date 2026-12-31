@@ -433,12 +433,17 @@ function renderObservationRegistry() {
   const index = scopeIndex(), openDomains = new Set([...grid.querySelectorAll("details[open]")].map(d => d.dataset.domain)), matrixOpen = openDomains.has("__matrix");
   const focused = document.activeElement?.closest?.("#observationGrid [data-field]")?.dataset.field;
   let visible = 0;
+  // One domain open at a time (accordion); domains with nothing applicable stay closed.
+  const accordionOpen = [...openDomains].find(d => d !== "__matrix");
+  let opened = false;
   const domainHtml = domain => {
     const rows = OBSERVATION_REGISTRY[domain].filter(f => !query || `${domain} ${f}`.toLowerCase().includes(query)).map(field => ({ field, status: statusFromIndex(domain, field, index) })).filter(r => !statusFilter || r.status === statusFilter);
     if (!rows.length) return "";
     visible += rows.length;
     const stat = domainStats(domain, index.environment, observationEvents, pipeline.events, index);
-    return `<details class="observation-domain" data-domain="${escapeHtml(domain)}"${query || statusFilter || openDomains.has(domain) ? " open" : ""}><summary>${escapeHtml(domain)}<span>${stat.applicable ? `${stat.counts.observed}/${stat.applicable} applicable observed` : `not applicable in ${scopeLabel()}`}</span></summary><div class="observation-list">${rows.map(({ field, status }) => {
+    const open = !opened && stat.applicable > 0 && (accordionOpen ? domain === accordionOpen : !!(query || statusFilter));
+    opened ||= open;
+    return `<details class="observation-domain" name="obsdomain" data-domain="${escapeHtml(domain)}"${open ? " open" : ""}><summary>${escapeHtml(domain)}<span>${stat.applicable ? `${stat.counts.observed}/${stat.applicable} applicable observed` : `not applicable in ${scopeLabel()}`}</span></summary><div class="observation-list">${rows.map(({ field, status }) => {
       const key = `${domain}.${field}`, item = index.latest.get(key);
       return `<button type="button" class="observation-field status-${status}" data-field="${escapeHtml(key)}">${statusMark(status)}<span>${escapeHtml(field.replaceAll("_", " "))} <span class="level-chip">${FIELD_META[key].level}</span></span><em>${escapeHtml(statusLabel(status))}</em>${item ? `<span class="observation-value" title="${fixedEscape(item.value)}">${fixedEscape(item.value)}</span>` : ""}</button>`;
     }).join("")}</div></details>`;
@@ -461,15 +466,34 @@ function openFieldDrawer(key) {
     document.body.appendChild(drawer);
   }
   if (drawer.hidden || !drawer.innerHTML) drawerReturnFocus = key;
+  drawer.setAttribute("aria-modal", "true");
   const env = scopeEnv(), records = fixedContextRecords(opportunityRecords(observationEvents), env).filter(r => r.fieldId === key), shown = records.slice(-200).reverse();
   const status = fieldStatus(meta.domain, meta.field);
-  drawer.innerHTML = `<header><h3>${escapeHtml(meta.field.replaceAll("_", " "))}</h3><button type="button" data-drawer-close>Close</button></header><dl><dt>Field ID</dt><dd>${escapeHtml(key)}</dd><dt>Definition</dt><dd>${meta.definition ? escapeHtml(meta.definition) : "definition not yet written"}</dd><dt>Level</dt><dd>${meta.level} (inferred from name)</dd><dt>Environments</dt><dd>${escapeHtml(meta.environments.map(envName).join(", "))}</dd><dt>Capture</dt><dd>${escapeHtml(captureOf(key))}</dd><dt>Status</dt><dd>${statusMark(status)}${escapeHtml(statusLabel(status))} · ${escapeHtml(scopeLabel())}</dd></dl>${shown.length ? `<p class="note">Showing ${shown.length} of ${records.length} record(s), newest first.</p><div class="table-scroll"><table class="advanced-table"><thead><tr><th>value</th><th class="num">trial</th><th class="num">round</th><th>agent</th><th>source</th><th>event</th></tr></thead><tbody>${shown.map(r => `<tr><td>${fixedEscape(r.value)}</td><td class="num">${escapeHtml(r.trialId ?? "—")}</td><td class="num">${escapeHtml(r.roundId ?? "—")}</td><td>${escapeHtml(r.agentId ? agentLabel(r.agentId, r.environment) : "—")}</td><td>${escapeHtml(r.source)}</td><td>${r.sourceEventIds?.length ? `<button type="button" data-event-ref="${escapeHtml(r.sourceEventIds[r.sourceEventIds.length - 1])}">${escapeHtml(r.sourceEventIds[r.sourceEventIds.length - 1])}</button>` : "—"}</td></tr>`).join("")}</tbody></table></div>` : `<p class="note">No records for this field in ${escapeHtml(scopeLabel())}.</p>`}`;
+  drawer.innerHTML = `<header><h3>${escapeHtml(meta.field.replaceAll("_", " "))}</h3><button type="button" data-drawer-close>Close</button></header><dl><dt>Field ID</dt><dd>${escapeHtml(key)}</dd><dt>Definition</dt><dd>${meta.definition ? escapeHtml(meta.definition) : "definition not yet written"}</dd><dt>Level</dt><dd>${meta.level} (inferred from name)</dd><dt>Environments</dt><dd>${escapeHtml(meta.environments.map(envName).join(", "))}</dd><dt>Capture</dt><dd>${escapeHtml(captureOf(key))}</dd><dt>Status</dt><dd>${statusMark(status)}${escapeHtml(statusLabel(status))} · ${escapeHtml(scopeLabel())}</dd></dl>${shown.length ? `<p class="note">Showing ${shown.length} of ${records.length} record(s), newest first.</p><div class="table-scroll" tabindex="0" role="region" aria-label="Scrollable table"><table class="advanced-table"><thead><tr><th>value</th><th class="num">trial</th><th class="num">round</th><th>agent</th><th>source</th><th>event</th></tr></thead><tbody>${shown.map(r => `<tr><td>${fixedEscape(r.value)}</td><td class="num">${escapeHtml(r.trialId ?? "—")}</td><td class="num">${escapeHtml(r.roundId ?? "—")}</td><td>${escapeHtml(r.agentId ? agentLabel(r.agentId, r.environment) : "—")}</td><td>${escapeHtml(r.source)}</td><td>${r.sourceEventIds?.length ? `<button type="button" data-event-ref="${escapeHtml(r.sourceEventIds[r.sourceEventIds.length - 1])}">${escapeHtml(r.sourceEventIds[r.sourceEventIds.length - 1])}</button>` : "—"}</td></tr>`).join("")}</tbody></table></div>` : `<p class="note">No records for this field in ${escapeHtml(scopeLabel())}.</p>`}`;
   drawer.hidden = false;
+  setBackgroundInert(drawer, true);
   drawer.querySelector("[data-drawer-close]").focus();
 }
+// The drawer is modal: everything behind it is inert while it is open.
+let inertedByDrawer = [];
+function setBackgroundInert(drawer, on) {
+  if (!on) { inertedByDrawer.forEach(el => { el.inert = false; el.removeAttribute("aria-hidden"); }); inertedByDrawer = []; return; }
+  [...document.body.children].forEach(el => {
+    if (el === drawer || el.tagName === "SCRIPT" || el.inert) return;
+    el.inert = true; el.setAttribute("aria-hidden", "true"); inertedByDrawer.push(el);
+  });
+}
+document.addEventListener("keydown", e => {
+  const drawer = $("fieldDrawer"); if (e.key !== "Tab" || !drawer || drawer.hidden) return;
+  const items = [...drawer.querySelectorAll('button,[href],input,select,textarea,[tabindex]:not([tabindex="-1"])')].filter(el => !el.disabled && el.getClientRects().length);
+  if (!items.length) return;
+  const i = items.indexOf(document.activeElement);
+  if (i < 0 || (e.shiftKey ? i === 0 : i === items.length - 1)) { e.preventDefault(); items[e.shiftKey ? items.length - 1 : 0].focus(); }
+});
 function closeFieldDrawer() {
   const drawer = $("fieldDrawer"); if (!drawer || drawer.hidden) return false;
   drawer.hidden = true;
+  setBackgroundInert(drawer, false);
   if (drawerReturnFocus) document.querySelector(`#observationGrid [data-field="${CSS.escape(drawerReturnFocus)}"]`)?.focus({ preventScroll: true });
   return true;
 }

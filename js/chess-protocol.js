@@ -353,6 +353,7 @@
     const problem = entryProblem(Object.values(secrets)); if (problem) return setStatus(problem);
     $("tourPanel").open = true;
     busy = true; stopRequested = false; running = true; paused = false; result = null;
+    syncTourButtons();
     if ($("environment").value !== "chess") { $("environment").value = "chess"; $("environment").dispatchEvent(new Event("change")); }
     pipeline.executionMode = "interactive"; window.activeExperimentId = run.id;
     $("start").disabled = true; $("pause").disabled = false; $("pause").textContent = "Pause";
@@ -400,7 +401,7 @@
     };
     renderTournament(); return drive();
   }
-  function pause() { if (busy) { stopRequested = true; paused = false; setStatus("Pausing after the current move…"); } }
+  function pause() { if (busy) { stopRequested = true; paused = false; setStatus("Pausing after the current move…"); syncTourButtons(); } }
   function resume() {
     if (busy) return;
     if (!run) return setStatus("Load a saved tournament first.");
@@ -462,24 +463,45 @@
 
   // ---------- panels ----------
   const num = (v, digits = 0) => v == null ? "n/a" : v.toFixed(digits);
-  const table = (head, rows) => `<div class="protocol-scroll" tabindex="0" role="region" aria-label="Scrollable table"><table class="protocol-table"><thead><tr>${head.map(h => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td>${escapeHtml(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+  // Columns holding only numbers (or n/a, W/B counts) are right-aligned.
+  const table = (head, rows) => {
+    const cls = head.map((_, i) => rows.length && rows.every(r => /^(-?[\d.]+(\/\d+)?|n\/a|)$/.test(String(r[i] ?? ""))) && rows.some(r => /\d/.test(r[i])) ? ' class="num"' : "");
+    return `<div class="protocol-scroll" tabindex="0" role="region" aria-label="Scrollable table"><table class="protocol-table"><thead><tr>${head.map((h, i) => `<th${cls[i]}>${h}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((c, i) => `<td${cls[i]}>${escapeHtml(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+  };
+  // Engine best move as SAN (the engine reports UCI), with "2. Bb5" move numbering.
+  const bestMoveSan = r => {
+    const uci = r?.eval?.bestMove;
+    if (!uci || !r.fenBefore) return uci || "";
+    return new Chess(r.fenBefore).move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] })?.san || uci;
+  };
+  const moveLabel = r => `${r.fenBefore.split(" ")[5]}${r.side === "w" ? "." : "..."} ${r.san || "(none)"}`;
   function renderQuality() {
     if (!$("qualitySummary")) return;
     const records = plyRecords.filter(Boolean);
     $("engineStatus").textContent = engineNote || (records.some(r => r.eval) ? window.stockfishEval.version() : "");
     if (!records.length) { $("qualitySummary").innerHTML = '<p class="note">No moves recorded in the current game.</p>'; $("qualityMoves").innerHTML = ""; return; }
-    $("qualitySummary").innerHTML = table(["Player", "Moves scored", "Accuracy %", "Avg cp loss", "Engine best move", "Deviations", "Invalid outputs", "Fallbacks"],
-      ["w", "b"].map(s => { const x = summarize(records.filter(r => r.side === s)); return [s === "w" ? "White" : "Black", x.evaluated, num(x.accuracy, 1), num(x.acpl), x.bestMatches, x.deviations, x.invalidOutputs, x.fallbacks]; }));
-    $("qualityMoves").innerHTML = table(["Ply", "Move", "Played", "Engine best", "Eval before", "Eval after", "CP loss", "Invalid", "Flag"],
-      records.slice().reverse().slice(0, 40).map(r => [r.ply, r.san || "(none)", r.uci || "", r.eval?.bestMove || "", r.eval?.cpBefore ?? "", r.eval?.cpAfter ?? "", r.eval?.cpLoss ?? "", r.invalidOutputs, r.fallback ? "RANDOM FALLBACK" : r.forfeit ? "FORFEIT" : ""]));
+    $("qualitySummary").innerHTML = table(["Player", "Moves scored", "Accuracy %", "Avg CP loss", "Engine best move"],
+      ["w", "b"].map(s => { const x = summarize(records.filter(r => r.side === s)); return [s === "w" ? "White" : "Black", x.evaluated, num(x.accuracy, 1), num(x.acpl), x.bestMatches]; }));
+    $("qualityMoves").innerHTML = table(["Move", "Engine best", "Eval before", "Eval after", "CP loss", "Flag"],
+      records.slice().reverse().slice(0, 40).map(r => [moveLabel(r), bestMoveSan(r), r.eval?.cpBefore ?? "", r.eval?.cpAfter ?? "", r.eval?.cpLoss ?? "", r.fallback ? "RANDOM FALLBACK" : r.forfeit ? "FORFEIT" : ""]));
+  }
+  // Controls that have nothing to act on are disabled.
+  function syncTourButtons() {
+    if (!$("tourPause")) return;
+    $("tourStart").disabled = busy;
+    $("tourPause").disabled = !busy || stopRequested;
+    $("tourResume").disabled = busy || !run || !run.schedule.some(g => g.status !== "done" && g.status !== "skipped");
+    $("tourSkip").disabled = busy || !run || !run.schedule.some(g => g.status === "error" || g.status === "running");
+    $("tourExport").disabled = !run;
   }
   function renderTournament() {
+    syncTourButtons();
     if (!$("tourProgress") || !run) return;
     const done = run.schedule.filter(g => g.status === "done" || g.status === "skipped").length;
     $("tourProgress").max = run.schedule.length; $("tourProgress").value = done;
     $("tourCount").textContent = `${done} of ${run.schedule.length} games`;
     const byId = Object.fromEntries(run.entries.map(e => [e.id, e]));
-    $("tourStandings").innerHTML = table(["Entry", "Pts", "W", "D", "L", "White/Black", "Forfeits", "Accuracy %", "Avg cp loss", "Invalid", "Fallbacks"],
+    $("tourStandings").innerHTML = table(["Entry", "Pts", "W", "D", "L", "White/Black", "Forfeits", "Accuracy %", "Avg CP loss", "Invalid replies", "Random fallbacks"],
       standings(run).map(r => [label(r.e), r.points, r.w, r.d, r.l, `${r.white}/${r.black}`, r.forfeits, num(r.accuracy, 1), num(r.acpl), r.invalidOutputs, r.fallbacks]));
     $("tourSchedule").innerHTML = table(["#", "White", "Black", "Opening", "Status", "Result", "Termination", "Plies"],
       run.schedule.map(g => [g.index + 1, byId[g.white]?.model, byId[g.black]?.model, OPENINGS.find(o => o.id === g.openingId)?.name, g.status, g.result || "", g.termination || "", g.records.filter(r => r.san).length]));
@@ -493,9 +515,9 @@
     $("tourStart").onclick = start; $("tourPause").onclick = pause; $("tourResume").onclick = resume;
     $("tourSkip").onclick = skip; $("tourExport").onclick = exportRun;
     $("tourSaved").onchange = e => load(e.target.value).catch(err => setStatus("Load failed: " + err.message));
-    renderQuality(); refreshSaved();
+    renderQuality(); syncTourButtons(); refreshSaved();
   }
 
-  window.chessProtocol = { OPENINGS, buildSchedule, recentHistory, playPly, reset, summarize, standings, start, pause, resume, load, get run() { return run; }, isBusy: () => busy };
+  window.chessProtocol = { bestMoveSan, OPENINGS, buildSchedule, recentHistory, playPly, reset, summarize, standings, start, pause, resume, load, get run() { return run; }, isBusy: () => busy };
   init();
 })();

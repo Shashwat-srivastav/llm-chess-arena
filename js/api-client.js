@@ -392,8 +392,8 @@
     if (!setup) return null;
     panel = document.createElement("div");
     panel.id = "apiSpendPanel"; panel.className = "api-panel"; panel.setAttribute("role", "region"); panel.setAttribute("aria-labelledby", "apiSpendTitle");
-    panel.innerHTML = `<h2 id="apiSpendTitle">API access &amp; spend</h2>
-      <p class="api-mode" id="apiMode" aria-live="polite">Checking for the local server…</p>
+    panel.innerHTML = `<p class="api-mode" id="apiMode" aria-live="polite">Checking for the local server…</p>
+      <details class="api-details"><summary><h2 id="apiSpendTitle">API spend</h2></summary>
       <dl class="api-spend" id="apiSpend"></dl>
       <div class="row api-limits">
         <div><label for="apiLimitTotal">Total spend limit (USD)</label><input id="apiLimitTotal" type="number" min="0" step="0.01" inputmode="decimal"></div>
@@ -401,6 +401,7 @@
       </div>
       <p class="api-note" id="apiLimitNote"></p>
       <details class="api-last"><summary>Last model call</summary><div id="apiLastCall" class="api-last-body">No model call yet.</div></details>
+      </details>
       <div id="apiRecoverable" class="api-recoverable" hidden></div>`;
     setup.appendChild(panel);
     const onLimit = async () => {
@@ -425,6 +426,8 @@
     const s = state.lastSpend;
     if (s) {
       const lim = s.limits || {};
+      const usd = v => (v == null ? "n/a" : "$" + Number(v).toFixed(2));
+      el.querySelector("#apiSpendTitle").textContent = `API spend ${s.totalUsd > 0 && s.totalUsd < 0.01 ? fmtUsd(s.totalUsd) : usd(s.totalUsd)} of ${usd(lim.totalUsd)}`;
       el.querySelector("#apiSpend").innerHTML = `<div><dt>Total spent</dt><dd>${fmtUsd(s.totalUsd)} of ${fmtUsd(lim.totalUsd)} <small>(${s.totalCalls ?? 0} calls)</small></dd></div>` +
         `<div><dt>This match</dt><dd>${s.matchId ? `${fmtUsd(s.matchUsd)} of ${fmtUsd(lim.perMatchUsd)} <small>(${s.matchCalls ?? 0} calls)</small>` : `limit ${fmtUsd(lim.perMatchUsd)} per match`}</dd></div>`;
       const tIn = el.querySelector("#apiLimitTotal"), mIn = el.querySelector("#apiLimitMatch");
