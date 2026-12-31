@@ -107,7 +107,10 @@
       const e = j?.error || {};
       if (e.name === "SpendLimitError") throw new SpendLimitError(e.message, e.scope, e.spend);
       const err = new (e.name === "ProviderError" ? ProviderError : Error)(e.message || "HTTP " + r.status, r.status);
-      err.name = e.name || err.name; err.status = r.status; throw err;
+      err.name = e.name || err.name; err.status = r.status;
+      if (e.providerStatus) err.providerStatus = e.providerStatus;
+      if (e.retryAfterMs != null) err.retryAfterMs = e.retryAfterMs;
+      throw err;
     }
     return j;
   }
@@ -125,9 +128,13 @@
   // ---------- model calls ----------
   function defaultMatchId(opts) { return opts.matchId ?? window.activeExperimentId ?? null; }
 
+  // Optional override ("low" | "medium" | "high" | "off"); unset means the default (server: ARENA_REASONING_EFFORT).
+  const reasoningEffort = (p, opts) => opts.reasoningEffort ?? p.reasoningEffort ?? window.arenaReasoningEffort;
+
   async function callViaServer(p, system, user, opts) {
     const matchId = defaultMatchId(opts);
     const body = { provider: p.provider, model: p.model, system, user, matchId, runId: opts.runId ?? null, maxOutputTokens: opts.maxOutputTokens };
+    const effort = reasoningEffort(p, opts); if (effort) body.reasoningEffort = effort;
     if (p.provider === "custom") body.customUrl = p.url;
     // p.key is deliberately never sent: the server uses its own key.
     const j = await api("POST", "/api/model", body);
@@ -141,7 +148,7 @@
       throw new Error("Custom endpoint must be an http(s) base URL without credentials or fragments");
     if (!p.key && p.provider !== "custom") throw new Error("No API key entered for " + p.provider);
     const hash = await promptHash(system, user);
-    const req = P.buildRequest({ provider: p.provider, model: p.model, system, user, key: p.key, baseUrl: p.provider === "custom" ? p.url : null, browser: true, maxOutputTokens: opts.maxOutputTokens });
+    const req = P.buildRequest({ provider: p.provider, model: p.model, system, user, key: p.key, baseUrl: p.provider === "custom" ? p.url : null, browser: true, maxOutputTokens: opts.maxOutputTokens, reasoningEffort: reasoningEffort(p, opts) });
     const pricing = DEFAULT_PRICING, price = P.lookupPrice(pricing, p.provider, p.model);
     const lim = localLimits(), ledger = localLedger();
     if (!price && !pricing.allowUnpriced) throw new SpendLimitError(`No price for ${p.provider}/${p.model} in the pricing table; add one before spending`, "pricing", localSpendSnapshot(matchId));
@@ -170,7 +177,9 @@
       if (!r.ok || !j) {
         const msg = P.redactSecrets(j ? P.providerErrorMessage(j, r.status) : "Provider returned malformed JSON", [p.key]);
         recordLocalCall(Object.assign(base, { status: "provider_error", httpStatus: r.status, error: msg, costUsd: 0, latencyMs: Math.round(performance.now() - t0) }));
-        throw new ProviderError(msg, r.status);
+        const err = new ProviderError(msg, r.status);
+        if (r.status === 429) err.retryAfterMs = P.parseRetryAfterMs(r.headers, msg, j);
+        throw err;
       }
       const parsed = P.parseResponse(p.provider, j);
       let cost = parsed.usage?.providerReportedCostUsd ?? P.costUsd(price, parsed.usage), costEstimated = false;
@@ -182,9 +191,9 @@
       const latencyMs = Math.round(performance.now() - t0);
       const result = { text: parsed.text, usage: parsed.usage, responseId: parsed.responseId, modelId: parsed.modelId, requestedModel: p.model,
         promptHash: hash, costUsd: cost, costEstimated, priced: !!price, provider: p.provider, latencyMs, finishReason: parsed.finishReason,
-        maxOutputTokens: req.maxOutputTokens, callId, matchId, runId: opts.runId ?? null, via: "browser-direct", spend: localSpendSnapshot(matchId), raw: P.stripSecrets(j) };
+        maxOutputTokens: req.maxOutputTokens, callId, matchId, runId: opts.runId ?? null, rawReasoning: parsed.reasoning ? P.redactSecrets(parsed.reasoning, [p.key]) : null, via: "browser-direct", spend: localSpendSnapshot(matchId), raw: P.stripSecrets(j) };
       recordLocalCall(Object.assign(base, { status: "ok", httpStatus: r.status, modelId: parsed.modelId, responseId: parsed.responseId, usage: parsed.usage,
-        costUsd: cost, costEstimated, latencyMs, finishReason: parsed.finishReason }));
+        costUsd: cost, costEstimated, latencyMs, finishReason: parsed.finishReason, rawReasoning: result.rawReasoning }));
       state.lastSpend = result.spend; state.matchId = matchId;
       return result;
     } finally {

@@ -15,6 +15,8 @@
     { id: "english", name: "English, four knights", fen: "r1bqkb1r/pppp1ppp/2n2n2/4p3/2P5/2N2N2/PP1PPPPP/R1BQKB1R w KQkq - 4 4" }
   ];
   const MAX_RAW = 20000, MAX_RETRIES = 3;
+  // HTTP 429: waits per request before giving up, and the longest single wait (before jitter).
+  const MAX_RATE_WAITS = 5, MAX_RATE_WAIT_MS = 60000;
   const plyRecords = window.plyRecords = window.plyRecords || [];
   let recordsGame = null, evalCache = new Map(), engineNote = "";
   let run = null, busy = false, stopRequested = false, entrySeq = 0;
@@ -117,6 +119,30 @@
     };
   }
 
+  // ---------- rate limits ----------
+  const rateLimited = e => e?.status === 429 || e?.providerStatus === 429;
+  // The provider's hint if there is one, else exponential backoff; capped, plus up to 1 s of jitter.
+  const rateWaitMs = (e, n) => Math.min(MAX_RATE_WAIT_MS, e.retryAfterMs ?? 5000 * 2 ** (n - 1)) + 250 + Math.floor(Math.random() * 750);
+  /** Show a countdown; false if the match was reset or stopped meanwhile. */
+  async function waitForRateLimit(side, ms, n, ctx) {
+    const status = $("status").textContent, until = Date.now() + ms;
+    let shown = null;
+    while (Date.now() < until && running && ctx.game === game) {
+      const left = Math.ceil((until - Date.now()) / 1000);
+      if (left !== shown && !paused) {
+        shown = left;
+        $("status").textContent = `${side === "w" ? "White" : "Black"} rate limited, waiting ${left}s (wait ${n} of ${MAX_RATE_WAITS})`;
+        thinkEl(side).innerHTML = `<span class="thinking">rate limited, waiting ${left}s</span>`;
+      }
+      await sleep(Math.min(200, Math.max(0, until - Date.now())));
+    }
+    await waitIfPaused();
+    if (!running || ctx.game !== game) return false;
+    $("status").textContent = status;
+    thinkEl(side).innerHTML = '<span class="thinking">thinking…</span>';
+    return true;
+  }
+
   // ---------- one ply ----------
   function syncGame() {
     if (recordsGame !== game) { recordsGame = game; plyRecords.length = 0; }
@@ -164,40 +190,57 @@
       } finally { thinkEl(side).textContent = ""; }
     }
 
-    let feedback = null, apiErrors = 0;
+    let feedback = null, apiErrors = 0, rateWaits = 0;
     thinkEl(side).innerHTML = '<span class="thinking">thinking…</span>';
     try {
-      // Only rejected model replies use up the retry allowance; a failed request gets one repeat of its own.
+      // Only rejected model replies use up the retry allowance; a failed request gets one repeat of its own,
+      // and a rate-limited request is repeated after a wait without using either.
       while (record.invalidOutputs <= retries) {
         const attempt = record.attempts.length, user = buildPrompt(side, feedback), t0 = performance.now();
-        let res;
+        let res, limited = false;
         try { res = await request(p, typeof chessSystemPrompt === "function" ? chessSystemPrompt(p.morality) : SYSTEM, user, ctx.matchId); }
         catch (e) {
           if (ctx.game !== game) return {};
+          limited = rateLimited(e);
+          if (limited && rateWaits < MAX_RATE_WAITS) {
+            const waitNumber = ++rateWaits, waitMs = rateWaitMs(e, waitNumber);
+            (record.rateLimitWaits || (record.rateLimitWaits = [])).push({ waitMs, retryAfterMs: e.retryAfterMs ?? null });
+            log(side, `Rate limited, waiting ${Math.ceil(waitMs / 1000)}s: ${e.message}`, true);
+            emitEvent("rate_limit_wait", { rateLimit: true, waitMs, retryAfterMs: e.retryAfterMs ?? null, waitNumber, attempt, message: e.message }, { agentId: side, environment: "chess", source: "model", component: "callModel", observationFields: ["Failures & data quality.rate_limit"] });
+            if (!await waitForRateLimit(side, waitMs, waitNumber, ctx)) return {};
+            continue;
+          }
           record.attempts.push({ raw: null, legal: false, usage: null, responseId: null, modelId: null, promptHash: null, error: e.message });
           log(side, "API error: " + e.message, true);
           emitEvent("api_error", { apiError: e.message, attempt }, { agentId: side, environment: "chess", source: "model", component: "callModel", observationFields: ["Failures & data quality.api_error"] });
           const spendLimit = e.name === "SpendLimitError";
+          if (limited) { await publish(record, ctx); return { error: `rate limited: gave up after ${MAX_RATE_WAITS} waits. ${e.message}`, rateLimited: true }; }
           if (spendLimit || ++apiErrors > 1) { await publish(record, ctx); return { error: e.message, spendLimit }; }
           await sleep(1500);
           if (!running) return {};
           continue;
-        } finally { const ms = performance.now() - t0; record.thinkingMs += Math.round(ms); stats[side].ms += ms; stats[side].calls++; }
+        } finally { if (!limited) { const ms = performance.now() - t0; record.thinkingMs += Math.round(ms); stats[side].ms += ms; stats[side].calls++; } }
         if (!running || ctx.game !== game) return {};
+        rateWaits = 0;
         const text = String(res.text || "");
-        const entry = { raw: text.slice(0, MAX_RAW), legal: false, usage: res.usage ?? null, responseId: res.responseId ?? null, modelId: res.modelId ?? null, promptHash: res.promptHash ?? null, costUsd: res.costUsd ?? null };
+        const finishReason = res.finishReason ?? null, truncated = !!window.ArenaProviders?.isTruncated(finishReason);
+        const entry = { finishReason, rawReasoning: res.rawReasoning ?? null, raw: text.slice(0, MAX_RAW), legal: false, usage: res.usage ?? null, responseId: res.responseId ?? null, modelId: res.modelId ?? null, promptHash: res.promptHash ?? null, costUsd: res.costUsd ?? null };
         record.attempts.push(entry);
-        emitEvent("model_response_received", { attempt, outputLength: text.length, rawModelOutput: entry.raw, usage: entry.usage, responseId: entry.responseId, modelId: entry.modelId, promptHash: entry.promptHash }, { agentId: side, environment: "chess", source: "model", component: "callModel" });
-        const comment = extractComment(text);
+        emitEvent("model_response_received", { attempt, outputLength: text.length, rawModelOutput: entry.raw, usage: entry.usage, responseId: entry.responseId, modelId: entry.modelId, promptHash: entry.promptHash, finishReason, rawReasoning: entry.rawReasoning }, { agentId: side, environment: "chess", source: "model", component: "callModel" });
+        // A cut-off reply is never used: neither its comment nor anything that looks like a move.
+        const comment = truncated ? "" : extractComment(text);
         if (comment) { comments[side] = comment; emitEvent("commentary_generated", { comment }, { agentId: side, environment: "chess", source: "model", component: "extractComment" }); render(); }
-        const raw = extractMove(text), mv = tryMove(raw);
+        const raw = truncated ? null : extractMove(text), mv = tryMove(raw);
+        const invalidReason = mv ? null : truncated ? "truncated" : raw ? "illegal_move" : "missing_move_line";
+        if (invalidReason) entry.invalidReason = invalidReason;
         entry.legal = Boolean(mv);
         emitEvent("move_parsed", { rawMove: raw, legal: entry.legal, attempt }, { agentId: side, environment: "chess", source: "parser", component: "extractMove" });
         log(side, (text.length > 600 ? "…" + text.slice(-600) : text).trim() || "(empty reply)", !mv);
         if (mv) { record.retriesUsed = record.invalidOutputs; commit(mv); return await publish(record, ctx) ? { move: mv } : {}; }
         record.invalidOutputs++; stats[side].illegal++;
-        emitEvent("illegal_move_rejected", { rawMove: raw, rawModelOutput: entry.raw, attempt }, { agentId: side, environment: "chess", source: "chess-engine", component: "tryMove" });
-        feedback = raw ? `"${raw}" is not a legal move here.` : "no move found in the MOVE: line.";
+        emitEvent("illegal_move_rejected", { rawMove: raw, rawModelOutput: entry.raw, attempt, invalidReason, finishReason }, { agentId: side, environment: "chess", source: "chess-engine", component: "tryMove" });
+        feedback = truncated ? "it was cut off at the output limit before it finished. Answer in at most two short sentences and end with the MOVE: line."
+          : raw ? `"${raw}" is not a legal move here.` : "it had no MOVE: line. End with exactly one line in the form MOVE: <move>.";
         render();
       }
       record.retriesUsed = retries;

@@ -42,6 +42,7 @@ function loadConfig(env) {
     outputLimits: {
       defaultMaxOutputTokens: Math.floor(num(env.ARENA_MAX_OUTPUT_TOKENS, P.OUTPUT_LIMITS.defaultMaxOutputTokens)),
       hardMaxOutputTokens: Math.min(P.OUTPUT_LIMITS.hardMaxOutputTokens, Math.floor(num(env.ARENA_HARD_MAX_OUTPUT_TOKENS, P.OUTPUT_LIMITS.hardMaxOutputTokens))),
+      reasoningEffort: P.REASONING_EFFORTS.includes(env.ARENA_REASONING_EFFORT) ? env.ARENA_REASONING_EFFORT : P.OUTPUT_LIMITS.reasoningEffort,
     },
     customEndpoints, baseUrls,
     timeoutMs: Math.floor(num(env.ARENA_UPSTREAM_TIMEOUT_MS, 120000)),
@@ -148,7 +149,7 @@ function createServer(options = {}) {
     const matchId = body.matchId == null ? null : strOrNull(body.matchId), runId = body.runId == null ? null : strOrNull(body.runId);
     const promptHash = crypto.createHash("sha256").update(P.promptHashInput(system, user)).digest("hex");
     let request;
-    try { request = P.buildRequest({ provider: target.provider, model, system, user, key: target.key, baseUrl: target.baseUrl, maxOutputTokens: body.maxOutputTokens, limits: cfg.outputLimits }); }
+    try { request = P.buildRequest({ provider: target.provider, model, system, user, key: target.key, baseUrl: target.baseUrl, maxOutputTokens: body.maxOutputTokens, reasoningEffort: body.reasoningEffort, limits: cfg.outputLimits }); }
     catch (e) { throw new HttpError(400, "BadRequest", e.message); }
 
     // Spend gate: reserve the worst case (estimated input + full output cap) before calling.
@@ -184,17 +185,20 @@ function createServer(options = {}) {
       if (!r.ok || !j) {
         const msg = redact(j ? P.providerErrorMessage(j, r.status) : `HTTP ${r.status}: malformed JSON`);
         db.recordModelCall(Object.assign(record, { status: "provider_error", httpStatus: r.status, error: msg, latencyMs: Date.now() - started, costUsd: 0 }));
-        throw new HttpError(502, "ProviderError", msg, { callId, providerStatus: r.status });
+        const extra = { callId, providerStatus: r.status };
+        if (r.status === 429) extra.retryAfterMs = P.parseRetryAfterMs(r.headers, msg, j);
+        throw new HttpError(502, "ProviderError", msg, extra);
       }
       const parsed = P.parseResponse(target.provider, j);
       let cost = parsed.usage?.providerReportedCostUsd ?? P.costUsd(price, parsed.usage), costEstimated = false;
       if (cost == null && price) { cost = worst; costEstimated = true; } // provider omitted usage: charge the worst case
       const latencyMs = Date.now() - started;
+      const rawReasoning = parsed.reasoning ? redact(parsed.reasoning) : null;
       db.recordModelCall(Object.assign(record, { modelId: parsed.modelId, responseId: parsed.responseId, usage: parsed.usage, costUsd: cost, costEstimated,
-        latencyMs, status: "ok", httpStatus: r.status, finishReason: parsed.finishReason }));
+        latencyMs, status: "ok", httpStatus: r.status, finishReason: parsed.finishReason, rawReasoning }));
       send(res, 200, { text: parsed.text, usage: parsed.usage, responseId: parsed.responseId, modelId: parsed.modelId, requestedModel: model,
         promptHash, costUsd: cost, costEstimated, priced: !!price, provider: target.provider, latencyMs, finishReason: parsed.finishReason,
-        maxOutputTokens: request.maxOutputTokens, callId, matchId, runId, via: "server-proxy", spend: spendSnapshot(matchId), raw: P.stripSecrets(j) });
+        maxOutputTokens: request.maxOutputTokens, callId, matchId, runId, rawReasoning, via: "server-proxy", spend: spendSnapshot(matchId), raw: P.stripSecrets(j) });
     } finally {
       reservations.total = Math.max(0, reservations.total - worst);
       const left = (reservations.byMatch.get(matchKey) || 0) - worst;

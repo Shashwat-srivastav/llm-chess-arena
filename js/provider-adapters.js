@@ -5,8 +5,9 @@
  * Output-limit policy (no unrestricted reasoning):
  *  - every request carries an explicit output-token cap (default 1024, hard ceiling 4096);
  *  - no adapter ever enables extended thinking; reasoning-capable models are pinned to a low effort
- *    (OpenAI o-series / gpt-5: reasoning_effort; Gemini 2.5: thinkingBudget; Gemini 3: thinkingLevel),
- *    and reasoning tokens are billed inside the same output cap.
+ *    (OpenAI o-series / gpt-5 and gpt-oss on Groq: reasoning_effort; OpenRouter: reasoning.effort;
+ *    Gemini 2.5: thinkingBudget; Gemini 3: thinkingLevel), and reasoning tokens are billed inside the
+ *    same output cap. The effort is configurable (low, medium, high, or off to omit the parameter).
  */
 (function (root, factory) {
   const api = factory();
@@ -31,7 +32,7 @@
   const OUTPUT_LIMITS = Object.freeze({
     defaultMaxOutputTokens: 1024,
     hardMaxOutputTokens: 4096,
-    openaiReasoningEffort: "low",
+    reasoningEffort: "low",         // OpenAI reasoning models and gpt-oss (Groq, OpenRouter)
     geminiThinkingBudget: 0,        // 2.5 Flash / Flash-Lite: thinking off
     geminiProThinkingBudget: 128,   // 2.5 Pro cannot turn thinking off; 128 is its minimum
     geminiThinkingLevel: "low",     // Gemini 3 family
@@ -45,6 +46,41 @@
     return Math.max(16, Math.min(wanted, l.hardMaxOutputTokens));
   }
   function isOpenAIReasoningModel(model) { return /^(o\d|gpt-5)/i.test(String(model || "")); }
+  const REASONING_EFFORTS = ["low", "medium", "high", "off"];
+  /** Reasoning effort to send for this model, or null to send no parameter. */
+  function reasoningEffortFor(provider, model, effort) {
+    if (effort === "off") return null;
+    const m = String(model || "");
+    const reasons = provider === "openai" ? isOpenAIReasoningModel(m)
+      : provider === "groq" ? /gpt-oss/i.test(m)
+      : provider === "openrouter" ? /gpt-oss/i.test(m) || /^openai\/(o\d|gpt-5)/i.test(m) : false;
+    return reasons ? effort : null;
+  }
+  /** True when the provider stopped because the output cap was reached. */
+  const isTruncated = finishReason => /^(length|max_tokens)$/i.test(String(finishReason || ""));
+
+  /** Wait hinted by a 429, in ms (null if none): Retry-After headers, Gemini retryDelay, "try again in 1m2.5s". */
+  function parseRetryAfterMs(headers, message, body) {
+    const header = name => (headers && typeof headers.get === "function" ? headers.get(name) : null);
+    const ms = Number(header("retry-after-ms") || NaN);
+    if (Number.isFinite(ms) && ms >= 0) return Math.ceil(ms);
+    const after = header("retry-after");
+    if (after) {
+      const seconds = Number(after);
+      if (Number.isFinite(seconds) && seconds >= 0) return Math.ceil(seconds * 1000);
+      const date = Date.parse(after);
+      if (!Number.isNaN(date)) return Math.max(0, date - Date.now());
+    }
+    const delay = body && body.error && Array.isArray(body.error.details) && body.error.details.map(d => d && d.retryDelay).find(Boolean);
+    const text = delay ? "retry in " + delay : String(message || "");
+    const m = text.match(/(?:try again|retry)\s+(?:in|after)\s+((?:\d+(?:\.\d+)?\s*(?:ms|h|m|s)[a-z]*\s*)+)/i);
+    if (!m) return null;
+    const unit = { ms: 1, s: 1000, m: 60000, h: 3600000 };
+    let total = 0;
+    for (const [, n, u] of m[1].matchAll(/(\d+(?:\.\d+)?)\s*(ms|h|m|s)/gi)) total += Number(n) * unit[u.toLowerCase()];
+    return Math.ceil(total);
+  }
+
   function geminiThinkingConfig(model, l) {
     const m = String(model || "").toLowerCase();
     if (/gemini-3/.test(m)) return { thinkingLevel: l.geminiThinkingLevel };
@@ -84,9 +120,13 @@
       body = { model, messages: [{ role: "system", content: system }, { role: "user", content: user }] };
       if (provider === "openai") {
         body.max_completion_tokens = maxOutputTokens; // includes reasoning tokens
-        if (isOpenAIReasoningModel(model)) body.reasoning_effort = l.openaiReasoningEffort;
       } else {
         body.max_tokens = maxOutputTokens;
+      }
+      const effort = reasoningEffortFor(provider, model, REASONING_EFFORTS.includes(opts.reasoningEffort) ? opts.reasoningEffort : l.reasoningEffort);
+      if (effort) {
+        if (provider === "openrouter") body.reasoning = { effort };
+        else body.reasoning_effort = effort;
       }
       if (provider === "openrouter") body.usage = { include: true };
     }
@@ -98,7 +138,7 @@
   /** Normalise a provider JSON body into text + usage + identifiers. */
   function parseResponse(provider, j) {
     j = j || {};
-    let text = "", usage = null, responseId = null, modelId = null, finishReason = null;
+    let text = "", usage = null, responseId = null, modelId = null, finishReason = null, reasoning = null;
     if (provider === "anthropic") {
       text = (j.content || []).filter(c => c && c.type === "text").map(c => c.text).join("\n");
       responseId = j.id || null; modelId = j.model || null; finishReason = j.stop_reason || null;
@@ -119,6 +159,9 @@
     } else {
       const choice = (j.choices || [])[0] || {};
       const content = choice.message && choice.message.content;
+      // Hidden reasoning (Groq/OpenRouter "reasoning", others "reasoning_content"); never part of the reply text.
+      const thought = choice.message && (choice.message.reasoning || choice.message.reasoning_content);
+      if (typeof thought === "string" && thought) reasoning = thought.slice(0, 20000);
       text = Array.isArray(content) ? content.map(c => (c && c.text) || "").join("\n") : (content || "");
       responseId = j.id || null; modelId = j.model || null; finishReason = choice.finish_reason || null;
       const u = j.usage;
@@ -130,7 +173,7 @@
         if (provider === "openrouter" && num(u.cost) !== null) usage.providerReportedCostUsd = u.cost;
       }
     }
-    return { text: String(text || ""), usage, responseId, modelId, finishReason };
+    return { text: String(text || ""), usage, responseId, modelId, finishReason, reasoning };
   }
 
   function providerErrorMessage(j, status) {
@@ -177,6 +220,6 @@
   }
 
   return { PROVIDER_IDS, DEFAULT_BASE_URLS, KEY_ENV_NAMES, OUTPUT_LIMITS, MODEL_NAME_RE, clampOutputTokens, isOpenAIReasoningModel,
-    buildRequest, parseResponse, providerErrorMessage, lookupPrice, costUsd, estimateInputTokens, worstCaseCostUsd,
+    REASONING_EFFORTS, reasoningEffortFor, isTruncated, parseRetryAfterMs, buildRequest, parseResponse, providerErrorMessage, lookupPrice, costUsd, estimateInputTokens, worstCaseCostUsd,
     promptHashInput, stripSecrets, redactSecrets };
 });

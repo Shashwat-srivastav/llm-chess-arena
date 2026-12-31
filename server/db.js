@@ -24,17 +24,24 @@ CREATE TABLE IF NOT EXISTS model_calls (
   model_id TEXT, response_id TEXT, prompt_hash TEXT NOT NULL, max_output_tokens INTEGER,
   input_tokens INTEGER, output_tokens INTEGER, total_tokens INTEGER, reasoning_tokens INTEGER,
   cost_usd REAL, cost_estimated INTEGER NOT NULL DEFAULT 0, latency_ms INTEGER, status TEXT NOT NULL,
-  http_status INTEGER, finish_reason TEXT, error TEXT, created_at TEXT NOT NULL);
+  http_status INTEGER, finish_reason TEXT, error TEXT, created_at TEXT NOT NULL, raw_reasoning TEXT);
 CREATE INDEX IF NOT EXISTS model_calls_match ON model_calls(match_id);
 CREATE INDEX IF NOT EXISTS model_calls_run ON model_calls(run_id);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 `;
+
+// Columns added after the first release. CREATE TABLE IF NOT EXISTS does not alter existing databases.
+function migrate(db) {
+  if (!db.prepare("PRAGMA table_info(model_calls)").all().some(c => c.name === "raw_reasoning"))
+    db.exec("ALTER TABLE model_calls ADD COLUMN raw_reasoning TEXT");
+}
 
 function openDatabase(file) {
   if (file !== ":memory:") fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
   db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;");
   db.exec(SCHEMA);
+  migrate(db);
   const now = () => new Date().toISOString();
   const parse = row => (row ? JSON.parse(row.data) : null);
 
@@ -54,7 +61,7 @@ function openDatabase(file) {
     listEvents: db.prepare("SELECT seq, data FROM events WHERE run_id = ? AND seq > ? ORDER BY seq LIMIT ?"),
     addCall: db.prepare(`INSERT INTO model_calls (id, run_id, match_id, provider, requested_model, model_id, response_id, prompt_hash,
       max_output_tokens, input_tokens, output_tokens, total_tokens, reasoning_tokens, cost_usd, cost_estimated, latency_ms, status,
-      http_status, finish_reason, error, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
+      http_status, finish_reason, error, created_at, raw_reasoning) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
     listCalls: db.prepare("SELECT * FROM model_calls WHERE (:run IS NULL OR run_id = :run) AND (:match IS NULL OR match_id = :match) ORDER BY created_at DESC LIMIT :limit"),
     spendTotal: db.prepare("SELECT COALESCE(SUM(cost_usd), 0) AS usd, COUNT(*) AS calls FROM model_calls"),
     spendMatch: db.prepare("SELECT COALESCE(SUM(cost_usd), 0) AS usd, COUNT(*) AS calls FROM model_calls WHERE match_id = ?"),
@@ -102,7 +109,7 @@ function openDatabase(file) {
       q.addCall.run(c.id, c.runId ?? null, c.matchId ?? null, c.provider, c.requestedModel ?? null, c.modelId ?? null, c.responseId ?? null,
         c.promptHash, c.maxOutputTokens ?? null, c.usage?.inputTokens ?? null, c.usage?.outputTokens ?? null, c.usage?.totalTokens ?? null,
         c.usage?.reasoningTokens ?? null, c.costUsd ?? null, c.costEstimated ? 1 : 0, c.latencyMs ?? null, c.status, c.httpStatus ?? null,
-        c.finishReason ?? null, c.error ?? null, now());
+        c.finishReason ?? null, c.error ?? null, now(), c.rawReasoning ?? null);
     },
     listModelCalls: ({ runId = null, matchId = null, limit = 500 } = {}) => q.listCalls.all({ run: runId, match: matchId, limit }),
     spend(matchId) {

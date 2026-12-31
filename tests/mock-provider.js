@@ -6,10 +6,12 @@
 //   POST /<openai|groq|mistral|openrouter|custom>/v1/chat/completions  OpenAI-compatible
 // Magic strings in the user prompt: ECHO_KEY (401 that echoes the received key, like some real
 // providers do), NO_USAGE (omit usage), REDIRECT (302 elsewhere), BIG_OUTPUT (output tokens = cap).
+// `script` is a queue of one-shot replies for chat/completions routes, used before the default reply:
+//   { status, error, headers }  an HTTP error     { text, finishReason, reasoning }  a model reply
 const http = require("node:http");
 
 function startMockProvider() {
-  const requests = [];
+  const requests = [], script = [];
   const server = http.createServer(async (req, res) => {
     const chunks = []; for await (const c of req) chunks.push(c);
     let body = {}; try { body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}"); } catch {}
@@ -36,6 +38,10 @@ function startMockProvider() {
         usageMetadata: noUsage ? undefined : { promptTokenCount: 100, candidatesTokenCount: 10, thoughtsTokenCount: 5, totalTokenCount: 115 } });
     }
     if (["openai", "groq", "mistral", "openrouter", "custom"].includes(seg)) {
+      const next = script.shift();
+      if (next?.status) return json(next.status, { error: { message: next.error || "mock error" } }, next.headers);
+      if (next) return json(200, { id: `chatcmpl-${seg}-s`, model: body.model, choices: [{ index: 0, finish_reason: next.finishReason || "stop",
+        message: { role: "assistant", content: next.text || "", reasoning: next.reasoning } }], usage: { prompt_tokens: 200, completion_tokens: 20, total_tokens: 220 } });
       const out = userText.includes("BIG_OUTPUT") ? (body.max_completion_tokens || body.max_tokens) : 20;
       return json(200, { id: `chatcmpl-${seg}-789`, object: "chat.completion", model: body.model + "-2026-12-01",
         choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: "MOVE: Nf3" } }],
@@ -45,7 +51,7 @@ function startMockProvider() {
   });
   return new Promise(resolve => server.listen(0, "127.0.0.1", () => {
     const { port } = server.address();
-    resolve({ url: `http://127.0.0.1:${port}`, port, requests, close: () => new Promise(r => server.close(r)) });
+    resolve({ url: `http://127.0.0.1:${port}`, port, requests, script, close: () => new Promise(r => server.close(r)) });
   }));
 }
 
