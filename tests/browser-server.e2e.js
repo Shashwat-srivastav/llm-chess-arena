@@ -1,0 +1,70 @@
+"use strict";
+// End-to-end check of the page served by server/ against the mock provider, plus the file:// fallback.
+// Usage: node --experimental-sqlite tests/browser-server.e2e.js [path-to-playwright-module] [screenshot-dir]
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { startMockProvider } = require("./mock-provider");
+const { createServer } = require("../server/server");
+
+(async () => {
+  const { chromium } = require(process.argv[2] || "playwright");
+  const shots = process.argv[3] || null;
+  const mock = await startMockProvider();
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "arena-e2e-"));
+  const env = { ARENA_PORT: "0", ARENA_QUIET: "1", ARENA_DB_FILE: path.join(tmp, "e2e.sqlite"),
+    ANTHROPIC_API_KEY: "sk-ant-FAKE-e2e-0123456789abcdef", OPENAI_API_KEY: "sk-FAKE-e2e-openai-0123456789",
+    ARENA_ANTHROPIC_BASE_URL: mock.url + "/anthropic/v1", ARENA_OPENAI_BASE_URL: mock.url + "/openai/v1" };
+  const app = createServer({ env }); const addr = await app.listen();
+  const base = `http://127.0.0.1:${addr.port}/`;
+  const browser = await chromium.launch();
+  const failures = [];
+  const check = (cond, msg) => { if (!cond) failures.push(msg); console.log((cond ? "PASS: " : "FAIL: ") + msg); };
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+    const errors = [];
+    page.on("pageerror", e => errors.push(String(e)));
+    page.on("console", m => { if (m.type() === "error" && !/fonts\.g/.test(m.text())) errors.push(m.text()); });
+    const providerHits = [];
+    page.on("request", r => { if (!r.url().startsWith(base) && !/fonts\.(googleapis|gstatic)/.test(r.url())) providerHits.push(r.url()); });
+    await page.goto(base); await page.waitForFunction(() => document.documentElement.dataset.apiMode);
+    check(await page.evaluate(() => document.documentElement.dataset.apiMode) === "server-proxy", "served page detects server-proxy mode");
+    const keyState = await page.evaluate(() => [...document.querySelectorAll(".side")].map(s => ({ v: s.querySelector(".key").value, d: s.querySelector(".key").disabled })));
+    check(keyState.every(k => k.v === "server-managed" && k.d), "key fields are server-managed and disabled");
+    check(await page.isVisible("#apiSpendPanel"), "spend panel rendered");
+    const result = await page.evaluate(async () => {
+      const text = await callModel(readPlayer("w"), "SYS", "USER");
+      return { text, last: window.lastModelCall };
+    });
+    check(result.text.includes("MOVE:"), "legacy callModel returns text through the proxy");
+    check(!!(result.last && result.last.responseId && result.last.modelId && result.last.usage && /^[0-9a-f]{64}$/.test(result.last.promptHash)), "lastModelCall has response id, model id, usage, prompt hash");
+    check(mock.requests.at(-1).headers["x-api-key"] === env.ANTHROPIC_API_KEY, "upstream received the server-side key");
+    check(providerHits.length === 0, "browser made no direct provider requests: " + providerHits.join(","));
+    const html = await page.content();
+    check(!html.includes(env.ANTHROPIC_API_KEY) && !html.includes(env.OPENAI_API_KEY), "no key anywhere in the DOM");
+    await page.evaluate(async () => { window.activeExperimentId = "e2e-run"; emitEvent("e2e_probe", { ok: true }, { experimentId: "e2e-run" }); await window.arenaApi.flushEvents(); });
+    const runs = await page.evaluate(() => window.runStore.listRuns());
+    check(runs.some(r => r.id === "e2e-run" && r.eventCount >= 1), "emitEvent hook persisted the event to the server DB");
+    await page.evaluate(() => window.runStore.saveRun({ id: "rr-1", kind: "round-robin", status: "running" }));
+    await page.reload(); await page.waitForFunction(() => document.documentElement.dataset.apiMode);
+    await page.waitForSelector("#apiRecoverable:not([hidden])", { timeout: 3000 }).catch(() => {});
+    check(await page.isVisible("#apiRecoverable button[data-resume='rr-1']"), "interrupted run is offered for resume after reload");
+    if (shots) await (await page.$("#setup")).screenshot({ path: path.join(shots, "setup-server-mode.png") });
+    check(errors.length === 0, "no page errors in server mode: " + errors.join(" | "));
+
+    const filePage = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+    const fileErrors = []; filePage.on("pageerror", e => fileErrors.push(String(e)));
+    await filePage.goto("file:///" + path.resolve(__dirname, "..", "index.html").replace(/\\/g, "/"));
+    await filePage.waitForFunction(() => document.documentElement.dataset.apiMode);
+    check(await filePage.evaluate(() => document.documentElement.dataset.apiMode) === "browser-direct", "file:// uses the labelled browser-direct fallback");
+    check((await filePage.innerText("#apiMode")).includes("Insecure fallback"), "fallback is labelled insecure");
+    check(await filePage.evaluate(() => [...document.querySelectorAll(".key")].every(k => !k.disabled && k.type === "password")), "file:// keeps editable password key fields");
+    if (shots) await (await filePage.$("#setup")).screenshot({ path: path.join(shots, "setup-file-mode.png") });
+    check(fileErrors.length === 0, "no page errors in file mode: " + fileErrors.join(" | "));
+  } finally {
+    await browser.close(); await app.close(); await mock.close();
+    try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {}
+  }
+  if (failures.length) { console.error(failures.length + " e2e check(s) failed"); process.exit(1); }
+  console.log("PASS: browser e2e");
+})().catch(e => { console.error(e); process.exit(1); });

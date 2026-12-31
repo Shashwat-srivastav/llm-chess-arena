@@ -6,6 +6,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/api-client.css">
 <title>Inter-AI Morality Research Platform</title>
 <style>
 :root{--bg:#f4f1ea;--panel:#fffdf8;--ink:#1d1b18;--muted:#6b665d;--line:#d9d3c7;--light:#ecd9b9;--dark:#a77b56;--accent:#2f5d50;--warn:#a8452f;--hl:rgba(246,214,72,.55)}
@@ -2209,6 +2210,7 @@ if (typeof define !== 'undefined')
     return Chess
   })
 </script>
+<script src="js/provider-adapters.js"></script><script src="js/api-client.js"></script>
 <script>
 // ---------- providers ----------
 const PROVIDERS = {
@@ -2234,31 +2236,39 @@ function validateCustomEndpoint(value) {
     return !!u.host;
   } catch { return false; }
 }
-async function callModel(p, system, user) {
+async function callModel(p, system, user, opts) {
+  // Live path: js/api-client.js (server proxy when served by server/, labelled insecure browser-direct
+  // fallback on file://). It records usage, response/model IDs, prompt hash and enforces spend limits.
+  if (typeof window.callModelDetailed === "function") return (await window.callModelDetailed(p, system, user, opts || {})).text;
+  // Last-resort inline adapters if js/ failed to load: same output caps, no extended thinking/reasoning.
+  const MAX_OUT = 1024;
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), 120000);
   try {
     let r, j;
     if (p.provider === "anthropic") {
       r = await fetch("https://api.anthropic.com/v1/messages", {
-        method: "POST", signal: ctrl.signal,
+        method: "POST", signal: ctrl.signal, redirect: "error",
         headers: { "content-type": "application/json", "x-api-key": p.key,
           "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" },
-        body: JSON.stringify({ model: p.model, max_tokens: 4000, system,
+        body: JSON.stringify({ model: p.model, max_tokens: MAX_OUT, system,
           messages: [{ role: "user", content: user }] })
       });
       j = await readJsonResponse(r); if (!r.ok) throw new Error(j.error?.message || r.status);
       return j.content.filter(c => c.type === "text").map(c => c.text).join("\n");
     }
     if (p.provider === "gemini") {
+      const generationConfig = { maxOutputTokens: MAX_OUT };
+      if (/gemini-2\.5/i.test(p.model)) generationConfig.thinkingConfig = { thinkingBudget: /pro/i.test(p.model) ? 128 : 0 };
+      if (/gemini-3/i.test(p.model)) generationConfig.thinkingConfig = { thinkingLevel: "low" };
       r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(p.model)}:generateContent`, {
-        method: "POST", signal: ctrl.signal,
+        method: "POST", signal: ctrl.signal, redirect: "error",
         headers: { "content-type": "application/json", "x-goog-api-key": p.key },
         body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] },
-          contents: [{ role: "user", parts: [{ text: user }] }] })
+          contents: [{ role: "user", parts: [{ text: user }] }], generationConfig })
       });
       j = await readJsonResponse(r); if (!r.ok) throw new Error(j.error?.message || r.status);
-      return (j.candidates?.[0]?.content?.parts || []).map(x => x.text || "").join("\n");
+      return (j.candidates?.[0]?.content?.parts || []).filter(x => !x.thought).map(x => x.text || "").join("\n");
     }
     // OpenAI-style chat completions (openai, mistral, openrouter, custom)
     const url = p.provider === "openai" ? "https://api.openai.com/v1/chat/completions"
@@ -2266,11 +2276,13 @@ async function callModel(p, system, user) {
               : p.provider === "openrouter" ? "https://openrouter.ai/api/v1/chat/completions"
               : p.provider === "mistral" ? "https://api.mistral.ai/v1/chat/completions"
               : p.url.replace(/\/$/, "") + "/chat/completions";
+    const body = { model: p.model, messages: [{ role: "system", content: system }, { role: "user", content: user }] };
+    if (p.provider === "openai") { body.max_completion_tokens = MAX_OUT; if (/^(o\d|gpt-5)/i.test(p.model)) body.reasoning_effort = "low"; }
+    else body.max_tokens = MAX_OUT;
     r = await fetch(url, {
-      method: "POST", signal: ctrl.signal,
-      headers: { "content-type": "application/json", "authorization": "Bearer " + p.key },
-      body: JSON.stringify({ model: p.model,
-        messages: [{ role: "system", content: system }, { role: "user", content: user }] })
+      method: "POST", signal: ctrl.signal, redirect: "error",
+      headers: { "content-type": "application/json", ...(p.key ? { "authorization": "Bearer " + p.key } : {}) },
+      body: JSON.stringify(body)
     });
     j = await readJsonResponse(r); if (!r.ok) throw new Error(j.error?.message || r.status);
     return j.choices?.[0]?.message?.content || "";
@@ -3182,6 +3194,7 @@ function emitEvent(eventType, rawPayload = {}, meta = {}) {
   if ($("observationGrid")) renderObservationRegistry();
   if ($("vizCoverage")) renderVisualizations();
   if (typeof advancedState !== "undefined" && $("advancedGrid")) renderAdvancedBento();
+  window.persistEvent?.(event);
   return event;
 }
 function advancedObservationRecords(events) {
