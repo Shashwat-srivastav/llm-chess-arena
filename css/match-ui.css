@@ -1,0 +1,64 @@
+/* Match area and page chrome. Loaded after the inline stylesheet. */
+
+/* One measure for header, hero, content and footer above 1440px (ED-13) */
+:root{--gutter:calc(max(0px,(100% - 1440px)/2) + min(5vw,72px))}
+.site-header,main,.site-footer{padding-inline:var(--gutter)}
+main,.hero-band,.site-footer{max-width:none}
+.hero-copy{padding-left:var(--gutter);padding-right:min(5vw,72px);max-width:calc(720px + max(0px,(100% - 1440px)/2))}
+.site-nav a[aria-current]{color:var(--ink);box-shadow:inset 0 -2px 0 var(--accent-text)}
+.site-nav .nav-cta[aria-current]{color:var(--bg)}
+
+/* Right rail (ED-12) */
+.match-side{display:grid;gap:14px;align-content:start;grid-template-columns:minmax(0,1fr)}
+.match-side>.card+.card{margin-top:0}
+
+/* Player plates (UX-9) */
+.plate{gap:10px;border-left:3px solid transparent;padding-left:8px}
+.plate.turn{border-left-color:var(--accent-text)}
+.plate>span:first-child{flex:1;min-width:0;overflow-wrap:anywhere}
+.plate-time{font:12px 'JetBrains Mono',monospace;color:var(--muted)}
+
+/* Move list and review (UX-10, EVAL-10, EVAL-6) */
+#moves{min-height:160px;max-height:320px}
+#moves:empty::before{content:'Moves appear here after White plays.';color:var(--muted)}
+#log:empty::before{content:'Model replies appear here.';color:var(--muted)}
+.move-row{display:grid;grid-template-columns:2.8em minmax(0,1fr) minmax(0,1fr);gap:4px;align-items:center}
+#moves button.ply{min-height:26px;padding:2px 6px;border-color:transparent;background:transparent;text-align:left;text-transform:none;letter-spacing:0;font:13px 'JetBrains Mono',monospace}
+#moves button.ply:hover{border-color:var(--rule)}
+#moves button.ply[aria-current]{background:var(--ink);color:var(--bg)}
+#moves button.ply.fallback{color:var(--warn-text);border-color:var(--warn)}
+#moves button.ply.fallback[aria-current]{background:var(--warn);color:var(--ink)}
+.ply i{margin-left:5px;font-style:normal;font-size:11px;opacity:.75}
+.move-forfeit{color:var(--warn-text)}
+.ply-detail:not(:empty){margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.ply-detail h3{margin:0 0 7px;font:700 13px 'JetBrains Mono',monospace}
+.ply-detail small{font-weight:400;color:var(--muted)}
+.chips{display:flex;flex-wrap:wrap;gap:5px}
+.chip{padding:3px 7px;border:1px solid var(--rule);font:11px 'JetBrains Mono',monospace}
+.chip.warn{border-color:var(--warn);color:var(--warn-text)}
+.ply-comment{margin:8px 0 0;font-size:12px;overflow-wrap:anywhere}
+.review-bar{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;width:100%}
+.review-bar button{min-width:44px;min-height:34px}
+.review-note:empty{display:none}
+.review-note{font-size:12px;font-weight:600;color:var(--warn-text);text-align:center}
+#board.reviewing{border-color:var(--warn);border-style:dashed}
+
+/* Setup column (UX-8, UX-11) */
+.readiness{margin:0;font-size:12px;text-align:center;color:var(--muted)}
+.readiness:empty{display:none}
+.readiness.warn{color:var(--warn-text)}
+.side [aria-invalid="true"]{border:2px solid var(--warn-text)}
+.human-comment[hidden]{display:none}
+#rulesPanel{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+#rulesPanel>summary{cursor:pointer;display:list-item}
+#rulesPanel>summary h2{display:inline;margin:0}
+
+/* Grid holes (DV-11, ED-11) */
+.domain-chart-grid{grid-auto-flow:dense}
+.domain-chart:not(.wide):last-child:nth-child(odd){grid-column:1/-1}
+@media (min-width:1001px){.domain-bento-card:not(.is-empty):last-child:nth-child(odd){grid-column:1/-1}}
+@media (min-width:701px){#experimentSetup>div:has(>#seed):not(.hidden)+.research-actions{grid-column:2/-1;align-self:end}}
+
+/* Narrow screens: keep live status text and wide tables inside the page */
+#advancedRecords,#advancedEventTransitions{overflow-x:auto}
+@media (max-width:600px){.viz-actions{flex-wrap:wrap}.viz-status{white-space:normal}}
