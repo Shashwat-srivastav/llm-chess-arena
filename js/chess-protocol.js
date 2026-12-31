@@ -120,7 +120,9 @@
   }
 
   // ---------- rate limits ----------
-  const rateLimited = e => e?.status === 429 || e?.providerStatus === 429;
+  // Transient provider failures worth waiting out: rate limits (429) and overloads (500/503/529, e.g. Gemini "high demand").
+  // In proxy mode e.status is the proxy's 502 and the provider's own code is e.providerStatus.
+  const rateLimited = e => { const code = e?.providerStatus ?? e?.status; return [429, 500, 503, 529].includes(code) || /high demand|overloaded|temporarily unavailable/i.test(e?.message || ""); };
   // The provider's hint if there is one, else exponential backoff; capped, plus up to 1 s of jitter.
   const rateWaitMs = (e, n) => Math.min(MAX_RATE_WAIT_MS, e.retryAfterMs ?? 5000 * 2 ** (n - 1)) + 250 + Math.floor(Math.random() * 750);
   /** Show a countdown; false if the match was reset or stopped meanwhile. */

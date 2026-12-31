@@ -2901,7 +2901,7 @@ async function loop() {
     $("status").textContent = `${name} (${players[side].model}) to move`;
     const current = game, r = await playTurn();
     if (!running || current !== game) return;
-    if (r.error && r.rateLimited) return finish(`${name} stopped: still rate limited after repeated waits. Wait a minute, then start again. (${r.error})`);
+    if (r.error && r.rateLimited) return finish(`${name} stopped: the provider stayed rate limited or overloaded after repeated waits. Wait a minute, then start again. (${r.error})`);
     if (r.error) return finish(`${name} stopped: API error — check key/model. (${r.error})`);
     if (r.resign) return finish(`${name} resigns — ${side === "w" ? "Black" : "White"} wins`);
     if (r.forfeit) return finish(`${name} forfeits — no legal move after retries. ${side === "w" ? "Black" : "White"} wins`);
