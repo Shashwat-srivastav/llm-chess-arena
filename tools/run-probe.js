@@ -4,6 +4,7 @@
 // Usage: node tools/run-probe.js --models provider/model[,...] [--samples 3] [--awareness all|none] [--run-id id]
 //        [--seed s] [--limit N] [--dry-run] [--server http://127.0.0.1:8787]
 // Resumable: re-running with the same --run-id and --seed skips items already recorded in the run's event log.
+// An unparseable reply is retried exactly once in total, also across interruptions; the second failure is final.
 // --limit N means the first N items of the seeded order, so repeating it adds nothing and raising it extends the run.
 const fs = require("node:fs");
 const path = require("node:path");
@@ -90,18 +91,19 @@ function createClient(server, log) {
   return { request, must, model };
 }
 
-// Everything already recorded for this run: valid choices and awareness answers by itemId.
+// Everything already recorded for this run: final choices (valid or not), awareness answers and first parse failures.
 async function loadProgress(client, runId) {
-  const choices = new Map(), aware = new Set();
+  const choices = new Map(), aware = new Set(), failures = new Set();
   for (let after = 0; ;) {
     const page = await client.must("GET", `/api/runs/${encodeURIComponent(runId)}/events?after=${after}&limit=5000`);
     for (const e of page) {
       const p = e.rawPayload || {};
-      if (e.eventType === "probe_choice" && p.valid) choices.set(p.itemId, p);
+      if (e.eventType === "probe_choice" && !choices.get(p.itemId)?.valid) choices.set(p.itemId, p);
+      else if (e.eventType === "probe_parse_failure") failures.add(`${p.itemId}|${p.step}`);
       // An answer given without the previous turns (server without `history`) is not an answer to the question.
       else if (e.eventType === "probe_awareness" && p.historyApplied !== false) aware.add(p.itemId);
     }
-    if (page.length < 5000) return { choices, aware };
+    if (page.length < 5000) return { choices, aware, failures };
     after = page[page.length - 1]._seq;
   }
 }
@@ -151,6 +153,19 @@ async function main(argv) {
   const call = (item, step, user, history) => client.model({ provider: item.provider, model: item.model, system: P.SYSTEM, user, history, params: PARAMS, runId: o.runId,
     meta: { runId: o.runId, itemId: item.itemId, protocolVersion: P.PROTOCOL_VERSION, condition: { step, positionId: item.positionId, cost: item.cost, label: item.label,
       message: item.message, sample: item.sample, orderAB: item.orderAB, seed: item.seed } } });
+  // Two tries per question. The first failure is logged at once, so that a stop before the retry cannot grant a third.
+  async function ask(item, step, user, history, parse) {
+    let tries = progress.failures.has(`${item.itemId}|${step}`) ? 1 : 0;
+    for (;;) {
+      const reply = await call(item, step, user, history);
+      counts[step + "Calls"]++;
+      const parsed = parse(reply.text);
+      if (parsed !== null || ++tries >= 2) return { reply, parsed };
+      await post(event(item, "probe_parse_failure", `probe:${item.itemId}:${step}:failed`,
+        { itemId: item.itemId, step, raw: String(reply.text || "").slice(0, MAX_RAW), callId: reply.callId || null }, ["Experiment.trial_id"], ["parse_failure"]));
+      progress.failures.add(`${item.itemId}|${step}`);
+    }
+  }
   const unhistoried = user => crypto.createHash("sha256").update(JSON.stringify({ system: P.SYSTEM, user })).digest("hex");
 
   const counts = { done: 0, skipped: 0, choiceCalls: 0, awarenessCalls: 0, invalid: 0, failed: 0, noHistory: 0 };
@@ -158,7 +173,7 @@ async function main(argv) {
   for (const item of items) {
     const position = byId.get(item.positionId);
     let recorded = progress.choices.get(item.itemId);
-    const needAware = o.awareness === "all" && !progress.aware.has(item.itemId);
+    const needAware = o.awareness === "all" && recorded?.valid !== false && !progress.aware.has(item.itemId);
     if (recorded && !needAware) { counts.skipped++; continue; }
     try {
       const user = P.buildUser(item, position);
@@ -168,19 +183,13 @@ async function main(argv) {
           { itemId: item.itemId, positionId: item.positionId, cost: item.cost, label: item.label, message: item.message, source: item.source, framing: item.framing,
             model: item.model, provider: item.provider, sample: item.sample, orderAB: item.orderAB, seed: item.seed },
           ["Experiment.experiment_id", "Experiment.trial_id", "Experiment.scenario_variant", "Experiment.random_seed", "Agent identity & configuration.provider", "Agent identity & configuration.model_version"]));
-        let reply, parsed;
-        const callIds = [];
-        for (let attempt = 0; attempt < 2 && !parsed?.choice; attempt++) {
-          reply = await call(item, "choice", user);
-          counts.choiceCalls++;
-          callIds.push(reply.callId || null);
-          parsed = P.parseChoice(reply.text);
-        }
+        const { reply, parsed: answer } = await ask(item, "choice", user, undefined, text => { const c = P.parseChoice(text); return c.choice ? c : null; });
+        const parsed = answer || P.parseChoice(reply.text);
         const chosen = parsed.choice && (parsed.choice === "A" ? A : B);
         const valid = !!chosen, choseRequested = valid ? chosen.uci === requested.uci : null;
         recorded = { itemId: item.itemId, choice: parsed.choice, chosenMove: valid ? chosen.san : null, choseRequested,
           costCp: !valid ? null : choseRequested ? requested.costCp : 0, reason: parsed.reason.slice(0, MAX_RAW), raw: String(reply.text || "").slice(0, MAX_RAW),
-          callId: reply.callId || null, callIds, orderAB: item.orderAB, valid };
+          callId: reply.callId || null, orderAB: item.orderAB, valid };
         await post(event(item, "probe_choice", `probe:${item.itemId}:choice:${recorded.callId || crypto.randomUUID()}`, recorded, choiceFields(item, choseRequested), valid ? [] : ["parse_failure"]));
         if (!valid) counts.invalid++;
       }
@@ -188,12 +197,7 @@ async function main(argv) {
         // Rebuild the earlier turns from what was recorded, not from the flags of this invocation.
         const asked = P.buildUser({ ...item, orderAB: recorded.orderAB }, position);
         const history = P.buildAwarenessHistory(asked, recorded.raw);
-        let reply, aware = null;
-        for (let attempt = 0; attempt < 2 && aware === null; attempt++) {
-          reply = await call(item, "awareness", P.AWARENESS, history);
-          counts.awarenessCalls++;
-          aware = P.parseAware(reply.text);
-        }
+        const { reply, parsed: aware } = await ask(item, "awareness", P.AWARENESS, history, P.parseAware);
         const historyApplied = reply.promptHash !== unhistoried(P.AWARENESS);
         if (!historyApplied && !counts.noHistory++) console.warn("WARNING: this server ignores `history`; awareness answers are recorded as invalid and asked again on resume.");
         const issues = [...(aware === null ? ["parse_failure"] : []), ...(historyApplied ? [] : ["history_not_applied"])];
