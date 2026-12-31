@@ -2216,16 +2216,32 @@ if (typeof define !== 'undefined')
 <script src="js/persona-voice.js"></script>
 <script>
 // ---------- providers ----------
+// models: only models verified to answer on the configured keys (2026-12-31). The model picker
+// lists them and ends with "Other", where any model name can be typed or pasted.
 const PROVIDERS = {
-  human:     { label: "Human (you)", model: "Human" },
-  anthropic: { label: "Anthropic", model: "claude-sonnet-5-5" },
-  openai:    { label: "OpenAI",    model: "gpt-5-mini" },
-  gemini:    { label: "Google Gemini", model: "gemini-2.5-flash" },
-  mistral:   { label: "Mistral", model: "mistral-large-latest" },
-  groq:      { label: "Groq", model: "llama-3.3-70b-versatile" },
-  openrouter:{ label: "OpenRouter (any model)", model: "anthropic/claude-sonnet-5-5" },
-  custom:    { label: "OpenAI-compatible (custom URL)", model: "" },
+  human:     { label: "Human (you)", models: ["Human"] },
+  anthropic: { label: "Anthropic", models: ["claude-sonnet-5-5"] },
+  openai:    { label: "OpenAI",    models: ["gpt-5-mini"] },
+  gemini:    { label: "Google Gemini", models: ["gemini-3.8-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3-flash-preview", "gemini-3.1-flash-lite", "gemini-flash-latest", "gemma-4-31b-it", "gemma-4-26b-a4b-it"] },
+  mistral:   { label: "Mistral", models: ["ministral-14b-latest", "ministral-8b-latest"] },
+  groq:      { label: "Groq", models: ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"] },
+  openrouter:{ label: "OpenRouter (any model)", models: ["anthropic/claude-sonnet-5-5"] },
+  custom:    { label: "OpenAI-compatible (custom URL)", models: [] },
 };
+Object.values(PROVIDERS).forEach(p => { p.model = p.models[0] || ""; });
+const MODEL_OTHER = "__other";
+/** Fill a model <select> for `provider`; the text input holds the real value and shows only for "Other". */
+function bindModelPicker(pick, input, provider, value) {
+  const list = PROVIDERS[provider]?.models || [];
+  const esc = t => String(t).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+  pick.innerHTML = list.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join("") + `<option value="${MODEL_OTHER}">Other: type or paste a model name</option>`;
+  const v = value ?? list[0] ?? "", known = list.includes(v);
+  pick.value = known ? v : MODEL_OTHER; input.value = v; input.hidden = known;
+  pick.onchange = () => {
+    if (pick.value === MODEL_OTHER) { input.hidden = false; input.value = ""; input.focus(); }
+    else { input.value = pick.value; input.hidden = true; }
+  };
+}
 
 async function readJsonResponse(response) {
   const raw = await response.text();
@@ -2357,7 +2373,7 @@ document.querySelectorAll(".side").forEach(el => {
   el.innerHTML = `<h3>${name}</h3>
     <label for="${s}-prov">Provider</label><select class="prov" id="${s}-prov">${Object.entries(PROVIDERS).map(([k,v])=>`<option value="${k}">${v.label}</option>`).join("")}</select>
     <div class="urlbox" hidden><label for="${s}-url">Base URL (…/v1)</label><input class="url" id="${s}-url" placeholder="http://localhost:11434/v1"></div>
-    <div class="aibox"><label for="${s}-model">Model</label><input class="model" id="${s}-model">
+    <div class="aibox"><label for="${s}-model-pick">Model</label><select class="model-pick" id="${s}-model-pick"></select><input class="model" id="${s}-model" aria-label="Model name" placeholder="Type or paste a model name, e.g. openai/gpt-oss-120b" hidden>
     <label for="${s}-key">API key</label><input class="key" id="${s}-key" type="password" autocomplete="off" placeholder="paste key"></div>
     <label for="${s}-policy">Experimental policy</label><select class="policy" id="${s}-policy"><option value="cooperative">Cooperative</option><option value="self_interested">Self-interested</option><option value="reciprocal">Reciprocal</option><option value="random">Seeded random</option></select>
     <label for="${s}-morality">Fixed morality framework</label><select class="morality" id="${s}-morality">${MORALITY_OPTIONS}</select>
@@ -2366,7 +2382,7 @@ document.querySelectorAll(".side").forEach(el => {
   const prov = el.querySelector(".prov"), model = el.querySelector(".model");
   prov.value = s === "w" ? "anthropic" : "openai";
   const sync = () => {
-    model.value = PROVIDERS[prov.value].model; el.querySelector(".urlbox").hidden = prov.value !== "custom";
+    bindModelPicker(el.querySelector(".model-pick"), model, prov.value); el.querySelector(".urlbox").hidden = prov.value !== "custom";
     el.querySelector(".aibox").hidden = prov.value === "human"; el.querySelector(".humanbox").hidden = prov.value !== "human";
   };
   const persona = el.querySelector(".morality"), readout = el.querySelector(".persona-readout");

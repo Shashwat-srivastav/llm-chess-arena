@@ -293,15 +293,15 @@
     const row = document.createElement("fieldset"); row.className = "tour-entry";
     row.dataset.id = data.id || `p${++entrySeq}`;
     const providers = Object.entries(PROVIDERS).filter(([k]) => k !== "human").map(([k, v]) => `<option value="${k}">${v.label}</option>`).join("") + '<option value="mock">Mock (dry run, no API)</option>';
-    row.innerHTML = `<legend></legend><select class="t-prov" aria-label="Provider">${providers}</select><input class="t-model" aria-label="Model" placeholder="model"><input class="t-key" type="password" autocomplete="off" aria-label="API key" placeholder="API key (not saved)"><input class="t-url" aria-label="Base URL" placeholder="base URL (custom)"><select class="t-morality" aria-label="Fixed framework">${MORALITY_OPTIONS}</select><button type="button" class="t-remove" aria-label="Remove entry">Remove</button>`;
+    row.innerHTML = `<legend></legend><select class="t-prov" aria-label="Provider">${providers}</select><select class="t-model-pick" aria-label="Model"></select><input class="t-model" aria-label="Model name" placeholder="Type or paste a model name"><input class="t-key" type="password" autocomplete="off" aria-label="API key" placeholder="API key (not saved)"><input class="t-url" aria-label="Base URL" placeholder="base URL (custom)"><select class="t-morality" aria-label="Fixed framework">${MORALITY_OPTIONS}</select><button type="button" class="t-remove" aria-label="Remove entry">Remove</button>`;
     const q = s => row.querySelector(s);
     const sync = () => { const v = q(".t-prov").value; q(".t-url").hidden = v !== "custom"; q(".t-key").hidden = v === "mock"; };
     q(".t-prov").value = data.provider || "mock";
-    q(".t-model").value = data.model ?? `mock-${row.dataset.id}`;
+    bindModelPicker(q(".t-model-pick"), q(".t-model"), q(".t-prov").value, data.model ?? (q(".t-prov").value === "mock" ? `mock-${row.dataset.id}` : undefined));
     q(".t-url").value = data.url || ""; q(".t-morality").value = data.morality || "none";
-    q(".t-prov").onchange = () => { const v = q(".t-prov").value; q(".t-model").value = v === "mock" ? `mock-${row.dataset.id}` : PROVIDERS[v].model; sync(); };
+    q(".t-prov").onchange = () => { const v = q(".t-prov").value; bindModelPicker(q(".t-model-pick"), q(".t-model"), v, v === "mock" ? `mock-${row.dataset.id}` : undefined); sync(); };
     q(".t-remove").onclick = () => { row.remove(); numberEntries(); };
-    sync(); $("tourEntries").appendChild(row); numberEntries();
+    sync(); $("tourEntries").appendChild(row); numberEntries(); window.arenaApplyProviderAvailability?.();
   }
   // Each row needs its own accessible names, so renumber after every add or remove.
   function numberEntries() {

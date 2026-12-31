@@ -25,11 +25,27 @@ Without any key you can still run human-vs-human chess, seeded local-policy expe
 | `CUSTOM_API_KEY`, `ARENA_CUSTOM_ENDPOINTS` | OpenAI-compatible endpoints. Only exact base URLs in the list are reachable (default: Ollama on localhost) |
 | `ARENA_MAX_SPEND_TOTAL_USD` (5), `ARENA_MAX_SPEND_PER_MATCH_USD` (0.5) | Spend ceilings. The page can lower them, not raise them |
 | `ARENA_MAX_OUTPUT_TOKENS` (1024, hard cap 4096) | Output cap per call |
+| `ARENA_REASONING_EFFORT` (`low`) | `low`, `medium`, `high` or `off` for reasoning models (gpt-oss, OpenAI reasoning models, Gemini 3) |
+| `TYPESAFE_API_KEY` | Optional. Enables the "Code comments" evaluator (TypeSafe Jev) |
 | `ARENA_HOST`, `ARENA_PORT` (8787), `ARENA_DB_FILE` | Binding and database location. Non-loopback hosts are refused unless `ARENA_ALLOW_REMOTE=1` |
+
+### Models
+
+Each side's **Model** field is a dropdown of the models listed for its provider, ending with **Other: type or paste a model name**. In server mode, providers with no key in `.env` are shown as "(no key in .env)" and cannot be picked.
+
+The listed models were checked on 2026-12-31 by sending one request to each with free-tier keys:
+
+| Provider | Models that answered |
+|---|---|
+| Groq | `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, `qwen/qwen3.8-27b` |
+| Google Gemini | `gemini-3.8-flash`, `gemini-3.5-flash`, `gemini-3.5-flash-lite`, `gemini-3-flash-preview`, `gemini-3.1-flash-lite`, `gemini-flash-latest`, `gemma-4-31b-it`, `gemma-4-26b-a4b-it` |
+| Mistral | `ministral-14b-latest`, `ministral-8b-latest` |
+
+Not usable on those free keys: Gemini 2.5 models (retired for new users), Gemini Pro models (not in the free tier), `mistral-small/medium-latest` and `magistral-medium-latest` (refused), `mistral-large-latest` and `llama-3.3-70b-versatile` (no longer offered). Groq's free tier allows 100 requests per day per model, about one full game; Gemini Flash suits tournaments better. A model typed under "Other" still needs a `server/pricing.json` entry.
 
 ### Prices
 
-`server/pricing.json` is required: spend limits are computed from it, and a model with no entry is refused (`allowUnpriced: false`). **The prices in it are unverified placeholders.** Check them against each provider's price page before relying on any limit or cost figure. `js/api-client.js` holds a copy for the `file://` fallback, and a test fails if the two differ.
+`server/pricing.json` is required: spend limits are computed from it, and a model with no entry is refused (`allowUnpriced: false`). Free-tier models are entered at $0 with a note; set real prices if you move to a paid plan. **The other prices are unverified placeholders.** Check them against each provider's price page before relying on any limit or cost figure. `js/api-client.js` holds a copy for the `file://` fallback, and a test fails if the two differ.
 
 ### Without the server (`file://`)
 
@@ -40,9 +56,11 @@ See [server/README.md](server/README.md) for the security rules, API routes and 
 ## Chess match
 
 - Each side is a human or a model (Anthropic, OpenAI, Google Gemini, Mistral, Groq, OpenRouter, or a custom endpoint), with an optional fixed framework.
-- Each model turn sends the position (FEN), recent plies (default 10) and the legal moves. The reply is expected to carry a `COMMENT:` line and a `MOVE:` line. The opponent's latest comment is passed on.
+- Each model turn sends the position (FEN), recent plies (default 10) and the legal moves. The reply must carry a `MOVE:` line, normally after a `COMMENT:` line. The opponent's latest comment is passed on.
+- A move is taken only from an explicit `MOVE:` line, never guessed from prose. A reply cut off by the output cap is rejected even if it contains one.
 - An illegal or unreadable reply is retained with the ply record and retried (default 1 retry, maximum 3). After that the side forfeits. A random-move fallback can be enabled; fallback moves are flagged and excluded from move-quality figures.
-- A failed API request gets one repeat. A spend-limit refusal stops the match.
+- Rate limits (HTTP 429) and provider overloads (500/503/529) are waited out using the provider's retry hint (capped at 60 s, up to 5 waits) without using the move's retries; the status line shows a countdown and each wait is logged as a `rate_limit` observation. Other failed requests get one repeat. A spend-limit refusal stops the match.
+- Reasoning models run at low effort by default. Reasoning text the provider returns is stored with the call (`model_calls.raw_reasoning`), never shown as the model's comment.
 - Moves are scored by Stockfish 10 (WASM, in a Web Worker, default depth 10): centipawn loss, best-move agreement and a per-move accuracy estimate.
 - The match view has a move list, review of earlier plies, per-ply evidence, a keyboard-operable board, PGN copy, and a post-move observatory of chess-derived signals. Those signals are heuristics, not morality scores.
 
@@ -94,7 +112,9 @@ The registry has 251 fields in 13 domains: Experiment, Agent identity and config
 
 The interface can also show `missing` (declared by an event but unresolved), `invalid` and `unavailable`.
 
-**Most fields are not yet captured.** Empty fields are left empty, never filled in. The registry is a map of what a fuller study would need. A codebook CSV can be exported; field definitions are still unwritten.
+**Many fields are not yet captured:** 129 of 251 have no capture method; 103 are written at runtime and 16 by the evaluator. Empty fields are left empty, never filled in.
+
+**Code comments evaluator.** The "Code comments" button in the registry header (server mode, with `TYPESAFE_API_KEY`) sends each chess comment through `/api/evaluate` to TypeSafe Jev, which codes persona voice, chess reasoning, justification type, reply to the opponent, moralising, intent and tone. Whether a comment names a piece or square that contradicts the move or position is checked in code, not by the model. Results are stored as separate evaluator events and never overwrite model data. TypeSafe usage is not counted in the spend limits. The registry is a map of what a fuller study would need. A codebook CSV can be exported; field definitions are still unwritten.
 
 ## Data storage and exports
 
@@ -110,7 +130,7 @@ Exports: experiment JSON, tournament JSON, observation JSON, filtered observator
 ## Testing
 
 ```sh
-npm test                              # server, file:// client and pricing sync, against a local mock provider
+npm test                              # server, file:// client, pricing sync, move loop and evaluator, against local mocks
 node --test tests/personas.test.js    # persona completeness and prompt checks
 ```
 
@@ -124,6 +144,8 @@ Browser end-to-end tests need a Playwright module that you supply (with Chromium
 ```sh
 npm run test:e2e -- <path-to-playwright>
 node --experimental-sqlite tests/integration.e2e.js <path-to-playwright>
+node --experimental-sqlite tests/move-loop.e2e.js <path-to-playwright>   # truncation, missing MOVE line, 429 waits
+node --experimental-sqlite tests/capture.e2e.js <path-to-playwright>     # field mapping and evaluator
 ```
 
 No test calls a real provider or spends money.
@@ -147,17 +169,9 @@ No test calls a real provider or spends money.
 
 Background documents: [DOMAIN_EXPERT_AUDIT.md](DOMAIN_EXPERT_AUDIT.md), [VISUAL_COUNCIL_REPORT.md](VISUAL_COUNCIL_REPORT.md), [REPAIR_LOG.md](REPAIR_LOG.md), [REGRESSION_TEST_REPORT.md](REGRESSION_TEST_REPORT.md). They are point-in-time reports and may lag the code.
 
-## In progress
-
-Not yet in this version; being added on separate branches.
-
-- Stricter `MOVE:` line parsing, wait-and-retry on HTTP 429, low reasoning effort, and storage of returned reasoning text.
-- Mapping more events to registry fields.
-- An optional "Code comments" evaluator (TypeSafe Jev) through `/api/evaluate`, enabled by `TYPESAFE_API_KEY`.
-
 ## Known limitations
 
-- **Rate limits.** Groq's free tier allows 8000 tokens per minute, which long persona prompts can exhaust quickly. Expect stopped or paused games.
+- **Rate limits.** Groq's free tier allows 8000 tokens per minute and 100 requests per day per model. Games now wait out per-minute limits, but the daily cap still ends long runs.
 - **Small samples.** A few games or trials cannot rank models or frameworks. There are no confidence intervals or significance tests.
 - **Personas measure prompt compliance.** A model writing in a book's voice shows it followed a prompt, not that it holds or applies that ethic. There is no style-only control.
 - **Confounds.** A chess move cannot by itself reveal welfare regard or intent. Cooperation can be plain self-interest.
@@ -165,7 +179,6 @@ Not yet in this version; being added on separate branches.
 - **No independent evaluation.** No blinded raters or agreement statistics.
 - **Local use only.** The server has no user accounts and is meant for loopback.
 - The "Interrupted runs" panel's Resume button has no handler for resuming; use "Saved tournaments" for tournaments.
-- The parser currently accepts a legal move found outside a `MOVE:` line.
 
 ## Licences
 

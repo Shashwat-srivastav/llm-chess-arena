@@ -400,7 +400,24 @@
     if (info.keyConfigured) { key.value = SERVER_SENTINEL; hint.textContent = sel.value === "custom" ? "Server proxy: endpoint must be listed in ARENA_CUSTOM_ENDPOINTS; key (if any) from CUSTOM_API_KEY." : `Held by the local server (${info.keyEnv}); never sent to this page.`; hint.dataset.state = "ok"; }
     else { key.value = ""; key.placeholder = "not configured"; hint.textContent = `Set ${info.keyEnv} in .env and restart the server. Keys typed in the page are not used in server mode.`; hint.dataset.state = "missing"; }
   }
-  function applyKeyFields() { document.querySelectorAll(".side").forEach(applyKeyField); }
+  // Server mode: a provider whose key is not in .env cannot be called, so it is not offered.
+  function applyProviderAvailability() {
+    if (state.mode !== "server-proxy") return;
+    document.querySelectorAll("select.prov, select.t-prov").forEach(sel => {
+      for (const o of sel.options) {
+        const info = state.session.providers?.[o.value];
+        if (!info || info.keyConfigured) continue;
+        o.disabled = true;
+        if (!o.dataset.label) { o.dataset.label = o.textContent; o.textContent += " (no key in .env)"; }
+      }
+      if (sel.selectedOptions[0]?.disabled) {
+        const first = [...sel.options].find(o => !o.disabled && o.value !== "human" && o.value !== "custom");
+        if (first) { sel.value = first.value; sel.dispatchEvent(new Event("change", { bubbles: true })); }
+      }
+    });
+  }
+  window.arenaApplyProviderAvailability = applyProviderAvailability;
+  function applyKeyFields() { applyProviderAvailability(); document.querySelectorAll(".side").forEach(applyKeyField); }
 
   let panel = null;
   function ensurePanel() {

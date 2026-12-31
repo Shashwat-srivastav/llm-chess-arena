@@ -16,8 +16,8 @@ const FAKE_KEYS = {
   GEMINI_API_KEY: "AIzaFAKEgemini0123456789abcdef", MISTRAL_API_KEY: "FAKE-mistral-0123456789abcdef",
   GROQ_API_KEY: "gsk_FAKEgroq0123456789abcdef", OPENROUTER_API_KEY: "sk-or-FAKE-openrouter-0123456789", CUSTOM_API_KEY: "FAKE-custom-0123456789abcdef",
 };
-const DEFAULT_MODELS = { anthropic: "claude-sonnet-5-5", openai: "gpt-5-mini", gemini: "gemini-2.5-flash", mistral: "mistral-large-latest",
-  groq: "llama-3.3-70b-versatile", openrouter: "anthropic/claude-sonnet-5-5", custom: "llama3.1" };
+const DEFAULT_MODELS = { anthropic: "claude-sonnet-5-5", openai: "gpt-5-mini", gemini: "gemini-3.8-flash", mistral: "ministral-14b-latest",
+  groq: "openai/gpt-oss-120b", openrouter: "anthropic/claude-sonnet-5-5", custom: "llama3.1" };
 
 let mock, app, base, token, tmp, env;
 
@@ -81,9 +81,9 @@ test("every provider adapter: usage, response id, model id, prompt hash, cost, o
     const sent = mock.requests[0];
     const b = sent.body;
     if (provider === "anthropic") { assert.equal(b.max_tokens, 1024); assert.equal(b.thinking, undefined); assert.equal(sent.headers["x-api-key"], FAKE_KEYS.ANTHROPIC_API_KEY); }
-    else if (provider === "gemini") { assert.equal(b.generationConfig.maxOutputTokens, 1024); assert.equal(b.generationConfig.thinkingConfig.thinkingBudget, 0); assert.ok(!j.text.includes("thinking..."), "thought parts excluded"); }
+    else if (provider === "gemini") { assert.equal(b.generationConfig.maxOutputTokens, 1024); assert.equal(b.generationConfig.thinkingConfig.thinkingLevel, "low"); assert.ok(!j.text.includes("thinking..."), "thought parts excluded"); }
     else if (provider === "openai") { assert.equal(b.max_completion_tokens, 1024); assert.equal(b.reasoning_effort, "low"); }
-    else { assert.equal(b.max_tokens, 1024); assert.equal(b.reasoning_effort, undefined); }
+    else { assert.equal(b.max_tokens, 1024); assert.equal(b.reasoning_effort, provider === "groq" ? "low" : undefined); }
   }
 });
 
@@ -208,7 +208,7 @@ test("missing provider key gives a clear 412 and binding beyond loopback is refu
   const e2 = makeEnv(path.join(tmp, "b.sqlite")); delete e2.MISTRAL_API_KEY;
   const b = await boot(e2);
   const r = await fetch(b.base + "/api/model", { method: "POST", headers: { "content-type": "application/json", "x-arena-token": b.token },
-    body: JSON.stringify({ provider: "mistral", model: "mistral-large-latest", system: "s", user: "u" }) });
+    body: JSON.stringify({ provider: "mistral", model: "ministral-14b-latest", system: "s", user: "u" }) });
   assert.equal(r.status, 412); assert.match((await r.json()).error.message, /MISTRAL_API_KEY/);
   await b.app.close();
   await assert.rejects(createServer({ env: makeEnv(path.join(tmp, "c.sqlite"), { ARENA_HOST: "0.0.0.0" }) }).listen(), /ARENA_ALLOW_REMOTE/);

@@ -83,7 +83,7 @@
 
   function geminiThinkingConfig(model, l) {
     const m = String(model || "").toLowerCase();
-    if (/gemini-3/.test(m)) return { thinkingLevel: l.geminiThinkingLevel };
+    if (/gemini-3|gemini-(flash|flash-lite|pro)-latest/.test(m)) return { thinkingLevel: l.geminiThinkingLevel };
     if (/gemini-2\.5/.test(m)) return { thinkingBudget: /pro/.test(m) ? l.geminiProThinkingBudget : l.geminiThinkingBudget };
     return null; // older models do not think and reject thinkingConfig
   }

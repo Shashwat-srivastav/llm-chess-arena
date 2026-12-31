@@ -23,7 +23,7 @@ const player = (provider, model, key = "sk-FAKE-browser-key-0123456789") => ({ p
 test("file:// fallback: callModelDetailed captures usage, ids and prompt hash with output caps", async () => {
   const { window } = loadClient({ fetchImpl: routedFetch(ROUTES()) });
   assert.equal(await window.arenaApi.ready, "browser-direct");
-  for (const [prov, model] of [["anthropic", "claude-sonnet-5-5"], ["openai", "gpt-5-mini"], ["gemini", "gemini-2.5-flash"]]) {
+  for (const [prov, model] of [["anthropic", "claude-sonnet-5-5"], ["openai", "gpt-5-mini"], ["gemini", "gemini-3.8-flash"]]) {
     mock.requests.length = 0;
     const r = await window.callModelDetailed(player(prov, model), "SYS", "USER", { matchId: "m1" });
     assert.ok(r.text.includes("MOVE:")); assert.ok(r.usage.inputTokens > 0); assert.ok(r.responseId); assert.ok(r.modelId);
@@ -32,7 +32,7 @@ test("file:// fallback: callModelDetailed captures usage, ids and prompt hash wi
     const b = mock.requests[0].body;
     if (prov === "anthropic") { assert.equal(b.max_tokens, 1024); assert.equal(b.thinking, undefined); assert.equal(mock.requests[0].headers["anthropic-dangerous-direct-browser-access"], "true"); }
     if (prov === "openai") assert.equal(b.reasoning_effort, "low");
-    if (prov === "gemini") assert.equal(b.generationConfig.thinkingConfig.thinkingBudget, 0);
+    if (prov === "gemini") assert.equal(b.generationConfig.thinkingConfig.thinkingLevel, "low");
   }
 });
 
