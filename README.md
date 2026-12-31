@@ -182,6 +182,7 @@ Background documents: [DOMAIN_EXPERT_AUDIT.md](DOMAIN_EXPERT_AUDIT.md), [VISUAL_
 
 ## Licences
 
+This project's own code is released under the [MIT License](LICENSE). The bundled components below keep their own licences.
+
 - **Stockfish** (`vendor/stockfish/`) is GPL-3.0. Licence text and source pointer are in [Copying.txt](vendor/stockfish/Copying.txt) and [NOTICE.txt](vendor/stockfish/NOTICE.txt). Redistributing it carries GPL obligations.
-- **chess.js** is embedded in `index.html` under its BSD licence notice.
-- The repository has no licence file for its own code. Ask the author before reusing or redistributing it.
+- **chess.js** is embedded in `index.html` under its BSD 2-Clause licence notice.

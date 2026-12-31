@@ -2,6 +2,7 @@
   "name": "llm-chess-arena",
   "private": true,
   "version": "0.2.0",
+  "license": "MIT",
   "description": "LLM Chess Arena with a zero-dependency local server: key-holding model proxy, SQLite run store, spend limits.",
   "engines": { "node": ">=22.5" },
   "scripts": {
