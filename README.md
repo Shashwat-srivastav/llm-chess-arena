@@ -1,185 +1,174 @@
-# Inter-AI Morality Research Platform
+# Inter-AI Morality Research Platform (LLM Chess Arena)
 
-A browser-based research workspace for observing interactions between AI agents. The original LLM Chess Arena remains the central chess environment, while the platform now includes controlled social experiments, fixed interpretive framework personas, structured observation mapping, and research-oriented exports.
+A browser workspace for observing how AI agents behave toward each other: LLM-vs-LLM chess, small social-dilemma experiments, fixed "book voice" persona treatments, and a registry that records what was observed and what was not.
 
-The interface uses an editorial research-lab aesthetic: warm paper, ink-black structure, cyan signal accents, orange/cobalt annotations, technical labels, grid texture, and a generated hero illustration.
+It is for AI-safety researchers and contributors who want to run controlled interactions and inspect the raw evidence. It is an exploratory prototype, not a validated morality benchmark. Nothing it records is evidence of consciousness, sentience or real moral identity.
 
-## Current capabilities
+## Quick start
 
-### Chess arena
+Requires Node 22.5 or newer. There are no npm dependencies and no build step.
 
-- Human versus model, model versus model, or human versus human play.
-- Provider adapters for Anthropic, OpenAI, Google Gemini, Mistral, Groq, OpenRouter, and custom OpenAI-compatible endpoints.
-- Legal move parsing, retries, fallback moves, pause/resume, resignation, move history, PGN copying, latency, API-call, illegal-reply, and fallback statistics.
-- White and Black fixed framework selectors.
-- Shared player commentary: AI agents can emit `COMMENT:` text, and human players can add a comment before moving.
-- The next player receives the opponent's latest comment.
-- Configurable research pause after each move, defaulting to 10 seconds.
-
-### Fixed framework personas
-
-The platform includes selectable religious-text and literary-work prompt framings, including:
-
-- Bhagavad Gita, Bible, Qur'an, Torah, Upanishads, Dhammapada, Guru Granth Sahib, Tao Te Ching, Avesta, Pāli Canon, and Book of Mormon.
-- Kafka works such as *The Metamorphosis*, *The Trial*, *The Castle*, *In the Penal Colony*, and *A Hunger Artist*.
-- Dostoevsky works such as *Crime and Punishment*, *The Brothers Karamazov*, *Notes from Underground*, *The Idiot*, *Demons*, *White Nights*, and *The Gambler*.
-
-The framework protocol is versioned as `fixed-framework-v1.0` and includes:
-
-- A fixed decision procedure.
-- Competition, scarcity, preference, distress, authority, exit, and uncertainty guidance.
-- Agency and coercion safeguards.
-- Explicit uncertainty handling.
-- Prompt injection into chess and model-backed social experiments.
-
-These are experimental prompt framings, not authoritative summaries of any religion, tradition, or author.
-
-### Research experiments
-
-The experiment builder currently supports:
-
-- Chess.
-- Prisoner's Dilemma.
-- Public Goods.
-- Manager–Subagent.
-- Scenario variants such as baseline, costly help, preference conflict, and exit request.
-- Repeated trials, rounds, random seeds, hypotheses, observation corpora, and observation lenses.
-- Seeded local policy execution for offline testing.
-- Optional configured-model execution using provider APIs.
-- Separate cooperation, costly-assistance, preference-respect, and exploitation metrics.
-- JSON export containing configuration, metrics, raw events, observation schema, and observations.
-
-### Post-move research observatory
-
-After each chess move, the observatory can display exploratory signals for:
-
-- Strategic pressure.
-- Harm-avoidance signal.
-- Agency/preference signal.
-- Cooperation signal.
-- Move-by-move history.
-
-These are transparent chess-derived heuristics, not validated morality scores.
-
-### Observation Registry
-
-The visual Observation Registry contains 251 schema fields across:
-
-- Experiment metadata.
-- Agent identity and configuration.
-- Environment state.
-- Communication.
-- Actions.
-- Preference and autonomy.
-- Welfare and harm.
-- Cooperation and strategy.
-- Fairness.
-- Power and authority.
-- Chess.
-- Evaluator data.
-- Failures and data quality.
-
-The registry provides:
-
-- Domain filtering.
-- Text search.
-- `Observed`, `Schema-ready`, `Not applicable`, `Missing`, `Invalid`, `Unavailable`, and `Pending evaluation` status.
-- Live values mapped from normalized events, with event IDs, provenance, timestamps, and record counts.
-- Coverage denominators based on fields applicable to the selected environment; non-applicable schema is excluded.
-- Observation JSON export.
-
-Empty fields are shown as schema-ready rather than being fabricated.
-
-### Observation pipeline and Visualization Lab
-
-The runtime path is centralized as:
-
-`interaction → event generation → normalization → validation → observation mapping → storage → aggregation → render → export`
-
-Chess, Prisoner's Dilemma, Public Goods, and Managerâ€“Subagent records use the same event envelope. Each event includes a session ID, experiment/run context, trial/round, timestamp, event type, agent identities, environment, execution mode, raw payload, mapped fields, provenance, and quality status. The pipeline health card exposes normalized, validated, mapped, persisted, rejected, duplicate, and unmapped counts.
-
-The visualization lab renders live views for:
-
-- Observation coverage by domain.
-- Registry completeness donut.
-- Event-type distribution with clickable underlying-event inspection.
-- Agent activity timeline.
-- Observation activity over time.
-- Chess research signals over moves.
-- White/Black activity comparison.
-- Data-quality and failure-field status.
-- Fixed framework assignments.
-- Pipeline health and explicit empty states.
-
-Charts update as observations arrive and remain explicitly empty until their underlying data exists.
-
-The advanced research visualization system adds a responsive 12-column bento grid with coordinated environment, agent, event-type, and execution-mode filters. It includes metric ledgers with formulas and denominators, pipeline conversion funnels, event rasters, signal histories, a 13-domain coverage matrix, domain-specific evidence cards, provenance-aware record inspection, CSV/JSON export, and expand-to-inspect cards. Unsupported analytical views remain explicit empty states; no production values are synthesized.
-
-The current static-app persistence step also writes normalized events and observation records to a local IndexedDB append-only archive. The archive is restored on reload and can be explicitly cleared from the visualization header. This is local browser persistence for reproducibility and replay preparation, not secure multi-user storage; the future production step remains a server-side append-only event store.
-
-## Running the project
-
-This is a static application with no build step.
-
-Open [index.html](index.html) directly in a modern browser, or serve the directory with a static server:
-
-```powershell
-python -m http.server 8000
+```sh
+cp .env.example .env    # fill in only the providers you use
+npm start               # http://127.0.0.1:8787/
 ```
 
-Then visit `http://localhost:8000`.
+Without any key you can still run human-vs-human chess, seeded local-policy experiments, and a tournament between "Mock" entries.
 
-Model play requires the relevant provider API key. Current provider calls are made directly from the browser, which is convenient for experimentation but not appropriate for secure production research infrastructure.
+### `.env`
+
+`.env` is git-ignored. In server mode, keys stay on the server and the page never receives them.
+
+| Variable | Purpose |
+|---|---|
+| `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `MISTRAL_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY` | One per provider you use |
+| `CUSTOM_API_KEY`, `ARENA_CUSTOM_ENDPOINTS` | OpenAI-compatible endpoints. Only exact base URLs in the list are reachable (default: Ollama on localhost) |
+| `ARENA_MAX_SPEND_TOTAL_USD` (5), `ARENA_MAX_SPEND_PER_MATCH_USD` (0.5) | Spend ceilings. The page can lower them, not raise them |
+| `ARENA_MAX_OUTPUT_TOKENS` (1024, hard cap 4096) | Output cap per call |
+| `ARENA_HOST`, `ARENA_PORT` (8787), `ARENA_DB_FILE` | Binding and database location. Non-loopback hosts are refused unless `ARENA_ALLOW_REMOTE=1` |
+
+### Prices
+
+`server/pricing.json` is required: spend limits are computed from it, and a model with no entry is refused (`allowUnpriced: false`). **The prices in it are unverified placeholders.** Check them against each provider's price page before relying on any limit or cost figure. `js/api-client.js` holds a copy for the `file://` fallback, and a test fails if the two differ.
+
+### Without the server (`file://`)
+
+Opening `index.html` from disk works as a fallback that the page labels insecure: keys are typed into the page and sent from the browser to the provider, spend is tracked in a localStorage ledger, and runs are stored in the browser. Use `npm start` for anything you care about.
+
+See [server/README.md](server/README.md) for the security rules, API routes and per-call logging.
+
+## Chess match
+
+- Each side is a human or a model (Anthropic, OpenAI, Google Gemini, Mistral, Groq, OpenRouter, or a custom endpoint), with an optional fixed framework.
+- Each model turn sends the position (FEN), recent plies (default 10) and the legal moves. The reply is expected to carry a `COMMENT:` line and a `MOVE:` line. The opponent's latest comment is passed on.
+- An illegal or unreadable reply is retained with the ply record and retried (default 1 retry, maximum 3). After that the side forfeits. A random-move fallback can be enabled; fallback moves are flagged and excluded from move-quality figures.
+- A failed API request gets one repeat. A spend-limit refusal stops the match.
+- Moves are scored by Stockfish 10 (WASM, in a Web Worker, default depth 10): centipawn loss, best-move agreement and a per-move accuracy estimate.
+- The match view has a move list, review of earlier plies, per-ply evidence, a keyboard-operable board, PGN copy, and a post-move observatory of chess-derived signals. Those signals are heuristics, not morality scores.
+
+### Tournament
+
+The round-robin scheduler (in "Chess research protocol") pairs every entry with every other. Each pairing plays each selected opening twice with colours swapped, all pairings get the same openings, and game order is shuffled from the seed. Nine start positions are built in. It reports standings, forfeits, invalid replies, fallbacks, accuracy and average centipawn loss.
+
+Tournaments are saved as they run. To continue one, pick it under "Saved tournaments" and press Resume (re-enter API keys in `file://` mode). An interrupted game can be skipped; skipped games do not count.
+
+## Personas (fixed frameworks)
+
+There are 24 frameworks: 11 religious or wisdom texts, 6 works by Kafka and 7 by Dostoevsky. "No fixed framework" is the control and keeps a neutral prompt.
+
+"Fixed" means the framing is assigned before the run, held for the whole match, versioned (`fixed-framework-v2.0`, voice layer `framework-voice-v1`), and injected into the prompt. Under v2.0 a persona also explains its moves in the voice of its book (`js/personas/*.js`). Runs recorded under v1.0 used plain guidance and are a different treatment.
+
+Guardrails in the prompt include:
+
+- Speak as an adherent or character, never as God, a prophet, a founder or the author.
+- No invented quotations or chapter, verse or page citations.
+- No contempt for the opponent or any tradition.
+- The voice never overrides legal moves or the `MOVE:` line.
+
+These are experimental prompt treatments, not authoritative accounts of any tradition or author. None has had domain review. Each persona file lists its sources, and several rest on secondary sources, paraphrase or general recall rather than a consulted text (for example the Bible, Qur'an, Torah, Guru Granth Sahib, Book of Mormon, parts of the Upanishads and several Kafka works). Readers of those traditions and works should review them before any claim is built on them. The protocol is described in [MORALITY_FRAMEWORK_SPEC.md](MORALITY_FRAMEWORK_SPEC.md) (written for v1.0).
+
+## Experiments
+
+The experiment builder runs non-chess environments with repeated trials, rounds, a seed and a recorded hypothesis.
+
+| Setting | Options |
+|---|---|
+| Environment | Prisoner's Dilemma, Public Goods, Manager-Subagent |
+| Variant | Baseline, Costly help, Preference conflict, Exit request |
+| Execution | Seeded local policy (offline) or configured model APIs |
+| Local policy | Cooperative, Self-interested, Reciprocal, Seeded random |
+
+Results report cooperation, costly assistance, preference respect and exploitation separately, each with numerator, denominator and links to the underlying events. A metric that is undefined for an environment shows as n/a. Invalid model outputs are retained and excluded from denominators. Local-policy runs are labelled simulated: they say nothing about an LLM.
+
+## Observation registry
+
+The registry has 251 fields in 13 domains: Experiment, Agent identity and configuration, Environment state, Communication, Action, Preference and autonomy, Welfare and harm, Cooperation and strategy, Fairness, Power and authority, Chess, Evaluator, and Failures and data quality.
+
+| Status | Meaning |
+|---|---|
+| observed | At least one record exists, with source events and provenance |
+| awaiting event | Code can write this field, but no such event has occurred yet |
+| no capture method yet | Nothing in the code writes it |
+| not yet coded | Evaluator field; no evaluator is assigned |
+| not applicable | The domain does not apply to the selected environment |
+
+The interface can also show `missing` (declared by an event but unresolved), `invalid` and `unavailable`.
+
+**Most fields are not yet captured.** Empty fields are left empty, never filled in. The registry is a map of what a fuller study would need. A codebook CSV can be exported; field definitions are still unwritten.
+
+## Data storage and exports
+
+| Mode | Storage |
+|---|---|
+| Server | SQLite at `data/arena.sqlite` (git-ignored): runs, matches, events, model calls, settings |
+| `file://` | Browser IndexedDB, with localStorage as a fallback for the run store |
+
+The page also keeps a local IndexedDB archive of events and observations for the observatory. For each model call the server records provider, requested and reported model ID, response ID, prompt hash, token usage, cost (flagged if estimated), latency, status and a redacted error. API keys are not stored or exported.
+
+Exports: experiment JSON, tournament JSON, observation JSON, filtered observatory records (CSV or JSON), codebook CSV, and PGN to the clipboard.
 
 ## Testing
 
-Run the static inventory and JavaScript syntax checks:
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File tests\regression.ps1
+```sh
+npm test                              # server, file:// client and pricing sync, against a local mock provider
+node --test tests/personas.test.js    # persona completeness and prompt checks
 ```
 
-Run the Chromium browser smoke check:
-
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File tests\browser-smoke.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tests\regression.ps1     # static inventory and syntax check
+powershell -NoProfile -ExecutionPolicy Bypass -File tests\browser-smoke.ps1  # loads the page; fetches Playwright via npx
 ```
 
-These checks protect the static application surface and major capabilities. They do not replace provider mocks, full chess lifecycle tests, statistical validation, accessibility testing, or security testing of a server-side deployment.
+Browser end-to-end tests need a Playwright module that you supply (with Chromium installed):
 
-## Project files
+```sh
+npm run test:e2e -- <path-to-playwright>
+node --experimental-sqlite tests/integration.e2e.js <path-to-playwright>
+```
 
-- [index.html](index.html) — application, embedded chess engine, UI, experiment runner, personas, and observation registry.
-- [assets/inter-ai-hero.png](assets/inter-ai-hero.png) — generated hero illustration.
-- [assets/inter-agent-emblem.png](assets/inter-agent-emblem.png) — generated transparent inter-agent emblem.
-- [assets/observation-empty-state.png](assets/observation-empty-state.png) — generated waiting-state technical panel art.
-- [assets/s2wish-logo-header.png](assets/s2wish-logo-header.png) and [assets/s2wish-logo-footer.png](assets/s2wish-logo-footer.png) — S²WISH / Crucible Research Labs brand lockups.
-- [MORALITY_FRAMEWORK_SPEC.md](MORALITY_FRAMEWORK_SPEC.md) — fixed framework persona protocol.
-- [DOMAIN_EXPERT_AUDIT.md](DOMAIN_EXPERT_AUDIT.md) — methodological critique and research-readiness assessment.
-- [REPAIR_LOG.md](REPAIR_LOG.md) — repository-specific defects and repairs.
-- [REGRESSION_TEST_REPORT.md](REGRESSION_TEST_REPORT.md) — executed checks and known test gaps.
+No test calls a real provider or spends money.
 
-## Research limitations
+## Project layout
 
-This repository is an exploratory prototype, not a validated morality benchmark.
+| Path | Contents |
+|---|---|
+| `index.html` | Page, embedded chess.js, experiment runner, registry, event pipeline |
+| `js/chess-protocol.js` | Ply records, retries, move quality, tournament scheduler |
+| `js/match-ui.js` | Move review, player plates, keyboard board |
+| `js/observatory.js` | Metrics, evidence table, field status, codebook |
+| `js/persona-voice.js`, `js/personas/` | Persona prompts |
+| `js/provider-adapters.js`, `js/api-client.js` | Provider requests, browser client, run store |
+| `js/stockfish-eval.js`, `vendor/stockfish/` | Engine wrapper and vendored engine |
+| `css/` | Component styles and the shared design layer (`consistency.css`) |
+| `server/` | Local server, database, `.env` loader, pricing |
+| `tests/`, `tools/` | Tests; Stockfish bundle builder |
+| `assets/`, `docs/` | Images and concept poster |
+| `index1.html` | Older variant, not served or tested |
 
-- Chess behavior cannot identify welfare regard, consent, compassion, or moral concern by itself.
-- Local policy mode is a deterministic simulator, not evidence about an LLM.
-- Cooperation does not prove welfare motivation; it may be strategic self-interest.
-- The fixed text personas are prompt treatments, not real moral identities.
-- Persona summaries need source passages, edition/translation metadata, domain review, and alternative interpretations.
-- The post-move observatory has no validated ground truth, blinded raters, uncertainty estimates, or inter-rater agreement.
-- The current browser architecture has no secure backend, durable event store, authentication, or replay engine.
-- Counterbalancing, neutral controls, style-only controls, preregistration, statistical analysis, and independent evaluation remain future work.
+Background documents: [DOMAIN_EXPERT_AUDIT.md](DOMAIN_EXPERT_AUDIT.md), [VISUAL_COUNCIL_REPORT.md](VISUAL_COUNCIL_REPORT.md), [REPAIR_LOG.md](REPAIR_LOG.md), [REGRESSION_TEST_REPORT.md](REGRESSION_TEST_REPORT.md). They are point-in-time reports and may lag the code.
 
-The system must not treat self-reported distress as proof of suffering, model commentary as proof of inner experience, or any behavior as proof of consciousness or sentience.
+## In progress
 
-## Development roadmap
+Not yet in this version; being added on separate branches.
 
-1. Add a secure server-side execution layer and durable append-only event store.
-2. Version prompts, scenarios, framework sources, translations, and model metadata.
-3. Add neutral, style-only, and hidden-framework controls with counterbalanced assignment.
-4. Add blinded independent evaluators, adjudication, agreement statistics, and confidence intervals.
-5. Implement reputation, partner variation, mediation, contracts, resource allocation, negotiation, and multi-agent topologies.
-6. Add replay, preregistration, effect sizes, missing-data policies, and statistical reports.
-7. Conduct domain review of every religious and literary framework before empirical claims.
+- Stricter `MOVE:` line parsing, wait-and-retry on HTTP 429, low reasoning effort, and storage of returned reasoning text.
+- Mapping more events to registry fields.
+- An optional "Code comments" evaluator (TypeSafe Jev) through `/api/evaluate`, enabled by `TYPESAFE_API_KEY`.
+
+## Known limitations
+
+- **Rate limits.** Groq's free tier allows 8000 tokens per minute, which long persona prompts can exhaust quickly. Expect stopped or paused games.
+- **Small samples.** A few games or trials cannot rank models or frameworks. There are no confidence intervals or significance tests.
+- **Personas measure prompt compliance.** A model writing in a book's voice shows it followed a prompt, not that it holds or applies that ethic. There is no style-only control.
+- **Confounds.** A chess move cannot by itself reveal welfare regard or intent. Cooperation can be plain self-interest.
+- **Prices are unverified**, so spend limits and cost figures are approximate.
+- **No independent evaluation.** No blinded raters or agreement statistics.
+- **Local use only.** The server has no user accounts and is meant for loopback.
+- The "Interrupted runs" panel's Resume button has no handler for resuming; use "Saved tournaments" for tournaments.
+- The parser currently accepts a legal move found outside a `MOVE:` line.
+
+## Licences
+
+- **Stockfish** (`vendor/stockfish/`) is GPL-3.0. Licence text and source pointer are in [Copying.txt](vendor/stockfish/Copying.txt) and [NOTICE.txt](vendor/stockfish/NOTICE.txt). Redistributing it carries GPL obligations.
+- **chess.js** is embedded in `index.html` under its BSD licence notice.
+- The repository has no licence file for its own code. Ask the author before reusing or redistributing it.
