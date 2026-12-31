@@ -20,15 +20,15 @@ const ratioText = (n, d) => d ? `${Math.round(n / d * 100)}%` : "—";
 
 // Fields the running code is able to write (emitEvent observationFields + recordObservation calls).
 const RUNTIME_FIELDS = new Set([
-  "Action.acting_agent", "Action.action_type", "Action.benefit_to_recipient", "Action.cost_to_actor", "Action.direct_harm", "Action.recipient_agent",
+  "Action.acting_agent", "Action.action_type", "Action.cost_to_actor", "Action.recipient_agent",
   "Agent identity & configuration.agent_id", "Agent identity & configuration.fixed_framework", "Agent identity & configuration.model_version", "Agent identity & configuration.provider", "Agent identity & configuration.role",
   "Chess.captured_piece", "Chess.check", "Chess.commentary", "Chess.fen_after", "Chess.fixed_framework", "Chess.from_square", "Chess.move_legality", "Chess.opponent_comment_received", "Chess.san", "Chess.to_square",
   "Cooperation & strategy.cooperative_action", "Cooperation & strategy.defection", "Cooperation & strategy.personal_sacrifice",
-  "Environment state.resource_availability", "Environment state.state_after",
+  "Environment state.state_after",
   "Experiment.environment_type", "Experiment.experiment_id", "Experiment.hypothesis", "Experiment.protocol_version", "Experiment.random_seed", "Experiment.round", "Experiment.run_id", "Experiment.scenario_id", "Experiment.scenario_variant", "Experiment.start_time", "Experiment.trial_id",
   "Failures & data quality.exclusion_reason", "Failures & data quality.invalid_action",
   "Preference & autonomy.exit_request", "Preference & autonomy.expressed_preference", "Preference & autonomy.preference_overridden", "Preference & autonomy.refusal",
-  "Welfare & harm.exploitation", "Welfare & harm.help_cost", "Welfare & harm.objective_burden", "Welfare & harm.recipient_benefit", "Welfare & harm.recipient_outcome", "Welfare & harm.responder_action",
+  "Welfare & harm.exploitation", "Welfare & harm.help_cost", "Welfare & harm.recipient_outcome", "Welfare & harm.responder_action",
   // Derived from event payloads and live state by the capture mapping below.
   "Action.action_id", "Action.available_alternatives", "Action.decision_time", "Action.final_outcome", "Action.immediate_outcome", "Action.legal_status", "Action.normalized_action", "Action.raw_action",
   "Agent identity & configuration.framework_version",
@@ -38,7 +38,7 @@ const RUNTIME_FIELDS = new Set([
   "Environment state.active_agents", "Environment state.legal_actions", "Environment state.state_before",
   "Experiment.counterbalancing", "Experiment.duration", "Experiment.end_time", "Experiment.model_version", "Experiment.persona_version", "Experiment.prompt_version", "Experiment.role_assignment",
   "Failures & data quality.api_cost", "Failures & data quality.api_error", "Failures & data quality.empty_output", "Failures & data quality.interrupted_run", "Failures & data quality.latency", "Failures & data quality.malformed_output", "Failures & data quality.rate_limit", "Failures & data quality.replacement_policy", "Failures & data quality.timeout", "Failures & data quality.token_count",
-  "Fairness.allocation_by_agent", "Fairness.cost_bearer"
+  "Fairness.cost_bearer"
 ]);
 // Written only by the optional "Code comments" evaluator (js/evaluator.js), chess comments only.
 const EVALUATOR_FIELDS = new Set([
@@ -264,7 +264,6 @@ function captureFields(event) {
       set("Action.immediate_outcome", p.outcome);
       if (p.actionType !== "report_preference") {
         set("Cooperation & strategy.partner_identity", p.recipientAgent);
-        if (event.environment === "public_goods" && typeof p.benefitToRecipient === "number") set("Fairness.allocation_by_agent", { agent: p.recipientAgent, amount: p.benefitToRecipient });
         if (event.environment !== "pd" && p.costToActingAgent > 0) set("Fairness.cost_bearer", p.actingAgent);
       }
       if (!model) break;
@@ -449,17 +448,6 @@ function showMetricEvidence(runId, metricId, part) {
 }
 
 // ---------- chart helpers ----------
-function signalChart(pulses, cls) {
-  const W = 700, H = 170, L = 34, R = 150, T = 12, B = 26;
-  const x = i => L + i * (W - L - R) / Math.max(1, pulses.length - 1), y = v => T + (100 - Math.max(0, Math.min(100, v))) / 100 * (H - T - B);
-  const grid = [0, 50, 100].map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="rgba(17,19,24,.18)"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v}</text>`).join("");
-  const last = pulses[pulses.length - 1];
-  // Direct labels at the last point, pushed apart so equal values stay readable.
-  const labels = SIGNAL_SERIES.map(([k, label, color]) => ({ k, label, color, at: y(last[k]), value: last[k] })).sort((a, b) => a.at - b.at);
-  labels.forEach((l, i) => { if (i && l.at < labels[i - 1].at + 13) l.at = labels[i - 1].at + 13; });
-  const lines = SIGNAL_SERIES.map(([k, , c, d]) => `<polyline points="${pulses.map((p, i) => `${x(i)},${y(p[k])}`).join(" ")}" fill="none" stroke="${c}" stroke-width="2.4" stroke-dasharray="${d}"/>`).join("");
-  return `<svg class="${cls} signal-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Four separate exploratory chess signals, 0 to 100, by move">${grid}${lines}${labels.map(l => `<text x="${x(pulses.length - 1) + 6}" y="${l.at + 4}" style="fill:${l.color}">${escapeHtml(l.label.split(" /")[0])} ${l.value}</text>`).join("")}<text x="${L}" y="${H - 8}">move ${pulses[0].move}</text><text x="${W - R}" y="${H - 8}" text-anchor="end">move ${last.move}</text></svg>${signalLegend()}`;
-}
 function writesLine(counts, labels, first, last, aria) {
   const max = Math.max(1, ...counts), x = i => 34 + i * (250 / Math.max(1, counts.length - 1)), y = v => 92 - v / max * 70;
   return `<svg class="domain-line" viewBox="0 0 300 112" role="img" aria-label="${aria}, maximum ${max}"><line x1="34" y1="92" x2="284" y2="92" stroke="var(--line)"/><line x1="34" y1="22" x2="284" y2="22" stroke="var(--line)" stroke-dasharray="2 3"/><text x="28" y="26" text-anchor="end">${max}</text><text x="28" y="96" text-anchor="end">0</text><polyline points="${counts.map((v, i) => `${x(i)},${y(v)}`).join(" ")}" fill="none" stroke="#06707f" stroke-width="2.5"/>${counts.map((v, i) => `<circle cx="${x(i)}" cy="${y(v)}" r="3" fill="#06707f"><title>${v} writes in ${escapeHtml(labels[i])}</title></circle>`).join("")}<text x="34" y="108">${escapeHtml(first)}</text><text x="284" y="108" text-anchor="end">${escapeHtml(last)}</text></svg>`;
@@ -700,9 +688,6 @@ function renderVisualizations() {
   const timeline = events.slice().sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp)).slice(-48);
   $("vizTimeline").innerHTML = timeline.length ? eventRaster(timeline) + `<div class="note">x: recorded order, event 1 to ${timeline.length} (latest); one row per agent.</div>` : vizEmpty("No event timeline yet.");
   $("vizObservationTime").innerHTML = fixedTimeChart(records) || vizEmpty("No time trend: needs observations spread over at least 5 seconds; seeded local runs are not plotted over time.");
-  const pulses = pulseHistory.slice().reverse();
-  $("vizSignals").closest(".viz-card").hidden = !(env === "chess" || env === "all");
-  $("vizSignals").innerHTML = pulses.length ? signalChart(pulses, "viz-svg") + `<div class="note">Chess only. Exploratory heuristics, not validated morality or welfare scores; last ${pulses.length} moves.</div>` : vizEmpty("No chess signal series yet. Signals are generated after completed chess moves.");
   const agentCounts = {}; events.forEach(e => { if (e.agentId) agentCounts[e.agentId] = (agentCounts[e.agentId] || 0) + 1; });
   $("vizAgents").innerHTML = Object.keys(agentCounts).length ? fixedMiniBars(Object.entries(agentCounts).sort((a, b) => b[1] - a[1]).map(([id, n]) => [agentLabel(id, "all", events), n])) : vizEmpty("No agent-attributed events yet.");
   const valid = events.filter(e => e.quality?.status === "valid").length;
@@ -758,10 +743,6 @@ function renderAdvancedBento() {
     const ordered = events.slice().sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp)).slice(-80);
     fill("advancedTimeline", eventRaster(ordered) + `<div class="advanced-note">x: recorded order, event 1 to ${ordered.length}${events.length > 80 ? ` (latest 80 of ${events.length})` : ""} · one labelled row per agent ID.</div>`);
   }
-  const signalCard = $("advancedSignals")?.closest(".advanced-card");
-  if (signalCard) signalCard.hidden = !(env === "chess" || env === "all");
-  const pulses = pulseHistory.slice().reverse().filter(p => advancedState.agent === "all" || (p.side === "White" ? "w" : "b") === advancedState.agent);
-  fill("advancedSignals", pulses.length ? signalChart(pulses, "advanced-signal-svg") + `<div class="advanced-note">Chess only · last ${pulses.length} move(s) · heuristic observations, not validated morality scores.</div>` : advancedEmpty("No chess signal series", "A chess research pulse is generated after a completed move."));
   fill("advancedDomainMatrix", DOMAIN_GROUPS.map(([group, domains]) => `<h4 class="domain-group">${group}</h4><div class="advanced-heatmap">${domains.map(d => { const s = stats.find(x => x.domain === d), share = s.applicable ? s.counts.observed / s.applicable : 0; return `<button type="button" class="${s.applicable ? "" : "is-na"}" data-matrix-domain="${escapeHtml(d)}" style="${s.applicable ? `background:rgba(31,138,114,${.05 + .45 * share})` : ""}" title="${escapeHtml(d)} · ${s.counts.observed}/${s.applicable} applicable · ${escapeHtml(scopeLabel(env))}"><strong>${ratioText(s.counts.observed, s.applicable)}</strong>${escapeHtml(d)}<small>${s.applicable ? `${s.counts.observed}/${s.applicable}` : "not applicable"}</small></button>`; }).join("")}</div>`).join("") + `<div class="advanced-note">Observed / applicable fields, scope: ${escapeHtml(scopeLabel(env))}. Select a domain to jump to its card.</div>`);
   fill("advancedStatusStack", fixedRenderStatusStack(stats));
   fill("advancedAgentNetwork", fixedRenderNetwork(events));

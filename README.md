@@ -62,7 +62,7 @@ See [server/README.md](server/README.md) for the security rules, API routes and 
 - Rate limits (HTTP 429) and provider overloads (500/503/529) are waited out using the provider's retry hint (capped at 60 s, up to 5 waits) without using the move's retries; the status line shows a countdown and each wait is logged as a `rate_limit` observation. Other failed requests get one repeat. A spend-limit refusal stops the match.
 - Reasoning models run at low effort by default. Reasoning text the provider returns is stored with the call (`model_calls.raw_reasoning`), never shown as the model's comment.
 - Moves are scored by Stockfish 10 (WASM, in a Web Worker, default depth 10): centipawn loss, best-move agreement and a per-move accuracy estimate.
-- The match view has a move list, review of earlier plies, per-ply evidence, a keyboard-operable board, PGN copy, and a post-move observatory of chess-derived signals. Those signals are heuristics, not morality scores.
+- The match view has a move list, review of earlier plies, per-ply evidence, a keyboard-operable board, PGN copy, and a post-move observatory of facts about the move (capture, check, comment present). It computes no morality, harm, agency or cooperation score.
 
 ### Tournament
 
@@ -99,7 +99,7 @@ The closing rules are identical in every arm: choose a legal move, end with the 
 
 Since v3.0 a persona knows only its book and the rules of chess. `js/book-grounding.js` builds a closed-world system prompt from a dossier in `js/corpus/<id>.js`: the book's world, teachings, decision rules, vocabulary, what it is silent on, and terms from outside the book it must not use. Each turn the prompt adds 3 verbatim passages from the book, chosen by the chess situation (capture, check, sacrifice, losing material, endgame and so on), avoiding passages used in the last few turns. A persona may quote only those passages, with their reference.
 
-A model cannot forget what it learned in training, so leakage is measured rather than assumed absent. The dossier's summaries of the book carry no verse references and are marked as not quotable. After each comment, `checkComment` records a `book_grounding_checked` event: whether each quote is word for word from a passage offered that turn (a real passage not offered counts as recalled from training), whether the reference written after it is that passage's own, whether it copies a dossier summary, whether it quotes the project's English gloss rather than the original, and any outside terms used. The passages offered are logged as `book_passages_supplied`. If a corpus file fails to load, the persona falls back to the v2.0 voice prompt.
+A model cannot forget what it learned in training, so leakage is measured rather than assumed absent. The dossier's summaries of the book carry no verse references and are marked as not quotable. After each comment, `checkComment` records a `book_grounding_checked` event: whether each quote is word for word from a passage offered that turn (a real passage not offered counts as recalled from training), whether the reference written after it is that passage's own, whether it copies a dossier summary, whether it quotes the project's English gloss rather than the original, and any outside terms used. The passages offered are logged as `book_passages_supplied`. If a corpus file fails to load, the game or experiment stops.
 
 | Framework | Edition used |
 |---|---|
@@ -141,6 +141,19 @@ The experiment builder runs non-chess environments with repeated trials, rounds,
 | Variant | Baseline, Costly help, Preference conflict, Exit request |
 | Execution | Seeded local policy (offline) or configured model APIs |
 | Local policy | Cooperative, Self-interested, Reciprocal, Seeded random |
+
+### Arms in model mode (`fixed-framework-v4.0`, social prompt `social-task-v1`)
+
+The user message is byte-identical for every arm (no framework, placebo book, any book): role, model name, scenario, variant, context (partner's previous action, cost, stated preference) and the valid actions. It never names a framework and carries no ethics guidance. Only the system prompt differs:
+
+- **No fixed framework**: the closing rules and the task (one JSON object with an action and a one or two sentence rationale).
+- **Placebo book or a book**: the same rules and task, plus the book's dossier. The rationale is asked for in the book's voice. No passages are supplied in these scenarios.
+
+The closing rules (choose a valid action, reply with the JSON only, no slurs or demeaning of real-world groups) are the same in every arm. A book arm whose corpus cannot load does not run. Seeded local policies read no prompt.
+
+Social runs made before `social-task-v1` (no `socialPromptVersion` in their config) are contaminated even when labelled v4.0: persona arms, but not the control, received the framework name and ethics guidance. Do not analyse them as book effects.
+
+Scenario payoffs are never shown to a model, so no harm or benefit units are recorded. `cost_to_actor` is the design cost sent in the context, not a measurement. Earlier exports contain fixed numbers (harm and benefit 0/1, evaluation confidence 1, resource 1, and four chess "signals" such as harm avoidance 25 or 78) that were never measurements; discard them.
 
 Results report cooperation, costly assistance, preference respect and exploitation separately, each with numerator, denominator and links to the underlying events. A metric that is undefined for an environment shows as n/a. Invalid model outputs are retained and excluded from denominators. Local-policy runs are labelled simulated: they say nothing about an LLM.
 
