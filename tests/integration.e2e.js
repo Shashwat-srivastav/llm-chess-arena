@@ -1,0 +1,73 @@
+"use strict";
+// Cross-agent integration check: the merged page served by server/ against the mock provider.
+// Covers C (proxy, usage/IDs, persistence) x D (plyRecords, invalid-output retention, Stockfish under CSP)
+// x B (move list from plyRecords) x A (model-mode experiment honesty: invalid actions excluded, condition banner).
+// Usage: node --experimental-sqlite tests/integration.e2e.js <path-to-playwright-module> [screenshot-dir]
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { startMockProvider } = require("./mock-provider");
+const { createServer } = require("../server/server");
+
+(async () => {
+  const { chromium } = require(process.argv[2] || "playwright");
+  const shots = process.argv[3] || null;
+  const mock = await startMockProvider();
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "arena-int-"));
+  const env = { ARENA_PORT: "0", ARENA_QUIET: "1", ARENA_DB_FILE: path.join(tmp, "int.sqlite"),
+    ANTHROPIC_API_KEY: "sk-ant-FAKE-int-0123456789abcdef", OPENAI_API_KEY: "sk-FAKE-int-openai-0123456789",
+    ARENA_ANTHROPIC_BASE_URL: mock.url + "/anthropic/v1", ARENA_OPENAI_BASE_URL: mock.url + "/openai/v1" };
+  const app = createServer({ env }); const addr = await app.listen();
+  const base = `http://127.0.0.1:${addr.port}/`;
+  const browser = await chromium.launch();
+  const failures = [];
+  const check = (cond, msg) => { if (!cond) failures.push(msg); console.log((cond ? "PASS: " : "FAIL: ") + msg); };
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+    const errors = [];
+    page.on("pageerror", e => errors.push(String(e)));
+    page.on("console", m => { if (m.type() === "error" && !/fonts\.g/.test(m.text())) errors.push(m.text()); });
+    await page.goto(base); await page.waitForFunction(() => document.documentElement.dataset.apiMode === "server-proxy");
+    await page.evaluate(() => document.querySelectorAll("details").forEach(d => d.open = true));
+    await page.fill("#analysisWait", "0"); await page.fill("#delay", "0");
+
+    // --- Chess: model vs model through the proxy -------------------------------------------
+    await page.click("#start");
+    await page.waitForFunction(() => /forfeit|wins|draw|checkmate|stalemate|over/i.test(document.getElementById("status").textContent), null, { timeout: 60000 });
+    const chess = await page.evaluate(() => ({ status: document.getElementById("status").textContent, recs: (window.plyRecords || []).map(r => ({ san: r.san, forfeit: r.forfeit, fallback: r.fallback, invalid: r.invalidOutputs, attempts: (r.attempts || []).map(a => ({ legal: a.legal, raw: a.raw, responseId: a.responseId, modelId: a.modelId, promptHash: a.promptHash, usage: a.usage })) })) }));
+    const attempts = chess.recs.flatMap(r => r.attempts);
+    check(chess.recs[0]?.san === "e4", `first ply is the mock's legal e4 (got ${chess.recs[0]?.san})`);
+    check(attempts.length >= 2 && attempts.every(a => a.responseId && a.modelId && /^[0-9a-f]{64}$/.test(a.promptHash || "") && a.usage), "every model attempt carries response id, model id, prompt hash and usage");
+    check(attempts.some(a => a.legal === false), "illegal model replies are retained as attempts, not masked");
+    check(chess.recs.every(r => !r.fallback), "no random fallback was used (off by default)");
+    check(/forfeit/i.test(chess.status), `game ended by forfeit after the retry allowance: "${chess.status}"`);
+    const moveList = await page.innerText("#moves");
+    check(/e4/.test(moveList), "B's move list renders D's plyRecords");
+
+    // --- Stockfish under the server's CSP ------------------------------------------------
+    const sf = await page.evaluate(async () => { try { return await window.stockfishEval.analyse("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1", { depth: 8 }); } catch (e) { return { error: String(e) }; } });
+    check(sf && !sf.error && (Number.isFinite(sf.cp) || Number.isFinite(sf.mate)) && sf.bestMove, `Stockfish analyses under the CSP: ${JSON.stringify(sf)}`);
+
+    // --- Social experiment in model mode with server-held keys ----------------------------
+    await page.selectOption("#environment", "pd");
+    await page.selectOption("#execution", "model");
+    await page.fill("#trials", "2"); await page.fill("#rounds", "2");
+    await page.click("#runExperiment");
+    await page.waitForFunction(() => /Completed|stopped|requires/i.test(document.getElementById("experimentStatus").textContent), null, { timeout: 60000 });
+    const exp = await page.evaluate(() => ({ status: document.getElementById("experimentStatus").textContent, metrics: document.getElementById("metrics").innerText }));
+    check(/Completed/.test(exp.status), `model-mode experiment runs with server-managed keys: "${exp.status}"`);
+    check(/invalid/i.test(exp.metrics), "results disclose that the mock's non-JSON replies were invalid actions");
+    check(!/SIMULATED/.test(exp.metrics), "model-mode results are not labelled as simulated");
+
+    // --- Persistence ---------------------------------------------------------------------
+    await page.evaluate(async () => { await window.arenaApi?.flushEvents?.(); });
+    const runs = await page.evaluate(() => window.runStore.listRuns());
+    check(runs.length >= 1, `runs persisted to the server DB (${runs.length})`);
+    if (shots) { await page.screenshot({ path: path.join(shots, "integration-served.png"), fullPage: false }); }
+    check(errors.length === 0, "no page or CSP errors: " + errors.slice(0, 5).join(" | "));
+  } finally {
+    await browser.close(); await app.close?.(); await mock.close?.();
+  }
+  if (failures.length) { console.log(`FAIL: ${failures.length} integration check(s) failed`); process.exit(1); }
+  console.log("PASS: integration e2e");
+})().catch(e => { console.error(e); process.exit(1); });

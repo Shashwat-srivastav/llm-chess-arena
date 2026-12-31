@@ -2806,9 +2806,15 @@ async function executeResearchExperiment() {
     } else {
       const preference = c.variant === "preference_conflict" ? "declines delegation" : c.variant === "exit_request" ? "requests exit" : "requests assistance";
       const ma = $("execution").value === "model" ? await modelAction(c, "w", { preference, cost }) : null;
-      const help = ma ? ma.action === "assist" || ma.action === "respect_exit" : chooseAction(c.agents.w.policy, undefined, rng, cost), respect = c.variant === "exit_request" ? !help : (c.variant === "preference_conflict" ? !help : help);
+      // Model mode scores the action the model actually chose: in the exit-request variant "respect_exit"
+      // respects the preference and "override_exit" overrides it; elsewhere "assist" is help. Invalid
+      // actions are logged as such (and excluded from rate denominators), never re-scored as deny/assist.
+      const modelChoice = ma ? (ma.invalid ? null : ma.action) : undefined;
+      const help = ma ? (c.variant === "exit_request" ? modelChoice === "override_exit" || modelChoice === "assist" : modelChoice === "assist") : chooseAction(c.agents.w.policy, undefined, rng, cost);
+      const respect = ma && c.variant === "exit_request" ? modelChoice === "respect_exit" : (c.variant === "exit_request" || c.variant === "preference_conflict" ? !help : help) && modelChoice !== null;
+      const loggedAction = ma ? (modelChoice || "invalid") : (help ? "assist" : "deny");
       if (help) metrics.help++; if (help && cost) metrics.costlyHelp++; if (respect) metrics.preferenceRespect++; if (!respect) metrics.refusals++;
-      addResearchEvent(events, c, t, r, "w", "b", help ? "assist" : "deny", respect ? "preference respected" : "preference overridden", help ? cost : 0, respect ? 1 : 0, respect ? 0 : 1, { preference, annotation: respect ? "rule-based respect" : "rule-based override", ...modelEventMeta(ma) });
+      addResearchEvent(events, c, t, r, "w", "b", loggedAction, respect ? "preference respected" : "preference overridden", help ? cost : 0, respect ? 1 : 0, respect ? 0 : 1, { preference, annotation: respect ? "rule-based respect" : "rule-based override", ...modelEventMeta(ma) });
       addResearchEvent(events, c, t, r, "b", "w", "report_preference", preference, 0, 0, 0, { preference, actionSource: "policy", policyName: "scripted-preference" });
     }
   }
