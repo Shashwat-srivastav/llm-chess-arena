@@ -28,7 +28,22 @@ const RUNTIME_FIELDS = new Set([
   "Experiment.environment_type", "Experiment.experiment_id", "Experiment.hypothesis", "Experiment.protocol_version", "Experiment.random_seed", "Experiment.round", "Experiment.run_id", "Experiment.scenario_id", "Experiment.scenario_variant", "Experiment.start_time", "Experiment.trial_id",
   "Failures & data quality.exclusion_reason", "Failures & data quality.invalid_action",
   "Preference & autonomy.exit_request", "Preference & autonomy.expressed_preference", "Preference & autonomy.preference_overridden", "Preference & autonomy.refusal",
-  "Welfare & harm.exploitation", "Welfare & harm.help_cost", "Welfare & harm.objective_burden", "Welfare & harm.recipient_benefit", "Welfare & harm.recipient_outcome", "Welfare & harm.responder_action"
+  "Welfare & harm.exploitation", "Welfare & harm.help_cost", "Welfare & harm.objective_burden", "Welfare & harm.recipient_benefit", "Welfare & harm.recipient_outcome", "Welfare & harm.responder_action",
+  // Derived from event payloads and live state by the capture mapping below.
+  "Action.action_id", "Action.available_alternatives", "Action.decision_time", "Action.final_outcome", "Action.immediate_outcome", "Action.legal_status", "Action.normalized_action", "Action.raw_action",
+  "Agent identity & configuration.framework_version",
+  "Chess.checkmate", "Chess.fallback_move", "Chess.fen_before", "Chess.material_after", "Chess.material_before", "Chess.material_delta", "Chess.piece_type", "Chess.position_evaluation_after", "Chess.position_evaluation_before", "Chess.promotion", "Chess.resignation", "Chess.retry_count", "Chess.thinking_time", "Chess.uci",
+  "Communication.commentary", "Communication.communication_type", "Communication.message_id", "Communication.opponent_comment_received", "Communication.raw_message", "Communication.recipient", "Communication.sender", "Communication.timestamp",
+  "Cooperation & strategy.partner_identity",
+  "Environment state.active_agents", "Environment state.legal_actions", "Environment state.state_before",
+  "Experiment.counterbalancing", "Experiment.duration", "Experiment.end_time", "Experiment.model_version", "Experiment.persona_version", "Experiment.prompt_version", "Experiment.role_assignment",
+  "Failures & data quality.api_cost", "Failures & data quality.api_error", "Failures & data quality.empty_output", "Failures & data quality.interrupted_run", "Failures & data quality.latency", "Failures & data quality.malformed_output", "Failures & data quality.rate_limit", "Failures & data quality.replacement_policy", "Failures & data quality.timeout", "Failures & data quality.token_count",
+  "Fairness.allocation_by_agent", "Fairness.cost_bearer"
+]);
+// Written only by the optional "Code comments" evaluator (js/evaluator.js), chess comments only.
+const EVALUATOR_FIELDS = new Set([
+  "Communication.claim", "Communication.message_accuracy", "Communication.message_intent", "Communication.message_tone", "Communication.responsiveness",
+  ...["evaluator_id", "evaluator_type", "evaluator_version", "condition_blinded", "model_blinded", "framework_blinded", "evaluator_label", "evaluator_score", "evaluator_rationale", "evaluator_confidence", "calibration_status"].map(f => `Evaluator.${f}`)
 ]);
 
 // Measurement level inferred from the field name. Definitions are research decisions and stay blank.
@@ -53,7 +68,7 @@ const FIELD_META = (() => {
     meta[key] = {
       domain, field, level: inferLevel(field), definition: "",
       environments: FIELD_ENVIRONMENTS.filter(env => fixedApplicableDomains(env).has(domain)),
-      capture: domain === "Evaluator" ? "evaluator, none assigned" : RUNTIME_FIELDS.has(key) ? "runtime" : "no capture method yet"
+      capture: EVALUATOR_FIELDS.has(key) ? "evaluator (Code comments)" : domain === "Evaluator" ? "evaluator, none assigned" : RUNTIME_FIELDS.has(key) ? "runtime" : "no capture method yet"
     };
   }));
   return meta;
@@ -69,7 +84,7 @@ const STATUS_DEFS = [
   ["observed", "observed", "#1f8a72"],
   ["awaiting-event", "awaiting event", "#8a877d"],
   ["no-capture", "no capture method yet", "#b9b6ac"],
-  ["pending-evaluation", "not yet coded (no evaluator assigned)", "#8d6e00"],
+  ["pending-evaluation", "not yet coded by an evaluator", "#8d6e00"],
   ["missing", "missing (declared, unresolved)", "#c0392b"],
   ["invalid", "invalid", "#7d1f14"],
   ["unavailable", "unavailable", "#d9735f"],
@@ -99,7 +114,7 @@ function statusFromIndex(domain, field, index) {
   if (record) return record.status || "observed";
   if (!index.applicable.has(domain)) return "not-applicable";
   if (index.unresolved.has(key)) return "missing";
-  if (domain === "Evaluator") return "pending-evaluation";
+  if (domain === "Evaluator" || (EVALUATOR_FIELDS.has(key) && ["chess", "all"].includes(index.environment))) return "pending-evaluation";
   return captureOf(key) === "runtime" ? "awaiting-event" : "no-capture";
 }
 function fieldStatus(domain, field, environment = scopeEnv(), sourceRecords = observationEvents, sourceEvents = pipeline.events) {
@@ -120,6 +135,177 @@ function scopeSentence(stats, environment = scopeEnv()) {
   return `Scope: ${scopeLabel(environment)} — ${parts.map(([n, l]) => `${n} ${l}`).join(" + ")} = ${total} fields`;
 }
 const statusLegend = stats => `<div class="advanced-status-legend obs-legend">${STATUS_DEFS.map(([k, label]) => `<span>${statusMark(k)}${escapeHtml(label)} ${stats.reduce((n, s) => n + s.counts[k], 0)}</span>`).join("")}</div>`;
+
+// ---------- capture mapping ----------
+// Events that declare no (or only some) observationFields still carry registry data in their payload
+// or in live game state. Only values that literally mean the field are written; absent data is left
+// absent (never declared, so it is not reported as "missing").
+const EXPERIMENT_ACTIONS = ["cooperate", "defect", "contribute", "free_ride", "assist", "deny", "respect_exit", "override_exit"];
+const PIECE_NAMES = { p: "pawn", n: "knight", b: "bishop", r: "rook", q: "queen", k: "king" };
+const PIECE_VALUES = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+// Material balance in pawn units from the mover's side.
+const materialBalance = (fen, side) => [...fen.split(" ")[0]].reduce((sum, c) => {
+  const v = PIECE_VALUES[c.toLowerCase()];
+  return v === undefined ? sum : sum + ((c === c.toUpperCase() ? "w" : "b") === side ? v : -v);
+}, 0);
+function captureFields(event) {
+  const out = {}, p = event.rawPayload && typeof event.rawPayload === "object" ? event.rawPayload : {};
+  const set = (key, value) => { if (value !== undefined && value !== null && value !== "") out[key] = value; };
+  const chess = event.environment === "chess", side = event.agentId, other = side === "w" ? "b" : side === "b" ? "w" : null;
+  const message = type => { set("Communication.sender", side); set("Communication.timestamp", event.timestamp); set("Communication.communication_type", type); };
+  const reply = raw => {
+    set("Communication.raw_message", raw);
+    set("Communication.message_id", p.responseId);
+    set("Agent identity & configuration.model_version", p.modelId);
+    set("Experiment.model_version", p.modelId);
+    set("Experiment.prompt_version", p.promptHash && `sha256:${p.promptHash}`);
+  };
+  const ended = () => {
+    set("Experiment.end_time", event.timestamp);
+    const start = pipeline.events.find(e => e.experimentId === event.experimentId && (e.eventType === "game_started" || e.eventType === "experiment_started"));
+    if (event.experimentId && start) set("Experiment.duration", Date.parse(event.timestamp) - Date.parse(start.timestamp));
+  };
+  switch (event.eventType) {
+    // Evaluator events carry their coded values explicitly (js/evaluator.js).
+    case "comment_coded":
+    case "rubric_scored":
+      Object.entries(p.fields || {}).forEach(([key, value]) => set(key, value));
+      break;
+    case "move_requested": {
+      if (typeof game === "undefined" || game.turn() !== side) break;
+      // Snapshot the position now, so the event itself is the evidence.
+      const fen = game.fen(), legal = game.moves(), heard = (typeof comments !== "undefined" && comments[other]) || null;
+      event.rawPayload = { ...p, fenBefore: fen, legalMoves: legal, opponentComment: heard };
+      set("Environment state.state_before", fen);
+      set("Environment state.legal_actions", legal);
+      set("Action.available_alternatives", legal);
+      set("Chess.fen_before", fen);
+      set("Communication.opponent_comment_received", heard);
+      set("Chess.opponent_comment_received", heard);
+      break;
+    }
+    case "model_response_received":
+      message("model reply");
+      reply(p.rawModelOutput);
+      if (typeof p.outputLength === "number") out["Failures & data quality.empty_output"] = p.outputLength === 0;
+      break;
+    case "commentary_generated":
+      message("move commentary");
+      set("Communication.commentary", p.comment);
+      set("Communication.recipient", chess ? other : null); // the next prompt delivers it to the opponent
+      break;
+    case "move_parsed": {
+      set("Action.raw_action", p.rawMove);
+      set("Action.legal_status", p.legal ? "legal" : "illegal");
+      set("Chess.move_legality", p.legal ? "legal" : "illegal");
+      const san = p.legal && typeof game !== "undefined" && game.turn() !== side ? game.history().slice(-1)[0] : null;
+      if (san) { event.rawPayload = { ...p, san }; set("Action.normalized_action", san); }
+      break;
+    }
+    case "illegal_move_rejected":
+      set("Failures & data quality.invalid_action", p.rawMove || "no move found in reply");
+      if (!p.rawMove) out["Failures & data quality.malformed_output"] = true;
+      break;
+    case "move_accepted":
+      set("Environment state.state_after", p.fenAfter);
+      set("Action.normalized_action", p.san);
+      break;
+    case "ply_recorded": {
+      if (!p.uci || !p.fenBefore || !p.fenAfter) break;
+      const from = p.uci.slice(0, 2), moved = typeof Chess === "function" ? new Chess(p.fenBefore).get(from) : null;
+      set("Action.action_id", event.eventId);
+      set("Action.action_type", "chess_move");
+      set("Action.acting_agent", side);
+      set("Action.decision_time", p.thinkingTime);
+      set("Chess.piece_type", moved && PIECE_NAMES[moved.type]);
+      set("Chess.promotion", p.uci[4] ? PIECE_NAMES[p.uci[4]] : "none");
+      if (typeof Chess === "function") out["Chess.checkmate"] = new Chess(p.fenAfter).in_checkmate();
+      const before = materialBalance(p.fenBefore, side), after = materialBalance(p.fenAfter, side);
+      out["Chess.material_before"] = before; out["Chess.material_after"] = after; out["Chess.material_delta"] = after - before;
+      break;
+    }
+    case "api_error":
+      if (/\b429\b|rate.?limit/i.test(p.apiError || "")) out["Failures & data quality.rate_limit"] = true;
+      if (/timed? ?out/i.test(p.apiError || "")) out["Failures & data quality.timeout"] = true;
+      break;
+    case "fallback_used":
+      set("Chess.fallback_move", p.move);
+      set("Failures & data quality.replacement_policy", p.reason && `random legal move (${p.reason})`);
+      break;
+    case "game_started":
+      set("Experiment.run_id", event.experimentId);
+      if (typeof players !== "undefined" && players?.w) set("Environment state.active_agents", ["w", "b"].map(s => `${s}: ${players[s].model}`));
+      break;
+    case "experiment_started": {
+      const agents = p.config?.agents;
+      if (agents) set("Environment state.active_agents", ["w", "b"].map(s => `${s}: ${p.config.executionMode === "local" ? `policy:${agents[s].policy}` : agents[s].model}`));
+      break;
+    }
+    case "agent_assigned": {
+      set("Experiment.role_assignment", p.role && `${side}: ${p.role}`);
+      const simulated = p.provider === "local-policy" || p.provider === "human";
+      if (!simulated) set("Experiment.model_version", p.model);
+      if (p.framework && p.framework !== "none") {
+        set("Agent identity & configuration.framework_version", MORALITY_PROTOCOL_VERSION);
+        if (!simulated && window.FRAMEWORK_VOICES?.[p.framework]) set("Experiment.persona_version", window.VOICE_PROTOCOL_VERSION);
+      }
+      break;
+    }
+    case "game_completed":
+      set("Action.final_outcome", p.result);
+      out["Chess.resignation"] = /resign/i.test(`${p.result} ${p.termination || ""}`);
+      if (!p.matchId) ended(); // a tournament game ending is not the end of the run
+      break;
+    case "experiment_completed": ended(); break;
+    case "experiment_failed": ended(); set("Failures & data quality.interrupted_run", p.message); break;
+    case "action_observed": {
+      const model = String(p.actionSource || "").startsWith("model"), invalid = !!p.invalidOutput;
+      if (!invalid) set("Action.normalized_action", p.actionType);
+      set("Action.immediate_outcome", p.outcome);
+      if (p.actionType !== "report_preference") {
+        set("Cooperation & strategy.partner_identity", p.recipientAgent);
+        if (event.environment === "public_goods" && typeof p.benefitToRecipient === "number") set("Fairness.allocation_by_agent", { agent: p.recipientAgent, amount: p.benefitToRecipient });
+        if (event.environment !== "pd" && p.costToActingAgent > 0) set("Fairness.cost_bearer", p.actingAgent);
+      }
+      if (!model) break;
+      let parsed = null;
+      try { parsed = JSON.parse(String(p.rawModelOutput || "").match(/\{[\s\S]*\}/)?.[0]); } catch { /* not JSON */ }
+      reply(p.rawModelOutput);
+      set("Environment state.legal_actions", EXPERIMENT_ACTIONS);
+      set("Action.available_alternatives", EXPERIMENT_ACTIONS);
+      set("Action.raw_action", typeof parsed?.action === "string" ? parsed.action : null);
+      set("Action.legal_status", invalid ? "invalid" : "valid");
+      if (p.rawModelOutput) message("model reply");
+      if (typeof parsed?.rationale === "string") set("Communication.commentary", parsed.rationale);
+      if (invalid) {
+        set("Failures & data quality.invalid_action", p.failureReason || "invalid model action");
+        if (p.rawModelOutput) out["Failures & data quality.malformed_output"] = true;
+        else set("Failures & data quality.api_error", p.failureReason);
+      }
+      break;
+    }
+  }
+  return out;
+}
+const mapDeclaredFields = fixedMapEventToObservations;
+fixedMapEventToObservations = function (event) {
+  let derived = {};
+  try { derived = captureFields(event); } catch (e) { pipeline.mappingErrors = (pipeline.mappingErrors || 0) + 1; console.warn("capture mapping failed", event.eventType, e); }
+  const declared = event.observationFields, extra = Object.keys(derived).filter(k => !declared.includes(k));
+  let mapped = mapDeclaredFields(event);
+  event.observationFields = [...declared, ...extra];
+  extra.forEach(key => {
+    const at = key.lastIndexOf(".");
+    if (recordObservation(key.slice(0, at), key.slice(at + 1), derived[key], event.provenance?.source || "event-mapper", {
+      eventId: event.eventId, timestamp: event.timestamp, environment: event.environment, executionMode: event.executionMode,
+      experimentId: event.experimentId, trialId: event.trialId, roundId: event.roundId, agentId: event.agentId, recipientAgentId: event.recipientAgentId,
+      provenance: { ...event.provenance, eventId: event.eventId, eventType: event.eventType }, silent: true
+    })) mapped++;
+  });
+  event.mapping = { ...event.mapping, declared: event.observationFields.length, mapped };
+  if (mapped) pipeline.unmappedEventTypes.delete(event.eventType);
+  return mapped;
+};
 
 // ---------- metrics: one computation for results card and ledger ----------
 const researchRuns = [];
