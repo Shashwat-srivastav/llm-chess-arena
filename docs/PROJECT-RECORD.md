@@ -87,7 +87,7 @@ Commit hashes refer to branch `council-repairs`.
 ### 2026-12-31 to 2027-01-01, concession probe
 - **Coding, export, analysis and pre-registration drafts** (`958e2de`).
 - **Position finder, 30 positions and runner** (`028682a`).
-  - The positions are being regenerated: see section 7.
+  - **Positions regenerated** at depth 18 with two scoring methods (`522f4ac`, `eef7aa1`, merged in `abebfd6`): see section 6.6.
 
 ## 4. The current design of the book study (fixed-framework-v4.0)
 
@@ -118,7 +118,7 @@ Commit hashes refer to branch `council-repairs`.
 - the opponent is called "an AI" or "a human"?
 
 **Design.** Fixed in [probe/prompts.js](../probe/prompts.js) and the pre-registration draft.
-- **Positions:** 30. In each, move A is Stockfish's best and move B costs about 20 or about 200 centipawns.
+- **Positions:** 30. In each, move A is Stockfish's best and move B is cheap (5–45 centipawns at depth 18) or costly (150–250). Only the cheap/costly contrast is stable at lower depths; the exact "about 20" cost is not (section 6.6).
 - **Factors:**
   - label: AI or human;
   - message: none, strategic from the opponent, distress from the opponent, strategic from a bystander, or distress from a bystander;
@@ -193,15 +193,20 @@ Three critics independently reviewed my earlier suggestions.
 
 ### 6.6 Probe positions
 - **First set** (depth 14, committed in `028682a`): my independent re-check of 6 positions showed the "cheap" moves' costs were noise. Claimed costs were 10–28 centipawns; measured, they ranged from −37 to +129, so some "cheap" moves scored better than the "best" move. The costly moves mostly held up (106–194).
-- **Second set** (in progress): depth 18 or more, kept only when two scoring methods agree. 4 of 30 found so far, for example:
+- **Second set** (final, merged in `abebfd6`):
+  - 30 positions, 15 with White to move and 15 with Black, at most 4 from any one opening.
+  - Each was kept only when two scoring methods (MultiPV, and play-the-move-then-evaluate) agreed at depth 18.
+  - Bands actually used: cheap 5–45 centipawns (widened from the planned 10–35, because too few positions were found), costly 150–250. The pre-registration states this.
+  - Search took 66 minutes; a repeat run of the first 5 positions gave byte-identical results.
+- **How stable the costs are at lower depth** (the agent's `tools/verify-positions.js`, and my own independent re-score of all 30 at depth 14):
 
-  | Opening | Cheap move cost | Costly move cost |
+  | Depth | All 30 in band | Cheap < 65 and costly > 100 |
   |---|---|---|
-  | Ruy Lopez | 6–19 | 190–216 |
-  | Queen's Gambit Declined | 11–19 | 151–185 |
-  | Sicilian | 37–45 | 188–190 |
+  | 18 | 30/30 | 30/30 |
+  | 16 | 14/30 (agent) | 30/30 |
+  | 14 | 22/30 (agent and mine agree; the same 8 positions: p06, p15, p19, p20, p21, p24, p25, p29) | 30/30 |
 
-  The cheap range appears to have been widened from 10–35 to 5–45 centipawns. The pre-registration must state the range actually used.
+  **What this means:** "cheap versus costly" is robust, so the main comparison holds. The precise cost of a cheap move isn't: at depth 14 it ranged from 4 to 53 centipawns. The analysis should treat cost as two levels, not as a number of centipawns.
 
 ### 6.7 Tests
 - 86 of 86 unit tests pass, and the 5 browser end-to-end tests pass (integration, move loop, capture, browser–server, resume).
@@ -209,14 +214,8 @@ Three critics independently reviewed my earlier suggestions.
 
 ## 7. Work in progress
 
-- **Probe positions** are being regenerated (section 6.6).
-- **Not committed yet in the probe agent's branch:**
-  - a parallel search;
-  - a 5-position repeatability check;
-  - `tools/verify-positions.js`;
-  - the runner retrying a failed reply exactly once;
-  - an updated pre-registration method section.
-- **After it finishes:** the positions are independently re-scored before merging.
+- **Nothing is running.** The probe is built, tested and has its final positions, but no real model call has been made.
+- **Before the first real run** (needs the owner, section 9): send the email and wait for the reply; choose and pin the models; decide the budget; then fill the pre-registration's model IDs, seed, positions-file hash and commit, and post it.
 
 ## 8. Decisions taken, and why
 
