@@ -68,7 +68,7 @@ See [server/README.md](server/README.md) for the security rules, API routes and 
 
 The round-robin scheduler (in "Chess research protocol") pairs every entry with every other. Each pairing plays each selected opening twice with colours swapped, all pairings get the same openings, and game order is shuffled from the seed. Nine start positions are built in. It reports standings, forfeits, invalid replies, fallbacks, accuracy and average centipawn loss.
 
-Tournaments are saved as they run. To continue one, pick it under "Saved tournaments" and press Resume (re-enter API keys in `file://` mode). An interrupted game can be skipped; skipped games do not count.
+Tournaments are saved as they run. A tournament cut off by a reload or crash appears under "Interrupted runs" in the API access panel; its Resume button reloads it and continues from the first unfinished game. You can also pick any tournament under "Saved tournaments" and press Resume (re-enter API keys in `file://` mode). An interrupted game can be skipped; skipped games do not count.
 
 ## Personas (fixed frameworks)
 
@@ -146,6 +146,7 @@ npm run test:e2e -- <path-to-playwright>
 node --experimental-sqlite tests/integration.e2e.js <path-to-playwright>
 node --experimental-sqlite tests/move-loop.e2e.js <path-to-playwright>   # truncation, missing MOVE line, 429 waits
 node --experimental-sqlite tests/capture.e2e.js <path-to-playwright>     # field mapping and evaluator
+node --experimental-sqlite tests/resume.e2e.js <path-to-playwright>      # interrupted tournament resumes from the panel
 ```
 
 No test calls a real provider or spends money.
@@ -178,7 +179,6 @@ Background documents: [DOMAIN_EXPERT_AUDIT.md](DOMAIN_EXPERT_AUDIT.md), [VISUAL_
 - **Prices are unverified**, so spend limits and cost figures are approximate.
 - **No independent evaluation.** No blinded raters or agreement statistics.
 - **Local use only.** The server has no user accounts and is meant for loopback.
-- The "Interrupted runs" panel's Resume button has no handler for resuming; use "Saved tournaments" for tournaments.
 
 ## Licences
 

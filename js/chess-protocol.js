@@ -425,6 +425,7 @@
         : "Paused after an error: " + (failed?.termination || "see the log") + ". Fix it and Resume, or skip the game.");
       $("status").textContent = $("tourStatus").textContent;
       renderTournament(); refreshSaved();
+      document.dispatchEvent(new CustomEvent("arena-runs-changed"));
     }
   }
 
@@ -561,6 +562,16 @@
     $("tourSkip").onclick = skip; $("tourExport").onclick = exportRun;
     $("tourSaved").onchange = e => load(e.target.value).catch(err => setStatus("Load failed: " + err.message));
     renderQuality(); syncTourButtons(); refreshSaved();
+    // "Interrupted runs" panel (js/api-client.js) asks for a saved run to be resumed.
+    document.addEventListener("arena-resume-run", e => resumeSaved(e.detail).catch(err => setStatus("Resume failed: " + err.message)));
+  }
+  async function resumeSaved(saved) {
+    if (!saved) return setStatus("That run could not be read.");
+    if (!(saved.kind === "chess-tournament" || saved.schedule)) return setStatus(`Runs of kind "${saved.kind}" cannot be resumed; only tournaments can.`);
+    if (busy || running) return setStatus("Finish or pause the current match before resuming another run.");
+    await load(saved.id || saved.runId);
+    document.getElementById("chessProtocol")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    return resume();
   }
 
   window.chessProtocol = { bestMoveSan, OPENINGS, buildSchedule, recentHistory, playPly, reset, summarize, standings, start, pause, resume, load, get run() { return run; }, isBusy: () => busy };

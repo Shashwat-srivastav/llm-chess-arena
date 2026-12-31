@@ -491,12 +491,13 @@
     try { runs = (await runStore.listRecoverable()).filter(r => r.kind && r.kind !== "event-log").slice(0, 5); } catch { return; }
     const box = el.querySelector("#apiRecoverable");
     box.hidden = !runs.length;
-    if (!runs.length) return;
+    if (!runs.length) { box.innerHTML = ""; return; }
     box.innerHTML = `<h3>Interrupted runs</h3><ul>${runs.map(r => `<li><span>${esc(r.kind)} · ${esc(r.id)} · ${esc(r.status)} · ${esc(r.eventCount)} events · ${esc(new Date(r.updatedAt).toLocaleString())}</span>
       <button type="button" data-resume="${esc(r.id)}">Resume</button></li>`).join("")}</ul>`;
     box.querySelectorAll("button[data-resume]").forEach(b => b.addEventListener("click", async () => {
-      const run = await runStore.getRun(b.dataset.resume);
-      document.dispatchEvent(new CustomEvent("arena-resume-run", { detail: run }));
+      b.disabled = true; b.textContent = "Resuming…";
+      try { document.dispatchEvent(new CustomEvent("arena-resume-run", { detail: await runStore.getRun(b.dataset.resume) })); }
+      catch (e) { b.disabled = false; b.textContent = "Resume"; b.title = "Could not read the run: " + e.message; }
     }));
   }
   function updateSecurityNote() {
@@ -512,6 +513,7 @@
     ready.then(() => {
       document.documentElement.dataset.apiMode = state.mode;
       applyKeyFields(); updateSecurityNote(); refreshSpend(); renderRecoverable();
+      document.addEventListener("arena-runs-changed", () => renderRecoverable());
       document.addEventListener("change", e => { if (e.target?.classList?.contains("prov")) { const side = e.target.closest(".side"); if (side) applyKeyField(side); } });
     });
   }
