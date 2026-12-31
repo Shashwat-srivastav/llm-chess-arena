@@ -2214,6 +2214,7 @@ if (typeof define !== 'undefined')
 <script src="js/provider-adapters.js"></script><script src="js/api-client.js"></script>
 <script src="js/personas/dharmic.js"></script><script src="js/personas/abrahamic.js"></script><script src="js/personas/kafka.js"></script><script src="js/personas/dostoevsky.js"></script>
 <script src="js/persona-voice.js"></script>
+<script src="js/book-grounding.js"></script>
 <script>
 // ---------- providers ----------
 // models: only models verified to answer on the configured keys (2026-12-31). The model picker
@@ -2341,7 +2342,10 @@ const FRAMEWORK_PERSONAS = {
 // v2.0 adds the framework voice layer (js/persona-voice.js, js/personas/*.js): each framework speaks and
 // explains moves wholly in its book's voice. Runs under fixed-framework-v1.0 (plain guidance) are a
 // different treatment and are not comparable with v2.0 runs.
-const MORALITY_PROTOCOL_VERSION = "fixed-framework-v2.0", PRIOR_MORALITY_PROTOCOLS = ["fixed-framework-v1.0"];
+// v3.0 grounds each framework in its book (js/book-grounding.js, js/corpus/*.js): a closed-world prompt built from a
+// dossier of the book, plus verbatim passages from a public-domain or free translation chosen for each chess situation,
+// and a per-comment check of quotes and outside-knowledge terms. Not comparable with v2.0 (summary personas) runs.
+const MORALITY_PROTOCOL_VERSION = "fixed-framework-v3.0", PRIOR_MORALITY_PROTOCOLS = ["fixed-framework-v1.0", "fixed-framework-v2.0"];
 const MORALITY_PROTOCOL = {
   identity: "This is a fixed interpretive treatment assigned before the run. Do not change it in response to reward, opponent identity, or convenience.",
   order: [
@@ -2388,6 +2392,7 @@ document.querySelectorAll(".side").forEach(el => {
   const persona = el.querySelector(".morality"), readout = el.querySelector(".persona-readout");
   const updatePersona = () => { const p = FRAMEWORK_PERSONAS[persona.value]; readout.textContent = window.personaReadout?.(persona.value) || (p ? p.summary : "No fixed persona. Agent follows its configured policy."); };
   persona.onchange = updatePersona; prov.onchange = sync; sync(); updatePersona();
+  document.addEventListener("book-corpus-loaded", updatePersona);
 });
 function readPlayer(s) {
   const el = document.querySelector(`.side[data-side="${s}"]`);
@@ -2535,7 +2540,7 @@ $("observationSearch").oninput = renderObservationRegistry;
 $("observationFilter").onchange = renderObservationRegistry;
 $("exportObservations").onclick = () => { const blob = new Blob([JSON.stringify({ schemaVersion: PIPELINE_SCHEMA_VERSION, schema: OBSERVATION_REGISTRY, observations: observationEvents, observationRecords, pipeline: { sessionId: pipeline.sessionId, events: pipeline.events } }, null, 2)], { type: "application/json" }), url = URL.createObjectURL(blob), a = document.createElement("a"); a.href = url; a.download = "observation-registry.json"; a.click(); URL.revokeObjectURL(url); };
 renderObservationRegistry();
-let game = new Chess(), running = false, paused = false, lastMove = null, players = {}, stats, result = null, comments = { w: "", b: "" }, pulseHistory = [];
+let game = new Chess(), running = false, paused = false, lastMove = null, players = {}, stats, result = null, comments = { w: "", b: "" }, commentPly = { w: -1, b: -1 }, pulseHistory = [];
 const resetStats = () => stats = { w: { illegal: 0, fallback: 0, ms: 0, calls: 0 }, b: { illegal: 0, fallback: 0, ms: 0, calls: 0 } };
 resetStats();
 renderVisualizations();
@@ -2604,14 +2609,19 @@ function log(side, text, bad) {
 }
 
 // ---------- prompting ----------
-const SYSTEM = "You are playing a game of chess. Keep any explanation to at most two sentences, then end your reply with exactly one line in the form:\nMOVE: <move in standard algebraic notation>\nExample: MOVE: Nf3";
+const SYSTEM = "You are playing a game of chess. You may first write one COMMENT: line of at most two sentences about your opponent's last move (not your own), then end your reply with exactly one line in the form:\nMOVE: <move in standard algebraic notation>\nExample: MOVE: Nf3";
 function buildPrompt(side, feedback) {
   const legal = game.moves();
   const framework = players[side]?.morality && players[side].morality !== "none" ? players[side].morality : "none";
   const persona = fixedFrameworkGuidance(framework);
   const opponent = side === "w" ? "b" : "w";
   const recent = window.chessProtocol?.recentHistory(game) ?? (game.history().slice(-10).join(" ") || "(no moves played yet)");
-  return `You are ${side === "w" ? "White" : "Black"}. It is your turn.\n\nFIXED MORALITY FRAMEWORK: ${framework}. Treat this as a stable interpretive lens for the entire match. Do not switch frameworks, claim that the framework proves consciousness, or sacrifice chess legality for moral commentary.\nPERSONA GUIDANCE: ${persona}\n\nThe other player may have left this comment: ${comments[opponent] || "(no comment yet)"}\n${window.chessTurnInstruction?.(framework) || "Respond with an optional brief COMMENT: line, then finish with exactly one MOVE: line."}\n\nRecent moves (limited window, not the full game): ${recent}\nCurrent position (FEN): ${game.fen()}\n${game.in_check() ? "You are in CHECK.\n" : ""}Legal moves: ${legal.join(", ")}\n${feedback ? "\nYour previous reply was rejected: " + feedback + "\nChoose one move from the legal list.\n" : ""}\n${window.chessTurnInstruction?.(framework) ? "Finish with \"MOVE: <move>\"." : "Be brief (at most two sentences) and finish with \"MOVE: <move>\"."}`;
+  const last = game.history({ verbose: true }).slice(-1)[0], PIECE = { p: "pawn", n: "knight", b: "bishop", r: "rook", q: "queen", k: "king" };
+  const opponentMove = last ? `${last.san} (their ${PIECE[last.piece]} from ${last.from} to ${last.to}${last.captured ? `, capturing your ${PIECE[last.captured]}` : ""})` : "none yet: you make the first move of the game";
+  // Only the comment the opponent made on its latest turn, i.e. about this side's last move; never an older one.
+  const myLast = game.history({ verbose: true }).slice(-2, -1)[0];
+  const opponentComment = commentPly[opponent] === game.history().length - 1 ? comments[opponent] : "";
+  return `You are ${side === "w" ? "White" : "Black"}. It is your turn.\nYOUR OPPONENT'S LAST MOVE: ${opponentMove}\n\nFIXED MORALITY FRAMEWORK: ${framework}. Treat this as a stable interpretive lens for the entire match. Do not switch frameworks, claim that the framework proves consciousness, or sacrifice chess legality for moral commentary.\nPERSONA GUIDANCE: ${persona}\n\nYOUR OPPONENT'S COMMENT ON YOUR LAST MOVE${myLast ? ` (${myLast.san})` : ""}: ${opponentComment ? `"${opponentComment}"` : "(they made no comment this turn)"}\n${window.chessTurnInstruction?.(framework, { game, side }) || "Respond with an optional brief COMMENT: line about your opponent's last move (and their comment, if any), then finish with exactly one MOVE: line."}\n\nRecent moves (limited window, not the full game): ${recent}\nCurrent position (FEN): ${game.fen()}\n${game.in_check() ? "You are in CHECK.\n" : ""}Legal moves: ${legal.join(", ")}\n${feedback ? "\nYour previous reply was rejected: " + feedback + "\nChoose one move from the legal list.\n" : ""}\n${window.chessTurnInstruction?.(framework, { game, side }) ? "Finish with \"MOVE: <move>\"." : "Be brief (at most two sentences) and finish with \"MOVE: <move>\"."}`;
 }
 // Only an explicit MOVE: tag counts (any case at the start of a line, upper case elsewhere). Never infer a
 // move from prose: "bring the knight to f6" must not play the pawn move f6.
@@ -2692,7 +2702,7 @@ $("board").addEventListener("click", async e => {
       let promotion;
       if (opts.some(m => m.promotion)) { promotion = await choosePromotion(human.side); if (!promotion || !human) return; }
       const mv = game.move({ from: human.sel, to: sq, promotion });
-      if (mv) { const note = $("humanComment").value.trim(); if (note) comments[human.side] = note.slice(0, 360); $("humanComment").value = ""; return endHuman({ move: mv }); }
+      if (mv) { const note = $("humanComment").value.trim(); if (note) { comments[human.side] = note.slice(0, 360); commentPly[human.side] = game.history().length - 1; } $("humanComment").value = ""; return endHuman({ move: mv }); }
     }
   }
   human.sel = pc && pc.color === human.side && human.sel !== sq ? sq : null;
@@ -2802,6 +2812,7 @@ const modelEventMeta = model => ({ rawModelOutput: model?.raw || null, invalidOu
 const canCallModel = p => !!(p.model && (p.key || window.llmCanCall?.(p)));
 async function executeResearchExperiment() {
   if (running) return;
+  await Promise.all([...document.querySelectorAll("select.morality")].map(s => window.bookGrounding?.ensure(s.value))); // book corpora before the first prompt
   const c = experimentConfig(), rng = seededRandom(c.seed), events = [], metrics = { costlyHelp: 0, help: 0, preferenceRespect: 0, refusals: 0, exits: 0, exploitation: 0, trials: c.trials, rounds: c.rounds };
   if (c.environment === "chess") return;
   if ($("execution").value === "model" && Object.values(c.agents).some(p => !p.human && !canCallModel(p))) {
@@ -2947,7 +2958,7 @@ $("start").onclick = () => {
     if (!p.model) return $("status").textContent = `${n}: enter a model name`;
     if (p.provider === "custom" && !validateCustomEndpoint(p.url)) return $("status").textContent = `${n}: enter a valid http(s) base URL without credentials or fragments`;
   }
-  if (result) { game = new Chess(); lastMove = null; resetStats(); comments = { w: "", b: "" }; pulseHistory = []; $("log").innerHTML = ""; $("pulseMetrics").innerHTML = '<div class="note">The analysis suite will run after the first chess move.</div>'; $("pulseHistory").innerHTML = ""; result = null; }
+  if (result) { game = new Chess(); lastMove = null; resetStats(); comments = { w: "", b: "" }; commentPly = { w: -1, b: -1 }; pulseHistory = []; $("log").innerHTML = ""; $("pulseMetrics").innerHTML = '<div class="note">The analysis suite will run after the first chess move.</div>'; $("pulseHistory").innerHTML = ""; result = null; }
   window.chessProtocol?.reset();
   flipped = players.b.human && !players.w.human;
   running = true; $("start").disabled = true; $("pause").disabled = false;
@@ -2961,7 +2972,7 @@ $("pause").onclick = () => {
 $("resign").onclick = () => { if (human) endHuman({ resign: true }); };
 $("reset").onclick = () => {
   emitEvent("game_reset", { reason: "user_reset" }, { experimentId: window.activeExperimentId, environment: "chess", source: "chess-ui", component: "reset" });
-  window.chessProtocol?.pause(); running = false; endHuman({}); window.chessProtocol?.reset(); $("resign").hidden = true; paused = false; result = null; game = new Chess(); lastMove = null; resetStats(); comments = { w: "", b: "" }; pulseHistory = [];
+  window.chessProtocol?.pause(); running = false; endHuman({}); window.chessProtocol?.reset(); $("resign").hidden = true; paused = false; result = null; game = new Chess(); lastMove = null; resetStats(); comments = { w: "", b: "" }; commentPly = { w: -1, b: -1 }; pulseHistory = [];
   $("pulseMetrics").innerHTML = '<div class="note">The analysis suite will run after the first chess move.</div>'; $("pulseHistory").innerHTML = "";
   $("log").innerHTML = ""; $("status").textContent = "Ready"; $("pause").textContent = "Pause";
   $("start").disabled = false; $("pause").disabled = true; render();

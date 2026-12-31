@@ -23,7 +23,7 @@ async function boot(extra) {
   return { base, session, call, close: async () => { await app.close(); try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {} } };
 }
 const body = { persona: { title: "The Trial", speaker: "Josef K.", worldview: ["w"], vocabulary: ["the court"], guardrails: ["no verses"] },
-  move_played: "f6", fen_before: PAWN_F6_FEN, opponent_last_comment: null, comment: "I bring the knight to f6." };
+  opponent_last_move: "f6", position: PAWN_F6_FEN, opponent_last_comment: null, comment: "Your knight to f6 is a hasty step." };
 
 test("evaluate is disabled with a clear message when no TypeSafe key is configured", async () => {
   const s = await boot({});
@@ -50,7 +50,7 @@ test("evaluate sends the System One request with the server key and never return
     assert.equal(sent.headers.authorization, "Bearer " + KEY);
     assert.equal(sent.body.model, "jev-latest");
     assert.equal(sent.body.state.comment, body.comment);
-    assert.deepEqual(Object.keys(sent.body.questions).sort(), ["chess_reason", "guardrail_breach", "intent", "justification", "moralizes_neutral", "responds", "tone", "voice"]);
+    assert.deepEqual(Object.keys(sent.body.questions).sort(), ["chess_reason", "guardrail_breach", "intent", "justification", "moralizes_neutral", "outside_knowledge", "responds", "tone", "voice"]);
     assert.equal(sent.body.questions.voice.type, "score");
     // No persona: the persona questions are not asked.
     await s.call("POST", { ...body, persona: null });

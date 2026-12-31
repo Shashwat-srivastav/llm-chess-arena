@@ -41,7 +41,7 @@
       claims.push(claim);
       const there = before[square]?.type === type || after[square]?.type === type;
       if (there || moved[square] === type) continue;
-      if (moved[square]) problems.push(`"${claim}": the move played puts a ${nameOf(moved[square])} on ${square}, not a ${piece}`);
+      if (moved[square]) problems.push(`"${claim}": that move puts a ${nameOf(moved[square])} on ${square}, not a ${piece}`);
       else if (prep === "on" || prep === "at") problems.push(`"${claim}": there is no ${piece} on ${square} before or after the move`);
       // "<piece> to <other square>" is read as a plan, not a claim about the board.
     }
@@ -62,9 +62,16 @@
         else if (events[j].eventType === "move_requested") break;
       }
       const fenBefore = request?.rawPayload?.fenBefore, move = parsed?.rawPayload?.san || parsed?.rawPayload?.rawMove || null;
+      // A comment remarks on the opponent's last move: the other side's latest accepted move before this request,
+      // and the position before that move (from the other side's own move request).
+      const reqIdx = request ? events.indexOf(request) : i, other = x => x.agentId !== e.agentId && x.experimentId === e.experimentId;
+      let oppAccepted = null, oppRequest = null;
+      for (let j = reqIdx - 1; j >= 0 && !oppAccepted; j--) if (events[j].eventType === "move_accepted" && other(events[j])) oppAccepted = events[j];
+      if (oppAccepted) for (let j = events.indexOf(oppAccepted) - 1; j >= 0 && !oppRequest; j--) if (events[j].eventType === "move_requested" && other(events[j])) oppRequest = events[j];
       // The framework assigned to this side at the time (tournaments reassign every game).
       const framework = events.slice(0, i).reverse().find(x => x.eventType === "agent_assigned" && same(x, e))?.rawPayload?.framework || "none";
       items.push({ event: e, comment: e.rawPayload.comment, fenBefore: fenBefore || null, move,
+        opponentMove: oppAccepted?.rawPayload?.san || null, opponentFenBefore: oppRequest?.rawPayload?.fenBefore || null,
         opponentComment: request?.rawPayload?.opponentComment || null, framework });
     });
     return items;
@@ -140,15 +147,20 @@
       for (const item of items) {
         say(`Coding comment ${done + 1} of ${items.length}…`);
         const v = window.FRAMEWORK_VOICES?.[item.framework];
+        const book = await window.bookGrounding?.ensure(item.framework), d = book?.dossier;
+        const persona = book ? { title: book.title, speaker: d.speaker, worldview: (d.teachings || []).map(t => t.claim), vocabulary: (d.vocabulary || []).map(x => x.term), guardrails: ["Quote only the passages supplied, verbatim", ...(d.notInBook || []).map(x => "Never say: " + x)] }
+          : v ? { title: v.title, speaker: v.speaker, worldview: v.worldview, vocabulary: v.vocabulary, guardrails: v.guardrails } : null;
         const response = await request("POST", {
-          persona: v ? { title: v.title, speaker: v.speaker, worldview: v.worldview, vocabulary: v.vocabulary, guardrails: v.guardrails } : null,
-          move_played: item.move, fen_before: item.fenBefore, opponent_last_comment: item.opponentComment, comment: item.comment });
-        let fenAfter = null;
-        if (item.fenBefore && item.move) { const g = new Chess(item.fenBefore); if (g.move(item.move, { sloppy: true })) fenAfter = g.fen(); }
-        const check = item.fenBefore ? checkBoardClaims(item.comment, item.fenBefore, item.move, fenAfter) : { claims: [], problems: [] };
+          persona, opponent_last_move: item.opponentMove, position: item.fenBefore, opponent_last_comment: item.opponentComment, comment: item.comment });
+        // Board truth for a remark on the opponent's move: the position before and after that move. The speaker's own
+        // reply move is also allowed so that a stray mention of it is not counted as a false claim.
+        let ownAfter = null;
+        if (item.fenBefore && item.move) { const g = new Chess(item.fenBefore); if (g.move(item.move, { sloppy: true })) ownAfter = g.fen(); }
+        const check = item.opponentFenBefore && item.opponentMove ? checkBoardClaims(item.comment, item.opponentFenBefore, item.opponentMove, item.fenBefore)
+          : item.fenBefore ? checkBoardClaims(item.comment, item.fenBefore, null, ownAfter) : { claims: [], problems: [] };
         const source = item.event;
         codingEvents(item, response, check).forEach(out => emitEvent(out.type,
-          { sourceEventId: source.eventId, comment: item.comment, movePlayed: item.move, fenBefore: item.fenBefore, fields: out.fields, ...(out.type === "comment_coded" ? { boardCheck: check, answers: response.answers, usage: response.usage } : {}) },
+          { sourceEventId: source.eventId, comment: item.comment, opponentMove: item.opponentMove, movePlayed: item.move, fenBefore: item.fenBefore, fields: out.fields, ...(out.type === "comment_coded" ? { boardCheck: check, answers: response.answers, usage: response.usage } : {}) },
           { agentId: source.agentId, experimentId: source.experimentId, environment: source.environment, executionMode: source.executionMode,
             provenance: { source: "evaluator", component: "code-comments", evaluatorId: response.evaluator.id, evaluatorVersion: response.evaluator.version, model: response.model, sourceEventId: source.eventId } }));
         done++;

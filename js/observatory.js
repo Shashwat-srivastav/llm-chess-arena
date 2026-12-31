@@ -174,7 +174,7 @@ function captureFields(event) {
     case "move_requested": {
       if (typeof game === "undefined" || game.turn() !== side) break;
       // Snapshot the position now, so the event itself is the evidence.
-      const fen = game.fen(), legal = game.moves(), heard = (typeof comments !== "undefined" && comments[other]) || null;
+      const fen = game.fen(), legal = game.moves(), heard = "opponentComment" in p ? p.opponentComment : (typeof comments !== "undefined" && comments[other]) || null; // the chess loop passes only a fresh comment
       event.rawPayload = { ...p, fenBefore: fen, legalMoves: legal, opponentComment: heard };
       set("Environment state.state_before", fen);
       set("Environment state.legal_actions", legal);

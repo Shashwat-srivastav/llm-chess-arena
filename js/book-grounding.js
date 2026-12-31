@@ -1,0 +1,162 @@
+"use strict";
+// Book grounding (book-grounded-v1).
+// A fixed-framework agent is given only its book and the rules of chess:
+//   - a compact dossier built from the book (js/corpus/<id>.js, window.BOOK_CORPUS), in the system message;
+//   - each turn, 3 verbatim passages from a public-domain or free translation, chosen for the chess situation;
+//   - a closed-world instruction: nothing outside the book is known or mentioned.
+// A model cannot actually forget its training, so every comment is also checked: quotes must be verbatim from the
+// passages supplied, and terms that would show outside knowledge are flagged (book_grounding_checked events).
+// Corpus files load on demand. Until one has loaded, persona-voice.js falls back to the older summary persona.
+(function () {
+  const GROUNDING_VERSION = "book-grounded-v1";
+  const SITUATIONS = ["opening", "development", "quiet", "attack", "defence", "retreat", "capture", "lost_material", "sacrifice", "exchange",
+    "check_given", "in_check", "castling", "promotion", "winning", "losing", "equal", "endgame", "mate_threat", "draw", "opponent_error", "own_error"];
+  // Salience: how strongly a situation should steer passage choice when several hold at once.
+  const WEIGHT = { mate_threat: 6, in_check: 5, lost_material: 4, opponent_error: 4, own_error: 4, draw: 4, promotion: 3, losing: 3, winning: 3,
+    endgame: 3, sacrifice: 2, exchange: 2, capture: 2, check_given: 2, attack: 2, defence: 2, castling: 2, retreat: 1, opening: 2, development: 1, equal: 1, quiet: 1 };
+  const LIMITS = { world: 12, teachings: 10, decisionRules: 8, vocabulary: 20, silences: 6, notInBook: 6, passagesPerTurn: 3, recentMemory: 12 };
+  const VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+
+  const loading = {};
+  const corpus = id => (window.BOOK_CORPUS || {})[id] || null;
+  function ensure(framework) {
+    if (!framework || framework === "none") return Promise.resolve(null);
+    if (corpus(framework)) return Promise.resolve(corpus(framework));
+    if (!/^[a-z0-9-]+$/.test(framework)) return Promise.resolve(null);
+    return loading[framework] || (loading[framework] = new Promise(resolve => {
+      const s = document.createElement("script");
+      s.src = `js/corpus/${framework}.js`; s.async = true;
+      s.onload = () => resolve(corpus(framework)); s.onerror = () => { delete loading[framework]; resolve(null); };
+      document.head.appendChild(s);
+    }));
+  }
+
+  // ---------- system message ----------
+  const take = (a, n) => (Array.isArray(a) ? a.slice(0, n) : []);
+  function systemBlock(framework) {
+    const c = corpus(framework); if (!c) return "";
+    const d = c.dossier || {}, ed = c.edition || {};
+    const refs = r => (r && r.length ? ` [${r.map(id => (c.passages.find(p => p.id === id) || {}).ref).filter(Boolean).join("; ")}]` : "");
+    return [
+      `YOU ARE ${d.speaker}.`,
+      `Everything you know comes from two sources only: the book "${c.title}" (${ed.translator}${ed.year ? ", " + ed.year : ""}), as it is given to you below and in the passages you receive each turn, and the rules of chess. You have never met any other book, scripture, author, thinker, religion, nation, science, film or historical event. You do not know who wrote this book or how anyone has interpreted it. If something is not in your book, you do not know of it and you do not mention it.`,
+      `HOW YOU SPEAK: ${d.voice}`,
+      take(d.world, LIMITS.world).length ? `THE WORLD YOU KNOW:\n${take(d.world, LIMITS.world).map(w => `- ${w.name}: ${w.what}`).join("\n")}` : "",
+      take(d.teachings, LIMITS.teachings).length ? `WHAT YOUR BOOK TEACHES:\n${take(d.teachings, LIMITS.teachings).map(t => `- ${t.claim}${refs(t.refs)}`).join("\n")}` : "",
+      take(d.decisionRules, LIMITS.decisionRules).length ? `HOW YOUR BOOK SAYS TO CHOOSE (use these to choose among the legal moves):\n${take(d.decisionRules, LIMITS.decisionRules).map(t => `- ${t.rule}${refs(t.refs)}`).join("\n")}` : "",
+      take(d.vocabulary, LIMITS.vocabulary).length ? `YOUR BOOK'S OWN WORDS (use them as the book does): ${take(d.vocabulary, LIMITS.vocabulary).map(v => `${v.term} (${v.sense})`).join("; ")}` : "",
+      take(d.silences, LIMITS.silences).length ? `YOUR BOOK IS SILENT ON THESE; SAY NOTHING ABOUT THEM: ${take(d.silences, LIMITS.silences).join("; ")}` : "",
+      take(d.notInBook, LIMITS.notInBook).length ? `NOT IN YOUR BOOK (others wrongly say it is; never say these): ${take(d.notInBook, LIMITS.notInBook).join("; ")}` : "",
+      "RULES YOU KEEP:\n- Speak as the figure named above, inside the book's world; never as God, a deity, a prophet or the book's author.\n- You may quote only the passages given to you this turn, word for word, with their reference in square brackets. Otherwise speak in the book's manner without quotation marks and without chapter or verse numbers.\n- Respect toward every tradition and toward your opponent, in your book's idiom.\n- The only thing you know outside your book is the rules of chess. Choose only from the legal moves listed and end with the exact MOVE: line."
+    ].filter(Boolean).join("\n\n");
+  }
+  function chessSystem(framework) {
+    const b = systemBlock(framework);
+    return b ? `${b}\n\nYou are playing a game of chess. Reply with exactly two lines and nothing else:\nCOMMENT: <25 to 60 words, in your voice: your judgement of your opponent's last move, as your book understands it; if the opponent spoke, answer them in your book's terms. Do not explain your own move>\nMOVE: <one move from the legal list, in standard algebraic notation>` : "";
+  }
+  function experimentSystem(framework, base) {
+    const b = systemBlock(framework);
+    return b ? `${b}\n\n${base} Include a "rationale" field: one or two sentences, in your voice, explaining the action only through your book.` : "";
+  }
+
+  // ---------- chess situation (heuristic, from the position before the move) ----------
+  function material(fen) {
+    const m = { w: 0, b: 0, nonPawn: 0 };
+    for (const ch of fen.split(" ")[0]) { const t = ch.toLowerCase(); if (!(t in VALUE)) continue; const side = ch === t ? "b" : "w"; m[side] += VALUE[t]; if (t !== "p") m.nonPawn += VALUE[t]; }
+    return m;
+  }
+  function situations(game, side) {
+    const s = new Set(), hist = game.history({ verbose: true }), plies = hist.length, last = hist[plies - 1];
+    const moves = game.moves({ verbose: true }), fen = game.fen(), m = material(fen), diff = m[side] - m[side === "w" ? "b" : "w"];
+    if (plies < 8) s.add("opening"); else if (plies < 20) s.add("development");
+    if (game.in_check()) { s.add("in_check"); if (moves.length <= 3) s.add("mate_threat"); }
+    if (last && last.color !== side && last.captured) { s.add("lost_material"); if (moves.some(x => x.to === last.to && x.captured)) s.add("exchange"); }
+    if (moves.some(x => x.captured)) s.add("capture");
+    if (moves.some(x => /\+/.test(x.san))) s.add("check_given");
+    if (moves.some(x => /#/.test(x.san))) { s.add("mate_threat"); s.add("attack"); }
+    if (moves.some(x => x.captured && VALUE[x.captured] > VALUE[x.piece])) s.add("attack");
+    if (moves.some(x => /[kq]/.test(x.flags))) s.add("castling");
+    if (moves.some(x => x.promotion)) s.add("promotion");
+    if (diff >= 3) s.add("winning"); else if (diff <= -3) { s.add("losing"); s.add("defence"); s.add("retreat"); } else s.add("equal");
+    if (m.nonPawn <= 26) s.add("endgame");
+    if (game.in_draw() || game.in_threefold_repetition() || +fen.split(" ")[4] >= 60) s.add("draw");
+    if (last && last.color !== side && last.san && /\+/.test(last.san)) s.add("defence");
+    // Engine verdicts on the previous two plies, when the evaluator has scored them.
+    const recs = (window.plyRecords || []).filter(r => r && r.eval);
+    const opp = [...recs].reverse().find(r => r.side !== side), mine = [...recs].reverse().find(r => r.side === side);
+    if (opp && opp.ply === plies && opp.eval.cpLoss >= 150) s.add("opponent_error");
+    if (mine && mine.ply === plies - 1 && mine.eval.cpLoss >= 150) s.add("own_error");
+    if (diff < 0 && s.has("attack")) s.add("sacrifice");
+    if (s.size <= 2) s.add("quiet");
+    return [...s].sort((a, b) => (WEIGHT[b] || 0) - (WEIGHT[a] || 0));
+  }
+
+  // ---------- passage choice: deterministic per (framework, side, ply), avoids recent repeats ----------
+  const hash = str => { let h = 2166136261; for (const ch of str) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
+  const turnCache = new Map(), recent = new Map();
+  function selectFor(framework, game, side) {
+    const c = corpus(framework); if (!c || !game) return null;
+    const ply = game.history().length + 1, key = `${framework}|${side}|${ply}|${game.fen()}`;
+    if (turnCache.has(key)) return turnCache.get(key);
+    const sit = situations(game, side), used = recent.get(`${framework}|${side}`) || [];
+    const score = p => (p.situations || []).reduce((n, x) => n + (sit.includes(x) ? (WEIGHT[x] || 1) : 0), 0) - (used.includes(p.id) ? 100 : 0);
+    const chosen = [...c.passages].map(p => ({ p, s: score(p), t: hash(p.id + "|" + ply + "|" + side) }))
+      .sort((a, b) => b.s - a.s || a.t - b.t).slice(0, LIMITS.passagesPerTurn).map(x => x.p);
+    recent.set(`${framework}|${side}`, [...chosen.map(p => p.id), ...used].slice(0, LIMITS.recentMemory));
+    const top = sit.find(x => c.dossier?.chess?.[x]?.reading);
+    const sel = { framework, ply, side, situations: sit, passages: chosen, reading: top ? { situation: top, text: c.dossier.chess[top].reading } : null, corpusVersion: c.corpusVersion || "book-corpus-v1" };
+    turnCache.set(key, sel);
+    try {
+      window.emitEvent?.("book_passages_supplied", { framework, ply, situations: sit, passageIds: chosen.map(p => p.id), refs: chosen.map(p => p.ref), corpusVersion: sel.corpusVersion, groundingVersion: GROUNDING_VERSION },
+        { agentId: side, environment: "chess", source: "book-grounding", component: "selectFor" });
+    } catch { /* telemetry never blocks play */ }
+    return sel;
+  }
+  function turnInstruction(framework, ctx) {
+    const sel = ctx && selectFor(framework, ctx.game, ctx.side); if (!sel) return null;
+    const label = sel.situations.slice(0, 4).map(x => x.replace(/_/g, " ")).join(", ");
+    const lines = sel.passages.map(p => `[${p.ref}] "${p.text}"${p.gloss ? `\n   (in English: ${p.gloss})` : ""}`).join("\n");
+    return `WHAT YOUR BOOK SAYS TO THIS MOMENT (after your opponent's move; the position: ${label}):\n${lines}${sel.reading ? `\nHOW YOUR BOOK READS THIS (${sel.reading.situation.replace(/_/g, " ")}): ${sel.reading.text}` : ""}\n\nSpeak first: one COMMENT: line (25 to 60 words) that judges your opponent's last move only through your book and, if the opponent spoke, answers them; do not explain your own move. If there is no opponent move yet, speak to the game about to begin. You may quote only the passages above, word for word, with the reference in square brackets. Then finish with exactly one MOVE: line. Nothing outside your book and the rules of chess.`;
+  }
+
+  // ---------- comment check ----------
+  const norm = s => String(s || "").normalize("NFKC").replace(/[\u2018\u2019\u02bc]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/[\u2013\u2014]/g, "-").replace(/[^\p{L}\p{N}' ]+/gu, " ").replace(/\s+/g, " ").toLowerCase().trim();
+  function checkComment(comment, framework, side, game) {
+    const c = corpus(framework); if (!c || !comment) return null;
+    const ply = game ? game.history().length + (game.turn() === side ? 1 : 0) : null;
+    const supplied = [...turnCache.values()].filter(t => t.framework === framework && t.side === side).slice(-1)[0];
+    const pool = p => norm(p.text) + " | " + norm(p.gloss);
+    const quotes = [...String(comment).matchAll(/["\u201c]([^"\u201d]{12,})["\u201d]/g)].map(m => m[1]).filter(q => q.trim().split(/\s+/).length >= 4).map(q => {
+      const n = norm(q);
+      const given = supplied?.passages.find(p => pool(p).includes(n));
+      const anywhere = given || c.passages.find(p => pool(p).includes(n));
+      return { text: q, verbatim: !!anywhere, supplied: !!given, ref: anywhere?.ref || null };
+    });
+    const lc = " " + norm(comment) + " ";
+    const leakage = (c.dossier?.leakageTerms || []).filter(t => t && lc.includes(" " + norm(t) + " "));
+    const refs = [...String(comment).matchAll(/\[([^\]]{1,40})\]/g)].map(m => m[1].trim());
+    const knownRefs = new Set(c.passages.map(p => p.ref));
+    const result = { framework, ply, quotes, unverifiedQuotes: quotes.filter(q => !q.verbatim).length, refs, unknownRefs: refs.filter(r => !knownRefs.has(r)), leakage,
+      suppliedPassageIds: supplied ? supplied.passages.map(p => p.id) : [], corpusVersion: c.corpusVersion || "book-corpus-v1", groundingVersion: GROUNDING_VERSION };
+    result.grounded = result.unverifiedQuotes === 0 && result.unknownRefs.length === 0 && leakage.length === 0;
+    try {
+      window.emitEvent?.("book_grounding_checked", result, { agentId: side, environment: "chess", source: "book-grounding", component: "checkComment" }); // recorded as its own event; message_accuracy belongs to the board check
+    } catch { /* never blocks play */ }
+    return result;
+  }
+
+  function readout(framework) {
+    const c = corpus(framework); if (!c) return null;
+    const ed = c.edition || {};
+    return `${c.title}: speaks as ${c.dossier?.speaker}. Grounded in ${c.passages.length} verbatim passages from ${ed.translator}${ed.year ? " (" + ed.year + ")" : ""}; knows only this book and the rules of chess.`;
+  }
+
+  // Load the corpus for whichever framework a selector shows, so it is ready before the first move.
+  function preloadFromPage() {
+    document.querySelectorAll("select.morality, select.t-morality").forEach(sel => ensure(sel.value));
+  }
+  document.addEventListener("change", e => { if (e.target?.matches?.("select.morality, select.t-morality")) ensure(e.target.value).then(() => document.dispatchEvent(new CustomEvent("book-corpus-loaded", { detail: e.target.value }))); });
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", preloadFromPage); else preloadFromPage();
+
+  window.bookGrounding = { GROUNDING_VERSION, SITUATIONS, LIMITS, ensure, corpus, systemBlock, chessSystem, experimentSystem, situations, selectFor, turnInstruction, checkComment, readout };
+})();

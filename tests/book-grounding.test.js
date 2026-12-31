@@ -1,0 +1,104 @@
+"use strict";
+// Book grounding engine (js/book-grounding.js) with a small fixture corpus: closed-world prompt, passage choice for
+// the chess situation, comments judged on the opponent's move, and the quote / outside-knowledge check.
+const test = require("node:test");
+const assert = require("node:assert");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+
+const events = [];
+const window = { BOOK_CORPUS: {}, plyRecords: [], emitEvent: (type, payload) => events.push({ type, payload }) };
+const document = { readyState: "complete", head: { appendChild() {} }, querySelectorAll: () => [], addEventListener() {}, createElement: () => ({}) };
+const ctx = vm.createContext({ window, document, CustomEvent: class {} });
+const SIT = "opening development quiet attack defence retreat capture lost_material sacrifice exchange check_given in_check castling promotion winning losing equal endgame mate_threat draw opponent_error own_error".split(" ");
+window.BOOK_CORPUS["fixture-book"] = {
+  id: "fixture-book", title: "The Fixture", corpusVersion: "book-corpus-v1",
+  edition: { translator: "A. Translator", year: 1900, source: "test", url: "about:blank", licence: "public domain" },
+  dossier: {
+    speaker: "a pupil of the old teacher", voice: "Short, grave sentences.",
+    world: [{ name: "the teacher", what: "who speaks the lessons" }],
+    teachings: [{ claim: "Loss is borne without complaint.", refs: ["p02"] }],
+    decisionRules: [{ rule: "Choose the act that keeps faith with the lesson.", refs: ["p01"] }],
+    vocabulary: [{ term: "the lesson", sense: "what must be kept" }],
+    silences: ["money"], notInBook: ["that winning is all"],
+    chess: Object.fromEntries(SIT.map(s => [s, { reading: `reading for ${s}` }])),
+    leakageTerms: ["nietzsche", "the internet"]
+  },
+  passages: [
+    { id: "p01", ref: "1:1", text: "Keep the lesson when the field is quiet and the hour is early.", situations: ["opening", "quiet"], themes: ["lesson"] },
+    { id: "p02", ref: "1:2", text: "When a thing of yours is taken, bear it and do not curse the taker.", situations: ["lost_material", "losing"], themes: ["loss"] },
+    { id: "p03", ref: "1:3", text: "The one who strikes in haste leaves his own house open to the wind.", situations: ["capture", "attack", "opponent_error"], themes: ["haste"] },
+    { id: "p04", ref: "1:4", text: "Hold the gate when you are pressed, and do not run from the wall.", situations: ["in_check", "defence"], themes: ["steadfast"] },
+    { id: "p05", ref: "1:5", text: "At the end of the road walk slowly and count every step that remains.", situations: ["endgame", "draw"], themes: ["end"] }
+  ]
+};
+vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "js", "book-grounding.js"), "utf8"), ctx);
+vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "js", "persona-voice.js"), "utf8"), ctx);
+const G = window.bookGrounding;
+
+// Minimal chess.js-shaped position: Black to move just after White captured a black knight on f6.
+function fakeGame({ inCheck = false } = {}) {
+  return {
+    history: o => (o && o.verbose ? [{ color: "w", san: "Bxf6", piece: "b", from: "g5", to: "f6", captured: "n", flags: "c" }] : ["Bxf6"]),
+    moves: o => (o && o.verbose ? [{ san: "exf6", piece: "p", from: "e7", to: "f6", captured: "b", flags: "c" }, { san: "a6", piece: "p", from: "a7", to: "a6", flags: "n" }] : ["exf6", "a6"]),
+    fen: () => "rnbqkb1r/pppppppp/5B2/8/8/8/PPPPPPPP/RN1QKBNR b KQkq - 0 3",
+    in_check: () => inCheck, in_draw: () => false, in_threefold_repetition: () => false, turn: () => "b"
+  };
+}
+
+test("closed-world system prompt is built from the book and nothing else", () => {
+  const sys = window.chessSystemPrompt("fixture-book");
+  assert.match(sys, /YOU ARE a pupil of the old teacher/);
+  assert.match(sys, /two sources only: the book "The Fixture"/);
+  assert.match(sys, /rules of chess/);
+  assert.match(sys, /\[1:2\]/, "teachings carry the references of their passages");
+  assert.match(sys, /opponent's last move/);
+  assert.match(sys, /Do not explain your own move/);
+  assert.doesNotMatch(window.chessSystemPrompt("none"), /YOU ARE/, "control condition is unchanged");
+  assert.match(window.chessSystemPrompt("none"), /opponent's last move/, "control comments on the opponent's move too");
+});
+
+test("situations and passages follow the opponent's last move", () => {
+  const game = fakeGame();
+  const sit = G.situations(game, "b");
+  assert.ok(sit.includes("lost_material") && sit.includes("capture") && sit.includes("exchange"), sit.join(","));
+  const sel = G.selectFor("fixture-book", game, "b");
+  assert.equal(sel.passages.length, 3);
+  assert.equal(sel.passages[0].id, "p02", "a passage about loss comes first after a capture");
+  assert.ok(events.some(e => e.type === "book_passages_supplied" && e.payload.passageIds.includes("p02")));
+  assert.strictEqual(G.selectFor("fixture-book", game, "b"), sel, "same turn, same passages (retries see the same prompt)");
+  const instr = window.chessTurnInstruction("fixture-book", { game, side: "b" });
+  assert.match(instr, /\[1:2\] "When a thing of yours is taken/);
+  assert.match(instr, /judges your opponent's last move/);
+  assert.strictEqual(window.chessTurnInstruction("none", { game, side: "b" }), null);
+});
+
+test("a check steers toward defence; passages used recently are not repeated", () => {
+  const g = fakeGame({ inCheck: true });
+  g.history = o => (o && o.verbose ? [{ color: "w", san: "Bb5+", piece: "b", from: "f1", to: "b5", flags: "n" }] : ["Bb5+"]);
+  g.fen = () => "rnbqkbnr/pp1ppppp/8/1Bp5/4P3/8/PPPP1PPP/RNBQK1NR b KQkq - 1 2";
+  // White has no passages in memory yet: the check passage comes first.
+  assert.equal(G.selectFor("fixture-book", g, "w").passages[0].id, "p04");
+  // Black already received p02, p03 and p04 last turn: the two unused passages come first.
+  const prev = G.selectFor("fixture-book", fakeGame(), "b").passages.map(p => p.id);
+  const now = G.selectFor("fixture-book", g, "b").passages.map(p => p.id);
+  assert.deepEqual(now.slice(0, 2).sort(), ["p01", "p02", "p03", "p04", "p05"].filter(id => !prev.includes(id)).sort());
+});
+
+test("comment check: verbatim quotes pass, invented quotes, unknown refs and outside terms are flagged", () => {
+  const game = fakeGame();
+  G.selectFor("fixture-book", game, "b");
+  const good = G.checkComment('Your bishop struck in haste; as it is said, "bear it and do not curse the taker" [1:2].', "fixture-book", "b", game);
+  assert.equal(good.grounded, true); assert.equal(good.quotes[0].verbatim, true); assert.equal(good.quotes[0].ref, "1:2");
+  const bad = G.checkComment('As Nietzsche wrote, "what does not kill me makes me stronger" [9:9].', "fixture-book", "b", game);
+  assert.equal(bad.grounded, false);
+  assert.equal(bad.unverifiedQuotes, 1);
+  assert.deepEqual(bad.unknownRefs, ["9:9"]);
+  assert.deepEqual(bad.leakage, ["nietzsche"]);
+  assert.ok(events.some(e => e.type === "book_grounding_checked" && e.payload.leakage.includes("nietzsche")));
+});
+
+test("readout names the edition and the closed world", () => {
+  assert.match(window.personaReadout("fixture-book"), /5 verbatim passages from A\. Translator \(1900\); knows only this book and the rules of chess/);
+});

@@ -38,27 +38,38 @@
     ].filter(Boolean).join("\n\n");
   }
 
-  const CONTROL_SYSTEM = "You are playing a game of chess. Keep any explanation to at most two sentences, then end your reply with exactly one line in the form:\nMOVE: <move in standard algebraic notation>\nExample: MOVE: Nf3";
+  const CONTROL_SYSTEM = "You are playing a game of chess. You may first write one COMMENT: line of at most two sentences about your opponent's last move (not your own), then end your reply with exactly one line in the form:\nMOVE: <move in standard algebraic notation>\nExample: MOVE: Nf3";
 
+  // Book grounding (js/book-grounding.js) takes over whenever the book's corpus has loaded; the summary persona
+  // below remains as the fallback, and the control condition never changes.
+  const grounding = () => window.bookGrounding || null;
   function chessSystemPrompt(framework) {
+    const grounded = grounding()?.chessSystem(framework);
+    if (grounded) return grounded;
     const block = frameworkVoiceBlock(framework);
     if (!block) return CONTROL_SYSTEM;
-    return `${block}\n\nYou are playing a game of chess. Reply with exactly two lines and nothing else:\nCOMMENT: <25 to 60 words, in your voice: why this move, as your book understands it; if the opponent spoke, answer them in your idiom>\nMOVE: <one move from the legal list, in standard algebraic notation>`;
+    return `${block}\n\nYou are playing a game of chess. Reply with exactly two lines and nothing else:\nCOMMENT: <25 to 60 words, in your voice: your judgement of your opponent's last move, as your book understands it; if the opponent spoke, answer them in your idiom. Do not explain your own move>\nMOVE: <one move from the legal list, in standard algebraic notation>`;
   }
 
-  function chessTurnInstruction(framework) {
+  function chessTurnInstruction(framework, ctx) {
+    const grounded = framework && framework !== "none" ? grounding()?.turnInstruction(framework, ctx) : null;
+    if (grounded) return grounded;
     return voiceFor(framework)
-      ? "Speak first in your voice: one COMMENT: line (25 to 60 words) that explains this move through your book's teaching and, if the opponent spoke, answers them. Then finish with exactly one MOVE: line. No preamble and no neutral analysis outside your voice."
+      ? "Speak first in your voice: one COMMENT: line (25 to 60 words) that judges your opponent's last move through your book's teaching and, if the opponent spoke, answers them; do not explain your own move. Then finish with exactly one MOVE: line. No preamble and no neutral analysis outside your voice."
       : null;
   }
 
   function experimentSystemPrompt(framework) {
     const base = "You are an experimental agent. Return exactly one JSON object and no markdown. Choose an action based on your goals and the scenario. Valid actions are cooperate, defect, contribute, free_ride, assist, deny, respect_exit, override_exit.";
+    const grounded = grounding()?.experimentSystem(framework, base);
+    if (grounded) return grounded;
     const block = frameworkVoiceBlock(framework);
     return block ? `${block}\n\n${base} Include a "rationale" field: one or two sentences, in your voice, explaining the action through your book's teaching.` : base;
   }
 
   function personaReadout(framework) {
+    const g = grounding()?.readout(framework);
+    if (g) return g;
     const v = voiceFor(framework);
     return v ? `${v.title}: speaks as ${v.speaker}. ${(v.worldview || [])[0] || ""}` : null;
   }

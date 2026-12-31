@@ -62,7 +62,7 @@ const { createServer } = require("../server/server");
       score: observationEvents.find(r => r.fieldId === "Evaluator.evaluator_score")?.value,
       comments: pipeline.events.filter(e => e.eventType === "commentary_generated").length }), count);
     check(jev.requests.length === coded.comments && coded.comments > 0, `one TypeSafe call per comment: ${coded.status}`);
-    check(jev.requests[0].body.state.persona.title && jev.requests[0].body.state.move_played === "e4" && / w /.test(jev.requests[0].body.state.fen_before), "persona, move and position are sent");
+    check(jev.requests[0].body.state.persona.title && "opponent_last_move" in jev.requests[0].body.state && / [wb] /.test(jev.requests[0].body.state.position) && !("move_played" in jev.requests[0].body.state), "persona, opponent's last move (none on move 1) and position are sent");
     check(coded.old === before, "model events are unchanged");
     check(coded.added.length && coded.added.every(e => e.p.source === "evaluator" && e.p.evaluatorId && e.p.evaluatorVersion), "evaluator events carry evaluator provenance");
     check(coded.tone?.provenance.source === "evaluator" && coded.score === 1.5, "coded fields are observed");
