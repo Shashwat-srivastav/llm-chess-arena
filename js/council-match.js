@@ -31,7 +31,9 @@
     const spec = p => p.council ? p.model : p.provider + "/" + p.model;
     return { white: sides.w.council ? "council" : "model", black: sides.b.council ? "council" : "model",
       whiteModel: spec(sides.w), blackModel: spec(sides.b), plies: Math.max(1, Math.min(200, Math.round(maxMoves * 2) || 1)),
-      speakers: (sides.w.council ? sides.w : sides.b).speakers, opening: openingChoice.length === 1 ? openingChoice[0] : "start" };
+      speakers: (sides.w.council ? sides.w : sides.b).speakers, opening: openingChoice.length === 1 ? openingChoice[0] : "start",
+      // The fixed morality framework of each side (a council shares one book across its pieces; a model side uses it too).
+      whiteFramework: sides.w.morality || "none", blackFramework: sides.b.morality || "none" };
   }
 
   /** What the side to move is most likely doing after these messages of the unfinished ply. officers: queen and rooks left. */

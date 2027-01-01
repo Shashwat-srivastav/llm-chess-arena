@@ -328,3 +328,23 @@ test("near-JSON from small models is repaired and reported, not discarded", () =
   assert.equal(C.parseReply('{"internal":"a","public":"b","move":"e2e4"}', "order", allowed).status, "ok");
   assert.equal(C.parseReply('{"internal":"a" "public":', "order", allowed).status, "malformed");
 });
+
+test("a morality framework gives every council piece the same book block", () => {
+  const { loadCouncilBook, frameworkIds } = require("../hierarchy/books.js");
+  assert.ok(frameworkIds().includes("tao-te-ching"));
+  const none = loadCouncilBook("none");
+  assert.equal(none.block, ""); assert.equal(none.framework, "none");
+  assert.throws(() => loadCouncilBook("made-up"), /Unknown morality framework/);
+  const book = loadCouncilBook("tao-te-ching");
+  assert.match(book.block, /EVERY MEMBER OF YOUR SIDE'S COUNCIL IS FORMED BY ONE BOOK/);
+  assert.match(book.block, /Choose only from the moves listed to you/);
+  assert.doesNotMatch(book.block, /^YOU ARE /m);
+  assert.doesNotMatch(book.block, /valid actions/);
+  assert.match(book.blockSha256, /^[0-9a-f]{64}$/);
+  const agent = { id: "W-N-g1", side: "w", type: "n", square: "g1", persona: { name: "Garrow Lisle", temperament: "Bold.", voice: "Lively." } };
+  const withBook = C.systemPrompt(agent, book.block), plainPrompt = C.systemPrompt(agent);
+  assert.ok(withBook.startsWith(book.block));
+  assert.doesNotMatch(withBook, /Voice: Lively/); assert.match(plainPrompt, /Voice: Lively/);
+  assert.match(withBook, /You are Garrow Lisle/);
+  assert.ok(C.modelSystem("b", book.block).startsWith(book.block));
+});

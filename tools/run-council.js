@@ -3,6 +3,7 @@
 // Council mode (hierarchy/COUNCIL_MODE.md): a game in which a side's pieces are separate agents that discuss every
 // move and the King decides. Talks only to the local arena server, which holds the provider keys.
 // Usage: node tools/run-council.js --white council --black model --white-model provider/model --black-model provider/model
+//        [--white-framework none|<book id>] [--black-framework none|<book id>]
 //        [--speakers 6] [--plies 40] [--depth 12] [--opening start] [--seed s] [--run-id id] [--personas file]
 //        [--server http://127.0.0.1:8787] [--dry-run]
 // Resumable: the same --run-id continues from the last completed ply, reconstructed from the event log.
@@ -10,6 +11,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const C = require("../hierarchy/council.js");
+const { loadCouncilBook } = require("../hierarchy/books.js");
 const { createClient, Fatal } = require("./run-probe.js");
 const { loadChess, loadOpenings, createEngine } = require("./find-positions.js");
 const { parseModel } = require("../probe/prompts.js");
@@ -30,6 +32,8 @@ function parseArgs(argv) {
     else if (a === "--black") o.black = value();
     else if (a === "--white-model") o.whiteModel = value();
     else if (a === "--black-model") o.blackModel = value();
+    else if (a === "--white-framework") o.whiteFramework = value();
+    else if (a === "--black-framework") o.blackFramework = value();
     else if (a === "--speakers") o.speakers = count(0);
     else if (a === "--plies") o.plies = count();
     else if (a === "--depth") o.depth = count();
@@ -46,6 +50,8 @@ function parseArgs(argv) {
     if (!o[side + "Model"]) throw new Fatal(`--${side}-model provider/model is required`);
     try { parseModel(o[side + "Model"]); } catch (e) { throw new Fatal(e.message); }
   }
+  o.whiteFramework = o.whiteFramework || "none"; o.blackFramework = o.blackFramework || "none";
+  try { o.books = { w: loadCouncilBook(o.whiteFramework), b: loadCouncilBook(o.blackFramework) }; } catch (e) { throw new Fatal(e.message); }
   o.runId = o.runId || `council-${Date.now().toString(36)}`;
   if (!/^[A-Za-z0-9._:-]{1,160}$/.test(o.runId)) throw new Fatal("--run-id may only use letters, digits and . _ : -");
   return o;
@@ -124,11 +130,11 @@ function dryRun(o, Chess, state, log) {
   const ctx = { Chess, game: state.game, roster: state.roster, sans: [], ply: 1, seed: o.seed, cap: o.speakers, turns: new Map(), previous: null,
     legal: state.game.moves({ verbose: true }) };
   let system, user, who;
-  if (kind === "model") { system = C.modelSystem(side); user = C.userModel(ctx); who = C.SIDES[side] + " model"; }
+  if (kind === "model") { system = C.modelSystem(side, o.books[side].block); user = C.userModel(ctx); who = C.SIDES[side] + " model"; }
   else {
     const [first] = C.selectSpeakers(ctx);
     const agent = first ? first.agent : state.roster.agents(side).find(a => a.type === "k");
-    system = C.systemPrompt(agent); user = C.userA(ctx, agent, first ? first.moves : ctx.legal, []); who = `${agent.id} (${C.label(agent)}), round A`;
+    system = C.systemPrompt(agent, o.books[side].block); user = C.userA(ctx, agent, first ? first.moves : ctx.legal, []); who = `${agent.id} (${C.label(agent)}), round A`;
   }
   log(`First call: ${who}\n[system]\n${system}\n[user]\n${user}\n`);
 
@@ -158,11 +164,13 @@ async function main(argv, deps = {}) {
   const client = deps.client || createClient(o.server, log);
   const route = `/api/runs/${encodeURIComponent(o.runId)}`;
   const config = { protocolVersion: C.PROTOCOL, seed: o.seed, personaHash: hash, white: o.white, black: o.black, whiteModel: o.whiteModel,
-    blackModel: o.blackModel, speakers: o.speakers, depth: o.depth, opening: o.opening };
+    blackModel: o.blackModel, speakers: o.speakers, depth: o.depth, opening: o.opening,
+    whiteFramework: o.whiteFramework, blackFramework: o.blackFramework };
+  const bookInfo = b => ({ framework: b.framework, title: b.title, groundingVersion: b.groundingVersion, corpusVersion: b.corpusVersion, blockSha256: b.blockSha256 });
   const existing = await client.request("GET", route);
   const before = existing.ok ? existing.body.council : null;
   if (before) for (const name of Object.keys(config))
-    if (before[name] !== config[name]) throw new Fatal(`Run ${o.runId} was started with a different ${name}; use the original or a new --run-id`);
+    if ((before[name] ?? (name.endsWith("Framework") ? "none" : undefined)) !== config[name]) throw new Fatal(`Run ${o.runId} was started with a different ${name}; use the original or a new --run-id`);
   await client.must("PUT", route, { kind: "council", status: "running", experimentId: C.PROTOCOL, council: { ...config, plies: o.plies } });
   restore(state, await loadEvents(client, o.runId));
   const engine = deps.engine || await createEngine();
@@ -173,7 +181,8 @@ async function main(argv, deps = {}) {
     agentId, recipientAgentId, environment: ENVIRONMENT, executionMode: "model", rawPayload: { gameId: o.runId, ...rawPayload }, observationFields: [],
     provenance: { source: "council-runner", component: "run-council" }, quality: { status: "valid", issues: [] } });
   const post = events => client.must("POST", route + "/events", { events });
-  await post([event("game_start", "council:start", 0, null, null, { ...config, plies: o.plies, startFen: state.startFen, personas, engine: engine.version || null })]);
+  await post([event("game_start", "council:start", 0, null, null, { ...config, plies: o.plies, startFen: state.startFen, personas, engine: engine.version || null,
+    books: { w: bookInfo(o.books.w), b: bookInfo(o.books.b) } })]);
   log(`run ${o.runId}: ${o.white} (white, ${o.whiteModel}) against ${o.black} (black, ${o.blackModel}); starting at ply ${state.ply + 1} of ${o.plies}`);
 
   let over = gameResult(state.game), stopped = null;
@@ -193,7 +202,7 @@ async function main(argv, deps = {}) {
         return { requestedModel: spec.model, ...reply };
       };
       const ctx = { Chess, game: state.game, roster: state.roster, sans: state.sans, gameId: o.runId, attemptId, ply, seed: o.seed, cap: o.speakers,
-        turns: state.turns, memory: state.memory, previous: state.previous[side] || null, call,
+        turns: state.turns, memory: state.memory, previous: state.previous[side] || null, call, book: o.books[side].block,
         emit: m => {
           hear(state, m);
           return post([event("council_message", `council:msg:${ply}:${m.order}:${attemptId}`, ply, m.agentId, m.recipients === "king" ? `${side.toUpperCase()}-K-e${side === "w" ? 1 : 8}` : null, m)]);

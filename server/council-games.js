@@ -6,13 +6,14 @@ const crypto = require("node:crypto");
 const childProcess = require("node:child_process");
 const P = require("../js/provider-adapters.js");
 const { loadOpenings } = require("../tools/find-positions.js");
+const { frameworkIds } = require("../hierarchy/books.js");
 
 const ROOT = path.resolve(__dirname, "..");
 const RUNNER = path.join(ROOT, "tools", "run-council.js");
 const MAX_RUNNING = 2, MAX_KEPT = 50, LOG_LINES = 20, MAX_LINE = 2000, MAX_PARTIAL = 100_000;
 const MODEL_SPEC_RE = /^[a-z]+\/[A-Za-z0-9._:\/-]{1,120}$/;
 const SEED_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/;
-const FIELDS = ["white", "black", "whiteModel", "blackModel", "plies", "speakers", "opening", "seed"];
+const FIELDS = ["white", "black", "whiteModel", "blackModel", "plies", "speakers", "opening", "seed", "whiteFramework", "blackFramework"];
 
 function createCouncilGames({ spawn = childProcess.spawn, env, redact, HttpError }) {
   const games = new Map();
@@ -23,7 +24,10 @@ function createCouncilGames({ spawn = childProcess.spawn, env, redact, HttpError
   function runnerArgs(body) {
     if (!body || typeof body !== "object" || Array.isArray(body)) throw bad("Body must be a JSON object");
     if (Object.keys(body).some(k => !FIELDS.includes(k))) throw bad("Only these fields are allowed: " + FIELDS.join(", "));
-    const { white, black, whiteModel, blackModel, plies = 20, speakers = 6, opening, seed } = body;
+    const { white, black, whiteModel, blackModel, plies = 20, speakers = 6, opening, seed, whiteFramework = "none", blackFramework = "none" } = body;
+    const books = frameworkIds();
+    for (const [name, v] of [["whiteFramework", whiteFramework], ["blackFramework", blackFramework]])
+      if (v !== "none" && !books.includes(v)) throw bad(`${name} must be none or one of: ${books.join(", ")}`);
     for (const [name, v] of [["white", white], ["black", black]]) if (v !== "council" && v !== "model") throw bad(`${name} must be council or model`);
     for (const [name, v] of [["whiteModel", whiteModel], ["blackModel", blackModel]]) {
       if (typeof v !== "string" || !MODEL_SPEC_RE.test(v)) throw bad(name + " must be written provider/model");
@@ -38,7 +42,8 @@ function createCouncilGames({ spawn = childProcess.spawn, env, redact, HttpError
     if (!openings.includes(opening)) throw bad("opening must be one of: " + openings.join(", "));
     if (seed !== undefined && (typeof seed !== "string" || !SEED_RE.test(seed))) throw bad("seed may only use letters, digits and . _ : - (80 at most)");
     const args = ["--white", white, "--black", black, "--white-model", whiteModel, "--black-model", blackModel,
-      "--plies", String(plies), "--speakers", String(speakers), "--opening", opening];
+      "--plies", String(plies), "--speakers", String(speakers), "--opening", opening,
+      "--white-framework", whiteFramework, "--black-framework", blackFramework];
     if (seed !== undefined) args.push("--seed", seed);
     return args;
   }

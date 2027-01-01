@@ -52,7 +52,9 @@ test("council setup problems name what is wrong", () => {
 test("the start body follows the server contract", () => {
   const body = M.startBody({ w: council(), b: model() }, 2, ["start", "italian"]);
   assert.deepEqual(plain(body), { white: "council", black: "model", whiteModel: "mistral/ministral-14b-latest", blackModel: "mistral/ministral-8b-latest",
-    plies: 4, speakers: 3, opening: "start" });
+    plies: 4, speakers: 3, opening: "start", whiteFramework: "none", blackFramework: "none" });
+  const withBook = M.startBody({ w: council({ morality: "tao-te-ching" }), b: model({ morality: "bible" }) }, 2);
+  assert.equal(withBook.whiteFramework, "tao-te-ching"); assert.equal(withBook.blackFramework, "bible");
   assert.equal(M.startBody({ w: model(), b: council({ speakers: 7 }) }, 150, ["italian"]).plies, 200);
   assert.equal(M.startBody({ w: model(), b: council({ speakers: 7 }) }, 150, ["italian"]).speakers, 7);
   assert.equal(M.startBody({ w: council(), b: model() }, 150, ["italian"]).opening, "italian");

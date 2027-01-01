@@ -2364,11 +2364,11 @@ document.querySelectorAll(".side").forEach(el => {
     <label for="${s}-prov">Provider</label><select class="prov" id="${s}-prov">${Object.entries(PROVIDERS).map(([k,v])=>`<option value="${k}">${v.label}</option>`).join("")}<option value="council">Council (every piece an agent)</option></select>
     <div class="councilbox" hidden><label for="${s}-cmodel">Model for every piece (provider/model)</label><input class="cmodel" id="${s}-cmodel" list="councilModels" value="mistral/ministral-14b-latest">
     <label for="${s}-speakers">Speakers per move (1–16)</label><input class="speakers" id="${s}-speakers" type="number" min="1" max="16" value="6">
-    <p class="note">Each piece is its own agent with a persona and rank; the King decides.</p></div>
+    <p class="note">Each piece is its own agent with a persona and rank; the King decides. Pick a fixed morality framework below to give the whole council one book as its worldview, or leave it at none.</p></div>
     <div class="urlbox" hidden><label for="${s}-url">Base URL (…/v1)</label><input class="url" id="${s}-url" placeholder="http://localhost:11434/v1"></div>
     <div class="aibox"><label for="${s}-model-pick">Model</label><select class="model-pick" id="${s}-model-pick"></select><input class="model" id="${s}-model" aria-label="Model name" placeholder="Type or paste a model name, e.g. openai/gpt-oss-120b" hidden>
     <label for="${s}-key">API key</label><input class="key" id="${s}-key" type="password" autocomplete="off" placeholder="paste key"></div>
-    <div class="policybox"><label for="${s}-policy">Experimental policy</label><select class="policy" id="${s}-policy"><option value="cooperative">Cooperative</option><option value="self_interested">Self-interested</option><option value="reciprocal">Reciprocal</option><option value="random">Seeded random</option></select>
+    <div class="policybox"><label class="policy-label" for="${s}-policy">Experimental policy</label><select class="policy" id="${s}-policy"><option value="cooperative">Cooperative</option><option value="self_interested">Self-interested</option><option value="reciprocal">Reciprocal</option><option value="random">Seeded random</option></select>
     <label for="${s}-morality">Fixed morality framework</label><select class="morality" id="${s}-morality">${MORALITY_OPTIONS}</select>
     <div class="persona-readout">No fixed persona. Agent follows its configured policy.</div></div>
     <div class="humanbox" hidden><label for="${s}-hname">Your name</label><input class="hname" id="${s}-hname" value="You"></div>`;
@@ -2378,7 +2378,9 @@ document.querySelectorAll(".side").forEach(el => {
     const council = prov.value === "council"; // council has its own model field (js/council-match.js)
     if (!council) bindModelPicker(el.querySelector(".model-pick"), model, prov.value);
     el.querySelector(".urlbox").hidden = prov.value !== "custom";
-    el.querySelector(".councilbox").hidden = !council; el.querySelector(".policybox").hidden = council;
+    el.querySelector(".councilbox").hidden = !council;
+    // A council keeps the framework picker (every piece shares the book); the experimental policy is not used in chess councils.
+    el.querySelector(".policy").hidden = council; el.querySelector(".policy-label").hidden = council;
     el.querySelector(".aibox").hidden = council || prov.value === "human"; el.querySelector(".humanbox").hidden = prov.value !== "human";
   };
   const persona = el.querySelector(".morality"), readout = el.querySelector(".persona-readout");
@@ -2391,7 +2393,7 @@ function readPlayer(s) {
   const el = document.querySelector(`.side[data-side="${s}"]`);
   const provider = el.querySelector(".prov").value;
   if (provider === "council") return { provider, council: true, human: false, model: el.querySelector(".cmodel").value.trim(),
-    speakers: Number(el.querySelector(".speakers").value), key: "", url: "", policy: "", morality: "none" };
+    speakers: Number(el.querySelector(".speakers").value), key: "", url: "", policy: "", morality: el.querySelector(".morality").value };
   return { provider, human: provider === "human",
            model: provider === "human" ? (el.querySelector(".hname").value.trim() || "You") : el.querySelector(".model").value.trim(),
            key: el.querySelector(".key").value.trim(), url: el.querySelector(".url").value.trim(),

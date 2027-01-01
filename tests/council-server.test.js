@@ -53,7 +53,7 @@ test("bad input is rejected and nothing is spawned", async () => {
     { whiteModel: "nobody/model" }, { whiteModel: "custom/llama3.1" }, { whiteModel: "groq" }, { whiteModel: "groq/--plies" },
     { whiteModel: "groq/" + "a".repeat(121) }, { whiteModel: ["groq/a"] }, { white: "human" }, { black: undefined },
     { plies: 0 }, { plies: 201 }, { plies: 1.5 }, { plies: "20" }, { speakers: 0 }, { speakers: 17 },
-    { opening: "nope" }, { opening: undefined }, { seed: "a b" }, { seed: "--dry-run" }, { seed: 5 }, { server: "http://evil.example" },
+    { opening: "nope" }, { opening: undefined }, { whiteFramework: "made-up" }, { blackFramework: "../server" }, { whiteFramework: 3 }, { seed: "a b" }, { seed: "--dry-run" }, { seed: 5 }, { server: "http://evil.example" },
   ];
   for (const change of bad) assert.equal((await start({ ...GOOD, ...change })).status, 400, JSON.stringify(change));
   assert.equal((await start([GOOD])).status, 400);
@@ -69,7 +69,8 @@ test("a start spawns the runner with an argument array, and status follows it to
   assert.equal(command, process.execPath);
   assert.deepEqual(args, ["--experimental-sqlite", "--no-warnings=ExperimentalWarning", path.resolve(__dirname, "..", "tools", "run-council.js"),
     "--white", "council", "--black", "model", "--white-model", GOOD.whiteModel, "--black-model", GOOD.blackModel,
-    "--plies", "20", "--speakers", "6", "--opening", "start", "--seed", "s-1", "--server", base, "--run-id", runId]);
+    "--plies", "20", "--speakers", "6", "--opening", "start", "--white-framework", "none", "--black-framework", "none",
+    "--seed", "s-1", "--server", base, "--run-id", runId]);
   assert.ok(!options.shell);
   assert.equal(options.env.GROQ_API_KEY, undefined);
   assert.equal(options.env.MISTRAL_API_KEY, undefined);

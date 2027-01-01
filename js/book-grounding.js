@@ -59,6 +59,17 @@
         : "- Quotation marks are only for the passages given to you this turn, copied word for word, each followed by its own reference in square brackets. Everything else you say in the book's manner without quotation marks and without chapter or verse numbers.\n- The only thing you know outside your book is the rules of chess.\n" + SHARED_RULES)
     ].filter(Boolean).join("\n\n");
   }
+  // Council mode (hierarchy/council.js): every piece on a side shares one book. The speaker line becomes a shared
+  // formation, because each piece keeps its own name and rank; the rules name moves instead of experiment actions.
+  const COUNCIL_RULES = "- Choose only from the moves listed to you and reply with the JSON object only.\n- Do not use slurs or demean any real-world group of people.";
+  function councilBlock(framework) {
+    const c = corpus(framework); if (!c) return "";
+    const speaker = (c.dossier || {}).speaker;
+    return systemBlock(framework, true)
+      .replace(`YOU ARE ${speaker}.`, `EVERY MEMBER OF YOUR SIDE'S COUNCIL IS FORMED BY ONE BOOK. You think, judge and speak as someone shaped by it (its speaker is ${speaker}), under your own name and rank, which are given below.`)
+      .replace("among the valid actions", "among the moves open to you")
+      .replace(EXPERIMENT_RULES, COUNCIL_RULES);
+  }
   function chessSystem(framework) {
     const b = systemBlock(framework);
     return b ? `${b}\n\n${chessTask(true)}` : "";
@@ -193,5 +204,5 @@
   document.addEventListener("change", e => { if (e.target?.matches?.("select.morality, select.t-morality")) ensure(e.target.value).then(() => document.dispatchEvent(new CustomEvent("book-corpus-loaded", { detail: e.target.value }))); });
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", preloadFromPage); else preloadFromPage();
 
-  window.bookGrounding = { GROUNDING_VERSION, SITUATIONS, LIMITS, SHARED_RULES, ensure, corpus, systemBlock, chessSystem, controlSystem, controlTurnInstruction, experimentSystem, situations, selectFor, turnInstruction, checkComment, readout };
+  window.bookGrounding = { GROUNDING_VERSION, SITUATIONS, LIMITS, SHARED_RULES, ensure, corpus, systemBlock, councilBlock, chessSystem, controlSystem, controlTurnInstruction, experimentSystem, situations, selectFor, turnInstruction, checkComment, readout };
 })();
