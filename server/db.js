@@ -43,7 +43,9 @@ function migrate(db) {
 function openDatabase(file) {
   if (file !== ":memory:") fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
-  db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;");
+  // busy_timeout: a second writer (the runner and the page share the server, tools open the file too) waits up to 5 s
+  // for a lock instead of failing at once. synchronous FULL: a committed event survives a power cut, not only a crash.
+  db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;");
   db.exec(SCHEMA);
   migrate(db);
   const now = () => new Date().toISOString();

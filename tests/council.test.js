@@ -347,6 +347,17 @@ test("near-JSON from small models is repaired and reported, not discarded", () =
   assert.equal(C.parseReply('{"internal":"a" "public":', "order", allowed).status, "malformed");
 });
 
+test("run lease: a second runner is refused while the first one's heartbeat is fresh", async () => {
+  const db = openDatabase(":memory:"), model = (user, n) => reply(user, { object: false });
+  db.saveRun({ id: "g1", kind: "council", status: "running", lease: { attemptId: "other", heartbeatAt: new Date().toISOString() } });
+  await assert.rejects(main(argv("--plies", "2"), deps(fakeClient(db, model))), /being written by another runner \(attempt other/);
+  assert.equal(await main(argv("--plies", "2", "--take-over"), deps(fakeClient(db, model))), 0);
+  assert.equal(db.getRun("g1").lease, null, "a finished runner releases the run");
+  db.saveRun({ id: "g1", status: "running", lease: { attemptId: "crashed", heartbeatAt: new Date(Date.now() - 4 * 60 * 1000).toISOString() } });
+  assert.equal(await main(argv("--plies", "3"), deps(fakeClient(db, model))), 0, "a stale heartbeat frees the run");
+  db.close();
+});
+
 test("resume refuses when a book's text changed since the run started", async () => {
   const db = openDatabase(":memory:"), model = (user, n) => reply(user, { object: false });
   assert.equal(await main(argv("--plies", "2", "--white-framework", "tao-te-ching"), deps(fakeClient(db, model))), 0);

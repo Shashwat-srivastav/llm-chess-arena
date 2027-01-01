@@ -82,7 +82,9 @@ function createCouncilGames({ spawn = childProcess.spawn, env, redact, HttpError
     // The runner only talks to this server, so it is not given any provider key.
     const childEnv = { ...env };
     for (const name of [...Object.values(P.KEY_ENV_NAMES), "GOOGLE_API_KEY", "TYPESAFE_API_KEY"]) delete childEnv[name];
-    const child = spawn(process.execPath, ["--experimental-sqlite", "--no-warnings=ExperimentalWarning", RUNNER, ...args, "--server", serverUrl, "--run-id", runId],
+    // A game this server ran and saw end has no live runner, so its run lease can be taken over at once.
+    const takeOver = resume !== undefined && games.has(resume) && games.get(resume).state !== "running" ? ["--take-over"] : [];
+    const child = spawn(process.execPath, ["--experimental-sqlite", "--no-warnings=ExperimentalWarning", RUNNER, ...args, "--server", serverUrl, "--run-id", runId, ...takeOver],
       { cwd: ROOT, env: childEnv, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
     const game = { state: "running", exitCode: null, lines: [], child };
     games.set(runId, game);

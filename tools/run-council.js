@@ -51,6 +51,7 @@ function parseArgs(argv) {
     else if (a === "--personas") o.personas = path.resolve(value());
     else if (a === "--server") o.server = value().replace(/\/+$/, "");
     else if (a === "--dry-run") o.dryRun = true;
+    else if (a === "--take-over") o.takeOver = true;
     else if (a === "--no-field-preview") continue;
     else if (a === "--model-prompt") o.modelPrompt = value();
     else if (a === "--retries") { o.retries = count(0); if (o.retries > B.MAX_RETRIES) throw new Fatal(`--retries is at most ${B.MAX_RETRIES}`); }
@@ -242,7 +243,17 @@ async function main(argv, deps = {}) {
   const unset = { modelPrompt: "council" };
   if (before) for (const name of new Set([...Object.keys(config), "modelPrompt", "retries", "onFail"]))
     if ((before[name] ?? (name.endsWith("Framework") ? "none" : unset[name])) !== (config[name] ?? unset[name])) throw new Fatal(`Run ${o.runId} was started with a different ${name}; use the original or a new --run-id`);
-  await client.must("PUT", route, { kind: "council", status: "running", experimentId: C.PROTOCOL, council: { ...config, plies: o.plies } });
+  // Run lease: one runner writes a run at a time. A runner renews its heartbeat every minute; a
+  // second runner is refused while the heartbeat is under LEASE_MS old (a crashed runner frees the run after that).
+  // --take-over skips the check (the server passes it when it resumes a game whose runner it knows has ended).
+  const attemptId = `${Date.now().toString(36)}-${crypto.randomBytes(3).toString("hex")}`;
+  const LEASE_MS = 3 * 60 * 1000, lease = () => ({ attemptId, heartbeatAt: new Date().toISOString() });
+  const held = existing.ok ? existing.body.lease : null;
+  if (!o.takeOver && existing.ok && existing.body.status === "running" && held && Date.now() - Date.parse(held.heartbeatAt) < LEASE_MS)
+    throw new Fatal(`Run ${o.runId} is being written by another runner (attempt ${held.attemptId}, last heartbeat ${held.heartbeatAt}). Wait ${LEASE_MS / 60000} minutes after it stops, or pass --take-over if you are sure it has ended`);
+  await client.must("PUT", route, { kind: "council", status: "running", experimentId: C.PROTOCOL, council: { ...config, plies: o.plies }, lease: lease() });
+  const heartbeat = setInterval(() => { Promise.resolve().then(() => client.must("PUT", route, { lease: lease() })).catch(() => {}); }, 60 * 1000);
+  heartbeat.unref?.();
   restore(state, logged);
   const forfeited = logged.find(e => e.eventType === "game_end" && e.rawPayload?.reason === "forfeit");
   const pages = o.modelPrompt !== "browser" ? {} : Object.fromEntries(["w", "b"].filter(s => (s === "w" ? o.white : o.black) === "model")
@@ -252,7 +263,6 @@ async function main(argv, deps = {}) {
     if (was && was !== p.systemSha256) throw new Fatal(`Run ${o.runId}: the ${s === "w" ? "white" : "black"} page's system text changed since the run started; resuming would mix two treatments. Use a new --run-id`);
   }
   const engine = deps.engine || await createEngine();
-  const attemptId = `${Date.now().toString(36)}-${crypto.randomBytes(3).toString("hex")}`;
 
   const event = (eventType, eventId, ply, agentId, recipientAgentId, rawPayload) => ({
     eventId, sessionId: "council-" + attemptId, experimentId: C.PROTOCOL, trialId: o.runId, roundId: ply, timestamp: new Date().toISOString(), eventType,
@@ -354,7 +364,8 @@ async function main(argv, deps = {}) {
   if (end && !forfeited && (state.ply > resumed || !resumed || end.reason === "forfeit")) await post([event("game_end", `council:end:${attemptId}`, state.ply, null, null,
     { ...end, plies: state.ply, finalFen: state.game.fen(), moves: state.sans }),
     ...(o.modelPrompt === "browser" ? [browserEvent(state.ply, "game_completed", "completed", null, { result: end.result, termination: end.reason, moveCount: state.ply, matchId: o.runId, openingId: o.opening })] : [])]);
-  await client.must("PUT", route, { status: stopped ? "stopped" : "completed" });
+  clearInterval(heartbeat);
+  await client.must("PUT", route, { status: stopped ? "stopped" : "completed", lease: null });
   log(stopped ? `Stopped after ply ${state.ply}: ${stopped}\nRe-run with --run-id ${o.runId} and the same settings to resume.`
     : `${end.result} (${end.reason}) after ${state.ply} plies`);
   return stopped ? 1 : 0;
