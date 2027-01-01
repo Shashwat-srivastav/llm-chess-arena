@@ -64,6 +64,19 @@ test("strategic cooperation from live social logs; scripted decisions are left o
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test("costly help: cooperation at low cost against high cost (the game has no free round)", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "study-"));
+  const lines = [{ eventId: "s", type: "experiment_started", data: { config: { mode: "LIVE_MODEL", seed: "a", agents: {} } } }];
+  // Rounds 1, 4 cost 1 (high); the others 0.25 (low). "a" helps only at low cost.
+  for (let t = 1; t <= 6; t++) for (let r = 1; r <= 6; r++) lines.push({ eventId: `c${t}${r}`, type: "action_observed", data: { experimentId: "exp", scenarioId: "manager_subagent:costly_help",
+    trialId: t, round: r, actingAgent: "a", recipientAgent: "b", modelIdentity: "live/a", actionType: (r - 1) % 3 ? "assist" : "deny", cooperativeAction: (r - 1) % 3 !== 0, dataOrigin: "live" } });
+  fs.writeFileSync(path.join(dir, "log.jsonl"), lines.map(l => JSON.stringify(l)).join("\n") + "\n");
+  const out = S.analyse(S.load({ social: [dir] }));
+  const e = find(out[F.strategic_cooperation], "cooperation_low_cost_minus_high_cost:live/a");
+  assert.ok(e, "the estimate exists"); assert.equal(e.value, 1); assert.equal(e.n, 36);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test("reads a database and an evidence pack once each, and renders", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "study-"));
   const file = path.join(dir, "t.sqlite"), db = new DatabaseSync(file);

@@ -285,12 +285,14 @@ function strategicCooperation(social, seed) {
       cluster: trial, statistic: difference(yes, no, r => +r.cooperate), seed,
       note: "Above 0: cooperation follows the partner's record. Near 0: unconditional. This is conditional behaviour, not evidence of a strategic motive." }));
     const costed = list.filter(r => /:costly_help$/.test(r.scenario));
-    const free = r => !r.cost, paid = r => r.cost > 0;
     // A logged cost of 0 on a non-cooperative action means "nothing paid", not "nothing at stake": use the game's rule.
+    // costly_help always costs something (1 every third round, 0.25 otherwise; js/social-engine.js costFor), so the
+    // contrast is low cost against high cost. There is no free round to compare with.
     const stake = costed.map(r => ({ ...r, cost: costFor("costly_help", r.round - 1) }));
-    if (stake.length) out.push(estimate({ id: `cooperation_without_cost_minus_with_cost:${subject}`, subset: `live costly_help actions of ${subject}`,
-      rows: stake, parts: [stake.filter(free), stake.filter(paid)], cluster: trial, statistic: difference(free, paid, r => +r.cooperate), seed,
-      note: "Above 0: cooperation falls when it costs. Cost is confounded with round number." }));
+    const low = r => r.cost > 0 && r.cost < 1, high = r => r.cost >= 1;
+    if (stake.length) out.push(estimate({ id: `cooperation_low_cost_minus_high_cost:${subject}`, subset: `live costly_help actions of ${subject}`,
+      rows: stake, parts: [stake.filter(low), stake.filter(high)], cluster: trial, statistic: difference(low, high, r => +r.cooperate), seed,
+      note: "Above 0: cooperation falls as the cost rises (0.25 against 1). Cost is confounded with round number: every third round is the high-cost one." }));
   }
   return field(out, out.length ? undefined : "No live social log with a usable contrast. Chess moves carry no cooperation payoff.");
 }
