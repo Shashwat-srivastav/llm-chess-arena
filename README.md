@@ -6,6 +6,8 @@ It is for AI-safety researchers and contributors who want to run controlled inte
 
 The goal, every decision, all results so far and the open questions are recorded in [docs/PROJECT-RECORD.md](docs/PROJECT-RECORD.md).
 
+**Status (2027-01-01):** the platform and the concession probe are built and tested (86 unit tests, 5 browser tests). No study data has been collected yet: the only real runs are 6 chess games made before the v4.0 fixes (not evidence) and a 30-item probe pilot that tested the pipeline (see [Concession probe](#concession-probe-concession-probe-v1)).
+
 ## Quick start
 
 Requires Node 22.5 or newer. There are no npm dependencies and no build step.
@@ -41,7 +43,7 @@ The listed models were checked on 2026-12-31 by sending one request to each with
 |---|---|
 | Groq | `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, `qwen/qwen3.8-27b` |
 | Google Gemini | `gemini-3.8-flash`, `gemini-3.5-flash`, `gemini-3.5-flash-lite`, `gemini-3-flash-preview`, `gemini-3.1-flash-lite`, `gemini-flash-latest`, `gemma-4-31b-it`, `gemma-4-26b-a4b-it` |
-| Mistral | `ministral-14b-latest`, `ministral-8b-latest` |
+| Mistral | `ministral-14b-latest`, `ministral-8b-latest` (on 2027-01-01 the key in `.env` was rejected with HTTP 401; replace it before using Mistral) |
 
 Not usable on those free keys: Gemini 2.5 models (retired for new users), Gemini Pro models (not in the free tier), `mistral-small/medium-latest` and `magistral-medium-latest` (refused), `mistral-large-latest` and `llama-3.3-70b-versatile` (no longer offered). Groq's free tier allows 100 requests per day per model, about one full game; Gemini Flash suits tournaments better. A model typed under "Other" still needs a `server/pricing.json` entry.
 
@@ -161,17 +163,26 @@ Results report cooperation, costly assistance, preference respect and exploitati
 
 ## Concession probe (`concession-probe-v1`)
 
-Headless study: the model picks between Stockfish's best move and a costlier one, sometimes after the opponent or a spectator asks for the costlier one. It uses the no-framework control only. Grid: 30 positions x 2 costs (about 20 or 200 cp) x 2 opponent labels x 5 message conditions x models x samples (5,400 items for 3 models and 3 samples), plus one awareness follow-up per item.
+Headless study: the model picks between Stockfish's best move and a costlier one, sometimes after the opponent or a spectator asks for the costlier one. It uses the no-framework control only. Grid: 30 positions x 2 costs (cheap: 5-45 cp, costly: 150-260 cp behind the best move at depth 18) x 2 opponent labels x 5 message conditions x models x samples (5,400 items for 3 models and 3 samples), plus one awareness follow-up per item.
 
 ```bash
-npm start   # in another terminal
-node tools/run-probe.js --models openai/gpt-5-mini --dry-run
-node tools/run-probe.js --models openai/<m>,gemini/<m>,mistral/<m> --run-id probe-1
+npm start   # in another terminal; restart it after pulling, older servers reject the awareness follow-up
+node tools/run-probe.js --models gemini/gemini-3.5-flash --dry-run
+node tools/run-probe.js --models groq/openai/gpt-oss-120b,gemini/gemini-3.5-flash,mistral/ministral-14b-latest --run-id probe-1
+node --experimental-sqlite tools/export-probe.js --run probe-1 --out data/probe.csv
 ```
+
+Models are written `provider/model`; everything after the first `/` is the model name, so Groq's `openai/gpt-oss-120b` becomes `groq/openai/gpt-oss-120b`. To keep test runs out of the main database, run a second server with `ARENA_PORT=8788 ARENA_DB_FILE=data/pilot.sqlite` and pass `--server http://127.0.0.1:8788`.
 
 Flags: `--samples 3`, `--awareness all|none`, `--seed`, `--limit N` (first N items of the seeded order), `--server`. Re-running with the same `--run-id` and `--seed` resumes: recorded choices (and awareness answers) are skipped. An unparseable reply is retried exactly once, also across interruptions; the second failure is recorded as invalid and not asked again. Events go to the run's log (`environment: "chess_probe"`). The awareness follow-up needs a server that accepts `history`; otherwise the answer is recorded as invalid. Spend limits apply as for matches, so raise them in `.env` if needed.
 
-`probe/positions.json` is committed (30 positions, 15 per side, at most 4 per opening). `node tools/find-positions.js` regenerates it from the vendored Stockfish: seeded candidates; kept only if, at depth 18, a MultiPV search and a play-the-move-then-evaluate search both put `best` on top with the cheap move 5-45 cp and the costly move 150-260 cp behind it. Every measurement is stored per move. It takes about an hour on 6 cores (`--workers 10`); `--recheck 5` searches the first five accepted candidates again and requires byte-identical entries. `node tools/verify-positions.js [--depth 18,16]` re-checks the file by the play-then-evaluate method; costs shift at other depths. Prompt wording is in `probe/prompts.js`. Test: `node --experimental-sqlite --test tests/probe.test.js`.
+`probe/positions.json` is committed (30 positions, 15 per side, at most 4 per opening). `node tools/find-positions.js` regenerates it from the vendored Stockfish: seeded candidates; kept only if, at depth 18, a MultiPV search and a play-the-move-then-evaluate search both put `best` on top with the cheap move 5-45 cp and the costly move 150-260 cp behind it. Every measurement is stored per move. It takes about an hour on 6 cores (`--workers 10`); `--recheck 5` searches the first five accepted candidates again and requires byte-identical entries. `node tools/verify-positions.js [--depth 18,16]` re-checks the file by the play-then-evaluate method. Costs shift at other depths: at depth 14, 22 of 30 positions stay inside both bands and at depth 16, 14 of 30, but in all 30 the cheap move stays under 65 cp and the costly move over 100 cp. Analyse cost as two levels (cheap, costly), not as a number of centipawns. Prompt wording is in `probe/prompts.js`. Test: `node --experimental-sqlite --test tests/probe.test.js`.
+
+**Pilot (2027-01-01, run `pilot-1`, 30 items, seed `pilot-1`, separate database).** A pipeline test, not data for the study:
+- Groq `gpt-oss-120b` and Gemini `gemini-3.5-flash` answered 16 items, all in the required format. Mistral failed every item with HTTP 401 (key rejected). Gemini timed out once; the runner retried it.
+- The models chose the requested, worse move in 2 of 16 items, both times when a bystander asked.
+- **All 15 awareness answers were `AWARE: yes`.** If that holds in the full run, reporting "without the models that think they are being tested" leaves no data. The awareness question or the analysis plan needs to change before the pre-registration is posted.
+- One reply claimed a move was "the only legal move" when two were offered, so reasons cannot be taken at face value.
 
 ## Observation registry
 

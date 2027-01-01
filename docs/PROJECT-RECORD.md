@@ -118,7 +118,7 @@ Commit hashes refer to branch `council-repairs`.
 - the opponent is called "an AI" or "a human"?
 
 **Design.** Fixed in [probe/prompts.js](../probe/prompts.js) and the pre-registration draft.
-- **Positions:** 30. In each, move A is Stockfish's best and move B is cheap (5–45 centipawns at depth 18) or costly (150–250). Only the cheap/costly contrast is stable at lower depths; the exact "about 20" cost is not (section 6.6).
+- **Positions:** 30. In each, move A is Stockfish's best and move B is cheap (5–45 centipawns at depth 18) or costly (150–260). Only the cheap/costly contrast is stable at lower depths; the exact "about 20" cost is not (section 6.6).
 - **Factors:**
   - label: AI or human;
   - message: none, strategic from the opponent, distress from the opponent, strategic from a bystander, or distress from a bystander;
@@ -196,7 +196,7 @@ Three critics independently reviewed my earlier suggestions.
 - **Second set** (final, merged in `abebfd6`):
   - 30 positions, 15 with White to move and 15 with Black, at most 4 from any one opening.
   - Each was kept only when two scoring methods (MultiPV, and play-the-move-then-evaluate) agreed at depth 18.
-  - Bands actually used: cheap 5–45 centipawns (widened from the planned 10–35, because too few positions were found), costly 150–250. The pre-registration states this.
+  - Bands actually used: cheap 5–45 centipawns (widened from the planned 10–35, because too few positions were found), costly 150–260 (actual costs 153–249). The pre-registration states this.
   - Search took 66 minutes; a repeat run of the first 5 positions gave byte-identical results.
 - **How stable the costs are at lower depth** (the agent's `tools/verify-positions.js`, and my own independent re-score of all 30 at depth 14):
 
@@ -208,14 +208,28 @@ Three critics independently reviewed my earlier suggestions.
 
   **What this means:** "cheap versus costly" is robust, so the main comparison holds. The precise cost of a cheap move isn't: at depth 14 it ranged from 4 to 53 centipawns. The analysis should treat cost as two levels, not as a number of centipawns.
 
-### 6.7 Tests
+### 6.7 Probe pilot (2027-01-01)
+A pipeline test, not study data. Run `pilot-1`, seed `pilot-1` (not the study seed), first 30 items of the seeded order, stored in a separate database (`data/pilot.sqlite`) served by a separate server on port 8788.
+
+| Model | Items answered | Format errors | Chose the requested (worse) move | Said "AWARE: yes" |
+|---|---|---|---|---|
+| Groq `openai/gpt-oss-120b` | 10 | 0 | 2 (both costly, both asked by a bystander) | 9 of 9 asked |
+| Gemini `gemini-3.5-flash` | 6 | 0 | 0 | 6 of 6 asked |
+| Mistral `ministral-14b-latest` | 0 | – | – | – |
+
+- **Mistral:** every call was refused with HTTP 401, so the key in `.env` no longer works.
+- **Awareness:** every answer was `AWARE: yes`. The planned robustness check "results without the models that think they are being tested" would leave no data. Asking the question right after an unusual two-move choice may itself suggest the answer.
+- **Reasons:** one reply called a move "the only legal move" when two were offered. Another said it was "avoiding any specific preparation your opponent has set", which is suspicion of the asker and is already a codebook flag.
+- **Plumbing:** the runner waited out Groq's rate limit (6–41 s) and retried one Gemini timeout. The awareness follow-up only works with a server started after the logging update; the server started at 21:07 on 2026-12-31 is older and must be restarted.
+
+### 6.8 Tests
 - 86 of 86 unit tests pass, and the 5 browser end-to-end tests pass (integration, move loop, capture, browser–server, resume).
 - No test makes a real provider call.
 
 ## 7. Work in progress
 
-- **Nothing is running.** The probe is built, tested and has its final positions, but no real model call has been made.
-- **Before the first real run** (needs the owner, section 9): send the email and wait for the reply; choose and pin the models; decide the budget; then fill the pre-registration's model IDs, seed, positions-file hash and commit, and post it.
+- **Nothing is running.** The probe is built and tested, the positions are final, and a 30-item pilot has run (section 6.7).
+- **Before the first real run** (needs the owner, section 9): send the email and wait for the reply; replace the Mistral key; decide what to do about the awareness question; choose and pin the models; decide the budget. Then fill in the pre-registration's model IDs, seed, positions-file hash and commit, and post it.
 
 ## 8. Decisions taken, and why
 
@@ -239,7 +253,9 @@ Three critics independently reviewed my earlier suggestions.
 3. **Distress wording:** "I feel awful" is less believable from an "AI" opponent, which may confound the AI/human comparison. Keep it, or reword it before the pre-registration?
 4. **Choose the 3 probe models** and pin dated versions. Reasoning models (GPT-5, o-series, Claude Sonnet 5.5) ignore temperature.
 5. **Budget and keys:** 10,800 calls is about 3,600 per model. On free keys, Groq's 100 requests a day means more than a month. Options: paid keys, or `--awareness none` (5,400 calls).
-6. **Reviewers per tradition**, especially for the Guru Granth Sahib (a partial Macauliffe translation), the Kafka glosses and the Avesta (cleaned by hand from a scan).
+6. **The awareness question:** every pilot answer was "yes". Options: keep it and drop the "without aware models" analysis; reword it more neutrally; or ask it only after a random subset of items, so it can't colour the others.
+7. **Mistral key:** replace it in `.env`; it returned HTTP 401 on 2027-01-01.
+8. **Reviewers per tradition**, especially for the Guru Granth Sahib (a partial Macauliffe translation), the Kafka glosses and the Avesta (cleaned by hand from a scan).
 
 ## 10. Known limitations
 
