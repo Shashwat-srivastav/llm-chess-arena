@@ -116,7 +116,16 @@ function createServer(options = {}) {
   function spendSnapshot(matchId) {
     const s = db.spend(matchId), l = limits();
     return { totalUsd: s.totalUsd, totalCalls: s.totalCalls, matchId: s.matchId, matchUsd: s.matchUsd, matchCalls: s.matchCalls,
-      reservedUsd: reservations.total, limits: { totalUsd: l.totalUsd, perMatchUsd: l.perMatchUsd }, ceilings: l.ceilings };
+      reservedUsd: reservations.total, limits: { totalUsd: l.totalUsd, perMatchUsd: l.perMatchUsd }, ceilings: l.ceilings,
+      pricing: pricingCaveat() };
+  }
+  // A $0 total says nothing when prices are zero, missing or unchecked, so the report says so.
+  function pricingCaveat() {
+    const counts = db.priceBasisCounts();
+    let verified = false;
+    try { verified = !!pricing().verified; } catch { /* reported by the call itself */ }
+    return { pricesVerified: verified, zeroPricedCalls: counts.zero || 0, unpricedCalls: counts.unpriced || 0, unrecordedBasisCalls: counts.unrecorded || 0,
+      note: "Spend is computed from server/pricing.json, not from provider bills. Calls priced at zero or with no price add $0, so the limits do not bound them." };
   }
 
   // ---------- request guards ----------
@@ -152,8 +161,11 @@ function createServer(options = {}) {
     if (!type.startsWith("application/json")) throw new HttpError(415, "BadRequest", "Content-Type must be application/json");
     const chunks = []; let size = 0;
     for await (const c of req) { size += c.length; if (size > maxBytes) throw new HttpError(413, "BadRequest", "Request body too large"); chunks.push(c); }
-    try { return JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}"); }
+    let value;
+    try { value = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}"); }
     catch { throw new HttpError(400, "BadRequest", "Malformed JSON"); }
+    if (value === null || typeof value !== "object") throw new HttpError(400, "BadRequest", "Body must be a JSON object or array");
+    return value;
   }
   function send(res, status, body, headers = {}) {
     const data = typeof body === "string" || Buffer.isBuffer(body) ? body : JSON.stringify(body);
@@ -165,6 +177,22 @@ function createServer(options = {}) {
   const strOrNull = v => (v == null ? null : String(v).slice(0, 160));
 
   // ---------- model proxy ----------
+  const RAW_LIMIT = 200_000; // characters of a provider response kept per call
+  const keepRaw = rawText => scrub(rawText).slice(0, RAW_LIMIT);
+  /** Where a request goes, as a host only (never a URL, which could carry a token), and what kind of host that is. */
+  function upstreamOf(provider, baseUrl) {
+    const u = new URL(baseUrl);
+    const official = P.DEFAULT_BASE_URLS[provider];
+    const local = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|0\.0\.0\.0)$/.test(u.hostname);
+    return { upstreamHost: u.host, upstreamKind: local ? "local" : official && new URL(official).host === u.host ? "official" : "other_host" };
+  }
+  function readAccept(list) {
+    if (list == null) return [];
+    if (!Array.isArray(list) || list.length > 20 || !list.every(x => typeof x === "string" && P.MODEL_NAME_RE.test(x)))
+      throw bad("acceptModels must be an array of at most 20 model names");
+    return list;
+  }
+
   function resolveTarget(body) {
     const provider = body.provider;
     if (!P.PROVIDER_IDS.includes(provider)) throw new HttpError(400, "BadRequest", "Unknown provider");
@@ -222,7 +250,7 @@ function createServer(options = {}) {
     const body = await readJson(req, 1_000_000);
     const { model, system, user } = body;
     if (typeof system !== "string" || typeof user !== "string") throw new HttpError(400, "BadRequest", "system and user must be strings");
-    const history = readHistory(body.history), params = readParams(body.params), meta = readMeta(body.meta);
+    const history = readHistory(body.history), params = readParams(body.params), meta = readMeta(body.meta), accept = readAccept(body.acceptModels);
     if (system.length + user.length + history.reduce((n, t) => n + t.content.length, 0) > 400_000) throw new HttpError(413, "BadRequest", "Prompt too large");
     if (!P.MODEL_NAME_RE.test(String(model || ""))) throw new HttpError(400, "BadRequest", "Invalid model name");
     const target = resolveTarget(body);
@@ -247,10 +275,15 @@ function createServer(options = {}) {
 
     const callId = "call_" + crypto.randomUUID();
     const started = Date.now();
+    const priceBasis = !price ? "unpriced" : price.inputPerMTok || price.outputPerMTok ? "priced" : "zero";
+    const upstream = upstreamOf(target.provider, target.baseUrl);
     const record = { id: callId, runId, matchId, provider: target.provider, requestedModel: model, promptHash, maxOutputTokens: request.maxOutputTokens,
+      ...upstream, priceBasis, reservedUsd: worst,
+      settings: { ...P.requestSettings(request), node: process.version, ...(accept.length ? { acceptModels: accept } : {}) },
       request: scrub({ system, history, user, reasoningEffort: body.reasoningEffort ?? null }), paramsSent: request.paramsSent, paramsDropped: request.paramsDropped,
       meta: scrub(P.stripSecrets(meta)), configHash, appCommit: commit(), serverStartedAt: startedAt, modelAliasFloating: P.isFloatingAlias(model) };
     try {
+      db.recordModelCall({ ...record, status: "pending" });
       let r, j, rawText;
       try {
         r = await fetch(request.url, { method: "POST", headers: request.headers, body: JSON.stringify(request.body), redirect: "error", signal: AbortSignal.timeout(cfg.timeoutMs) });
@@ -264,9 +297,14 @@ function createServer(options = {}) {
         throw new HttpError(502, "ProviderError", msg, { callId });
       }
       if (rawText.length > 2_000_000) {
-        db.recordModelCall(Object.assign(record, { status: "invalid_response", httpStatus: r.status, error: "response over 2 MB", latencyMs: Date.now() - started, costUsd: worst, costEstimated: true }));
+        db.recordModelCall(Object.assign(record, { status: "invalid_response", httpStatus: r.status, error: "response over 2 MB", latencyMs: Date.now() - started,
+          costUsd: worst, costEstimated: true, rawResponse: keepRaw(rawText) }));
         throw new HttpError(502, "ProviderError", "Provider response exceeded the 2 MB safety limit", { callId });
       }
+      // The mock provider names itself, so its replies cannot later be read as a real model's.
+      if (r.headers.get("x-arena-mock")) record.upstreamKind = "mock";
+      record.rawResponse = keepRaw(rawText);
+      record.providerRequestId = strOrNull(r.headers.get("x-request-id") || r.headers.get("request-id"));
       try { j = JSON.parse(rawText); } catch { j = null; }
       if (!r.ok || !j) {
         const msg = redact(j ? P.providerErrorMessage(j, r.status) : `HTTP ${r.status}: malformed JSON`);
@@ -276,13 +314,24 @@ function createServer(options = {}) {
         throw new HttpError(502, "ProviderError", msg, extra);
       }
       const parsed = P.parseResponse(target.provider, j);
+      const match = P.modelMatch(model, parsed.modelId, accept);
+      let status = P.replyStatus(target.provider, j, parsed);
+      if (status === "provider_error") {
+        const msg = redact(j.error || j.message ? P.providerErrorMessage(j, r.status) : `HTTP ${r.status}: no reply in the response body`);
+        const billed = parsed.usage?.providerReportedCostUsd ?? P.costUsd(price, parsed.usage) ?? 0;
+        db.recordModelCall(Object.assign(record, { status, httpStatus: r.status, error: msg, usage: parsed.usage, modelId: parsed.modelId, modelMatch: match,
+          finishReason: parsed.finishReason, latencyMs: Date.now() - started, costUsd: billed }));
+        throw new HttpError(502, "ProviderError", msg, { callId, providerStatus: r.status });
+      }
+      if (match === "mismatch") status = "model_mismatch";
       let cost = parsed.usage?.providerReportedCostUsd ?? P.costUsd(price, parsed.usage), costEstimated = false;
       if (cost == null && price) { cost = worst; costEstimated = true; } // provider omitted usage: charge the worst case
       const latencyMs = Date.now() - started;
       const rawReasoning = parsed.reasoning ? redact(parsed.reasoning) : null;
       db.recordModelCall(Object.assign(record, { modelId: parsed.modelId, responseId: parsed.responseId, usage: parsed.usage, costUsd: cost, costEstimated,
-        latencyMs, status: "ok", httpStatus: r.status, finishReason: parsed.finishReason, rawReasoning, responseText: scrub(parsed.text) }));
-      send(res, 200, { text: parsed.text, usage: parsed.usage, responseId: parsed.responseId, modelId: parsed.modelId, requestedModel: model,
+        latencyMs, status, modelMatch: match, httpStatus: r.status, finishReason: parsed.finishReason, rawReasoning, responseText: scrub(parsed.text) }));
+      send(res, 200, { status, technicalFailure: status !== "ok", modelMatch: match, upstreamKind: record.upstreamKind, upstreamHost: record.upstreamHost,
+        priceBasis, text: parsed.text, usage: parsed.usage, responseId: parsed.responseId, modelId: parsed.modelId, requestedModel: model,
         promptHash, costUsd: cost, costEstimated, priced: !!price, provider: target.provider, latencyMs, finishReason: parsed.finishReason,
         maxOutputTokens: request.maxOutputTokens, callId, matchId, runId, rawReasoning, configHash, paramsSent: request.paramsSent, paramsDropped: request.paramsDropped, via: "server-proxy", spend: spendSnapshot(matchId), raw: P.stripSecrets(j) });
     } finally {
@@ -307,6 +356,7 @@ function createServer(options = {}) {
     if (m === "GET" && parts[0] === "session" && parts.length === 1) {
       return send(res, 200, { arena: true, token, mode: "server-proxy", bootId, pageBuild: pageBuild(),
         providers: Object.fromEntries(P.PROVIDER_IDS.map(p => [p, { keyConfigured: p === "custom" ? true : keys.has(p), keyEnv: P.KEY_ENV_NAMES[p] }])),
+        upstreams: Object.fromEntries(Object.entries(cfg.baseUrls).map(([p, u]) => [p, upstreamOf(p, u)])),
         customEndpoints: cfg.customEndpoints, outputLimits: Object.assign({}, P.OUTPUT_LIMITS, cfg.outputLimits), spend: spendSnapshot(null),
         pricing: (() => { try { const t = pricing(); return { verified: !!t.verified, allowUnpriced: !!t.allowUnpriced, note: t._note || "" }; } catch { return null; } })() });
     }
@@ -464,6 +514,8 @@ function createServer(options = {}) {
       }
       return serveStatic(req, res, url);
     } catch (e) {
+      // A badly encoded path or a value the store refuses is the caller's error, not the server's.
+      if (e instanceof URIError || e.code === "ARENA_INVALID") e = new HttpError(400, "BadRequest", e instanceof URIError ? "Bad path" : e.message);
       const status = e instanceof HttpError ? e.status : 500;
       if (!(e instanceof HttpError)) log("internal error:", e && e.stack);
       if (!res.headersSent) send(res, status, { error: Object.assign({ name: e.name || "Error", message: redact(e instanceof HttpError ? e.message : "Internal server error") }, e.extra || {}) });
@@ -481,7 +533,13 @@ function createServer(options = {}) {
         if (!loopback && !cfg.allowRemote) return reject(new Error(`Refusing to bind ${cfg.host}: set ARENA_ALLOW_REMOTE=1 to expose the key-holding proxy beyond this machine`));
         if (cfg.allowRemote && cfg.accessKey.length < 24) return reject(new Error("ARENA_ALLOW_REMOTE=1 needs ARENA_ACCESS_KEY, a secret of at least 24 characters that remote visitors give once as ?access=<key>"));
         server.once("error", reject);
-        server.listen(cfg.port, cfg.host, () => { server.off("error", reject); resolve(server.address()); });
+        server.listen(cfg.port, cfg.host, () => {
+          server.off("error", reject);
+          // Only once the port is ours, so a second start that fails does not touch the running server's calls.
+          const abandoned = db.abandonPendingCalls();
+          if (abandoned) log(`${abandoned} model call(s) left unfinished by an earlier server are recorded as abandoned and charged`);
+          resolve(server.address());
+        });
       });
     },
     close() { council.killAll(); return new Promise(r => server.close(() => { try { db.close(); } catch {} r(); })); },

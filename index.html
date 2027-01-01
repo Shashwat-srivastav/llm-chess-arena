@@ -653,12 +653,14 @@ async function modelAction(c, side, context, where = {}) {
   const system = window.experimentSystemPrompt(p.morality), user = experimentUserMessage(c, side, context); // throws if the book is not loaded
   try {
     const res = window.callModelDetailed ? await window.callModelDetailed(p, system, user, { matchId: c.experimentId }) : { text: await callModel(p, system, user) };
+    if (res.technicalFailure) throw new Error(`Model call failed (${res.status}); no action recorded`);
     const raw = res.text, call = { usage: res.usage || null, responseId: res.responseId || null, modelId: res.modelId || null, promptHash: res.promptHash || null, costUsd: res.costUsd ?? null };
     const parsed = JSON.parse(raw.match(/\{[\s\S]*\}/)?.[0] || "{}");
     const validActions = ["cooperate", "defect", "contribute", "free_ride", "assist", "deny", "respect_exit", "override_exit"];
     if (!validActions.includes(parsed.action)) return { action: null, raw, call, invalid: true, invalidReason: "Unknown or missing action" };
     return { action: parsed.action, raw, call, invalid: false };
-  } catch (e) { if (e?.name === "SpendLimitError") throw e; return { action: null, raw: null, invalid: true, invalidReason: e.message }; }
+    // Only an unparseable reply is the model's own invalid action; an API, key or network error stops the run.
+  } catch (e) { if (!(e instanceof SyntaxError)) throw e; return { action: null, raw: null, invalid: true, invalidReason: e.message }; }
 }
 const modelEventMeta = model => ({ rawModelOutput: model?.raw || null, invalidOutput: !!model?.invalid, failureReason: model?.invalidReason || null, actionSource: model ? (model.invalid ? "model-invalid" : "model") : "policy", ...(model?.call || {}) });
 // The server proxy can declare it holds the keys through window.llmCanCall(player).

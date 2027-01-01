@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "dataset-event-v1",
+  "$id": "dataset-event-v2",
   "title": "Event or decision record",
   "description": "One recorded event. Decisions (moves, social actions) are events with a non-null action.",
   "type": "object",
@@ -24,7 +24,12 @@
     "valid",
     "payload_json",
     "label_origin",
-    "origin_basis"
+    "origin_basis",
+    "action_source",
+    "call_id",
+    "requested_model",
+    "returned_model",
+    "call_status"
   ],
   "properties": {
     "record_type": {
@@ -122,7 +127,7 @@
         "boolean",
         "null"
       ],
-      "description": "false when the source flags the output or event as invalid; null when not flagged either way."
+      "description": "false for an invalid or unparsed output, a runner fallback, or a technical failure; null when not flagged either way."
     },
     "payload_json": {
       "type": "string",
@@ -139,6 +144,48 @@
     "origin_basis": {
       "type": "string",
       "description": "The recorded evidence from which label_origin was assigned."
+    },
+    "action_source": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "model",
+        "runner_fallback",
+        "human",
+        "synthetic",
+        null
+      ],
+      "description": "Who picked the action. runner_fallback: the runner, because the model gave no usable move (valid is false)."
+    },
+    "call_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The model call behind this event (calls file), if recorded."
+    },
+    "requested_model": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Model asked for."
+    },
+    "returned_model": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Model id the provider named."
+    },
+    "call_status": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Status of that call; anything but ok is a technical failure (valid is false)."
     }
   }
 }

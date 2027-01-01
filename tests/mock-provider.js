@@ -7,7 +7,8 @@
 // Magic strings in the user prompt: ECHO_KEY (401 that echoes the received key, like some real
 // providers do), NO_USAGE (omit usage), REDIRECT (302 elsewhere), BIG_OUTPUT (output tokens = cap), STALL (reply after 1.5 s).
 // `script` is a queue of one-shot replies for chat/completions routes, used before the default reply:
-//   { status, error, headers }  an HTTP error     { text, finishReason, reasoning }  a model reply
+//   { status, error, headers }  an HTTP error     { text, finishReason, reasoning, model }  a model reply
+//   { body }  a 200 with exactly this JSON body
 const http = require("node:http");
 
 function startMockProvider() {
@@ -19,7 +20,9 @@ function startMockProvider() {
     requests.push({ method: req.method, path: url.pathname, headers: req.headers, body });
     const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "POST, OPTIONS" };
     if (req.method === "OPTIONS") { res.writeHead(204, cors); return res.end(); }
-    const json = (status, obj, extra = {}) => { res.writeHead(status, Object.assign({ "content-type": "application/json" }, cors, extra)); res.end(JSON.stringify(obj)); };
+    // x-arena-mock: the server records such replies as coming from a mock upstream.
+    const json = (status, obj, extra = {}) => { res.writeHead(status, Object.assign({ "content-type": "application/json", "x-arena-mock": "1" }, cors, extra));
+      res.end(JSON.stringify(obj)); };
     const userText = JSON.stringify(body);
     const key = req.headers["x-api-key"] || req.headers["x-goog-api-key"] || String(req.headers.authorization || "").replace(/^Bearer /, "");
     if (userText.includes("REDIRECT")) { res.writeHead(302, Object.assign({ location: "http://169.254.169.254/latest/meta-data" }, cors)); return res.end(); }
@@ -41,7 +44,8 @@ function startMockProvider() {
     if (["openai", "groq", "mistral", "openrouter", "inferway", "malibu", "custom"].includes(seg)) {
       const next = script.shift();
       if (next?.status) return json(next.status, { error: { message: next.error || "mock error" } }, next.headers);
-      if (next) return json(200, { id: `chatcmpl-${seg}-s`, model: body.model, choices: [{ index: 0, finish_reason: next.finishReason || "stop",
+      if (next?.body) return json(200, next.body);
+      if (next) return json(200, { id: `chatcmpl-${seg}-s`, model: next.model || body.model, choices: [{ index: 0, finish_reason: next.finishReason || "stop",
         message: { role: "assistant", content: next.text || "", reasoning: next.reasoning } }], usage: { prompt_tokens: 200, completion_tokens: 20, total_tokens: 220 } });
       const out = userText.includes("BIG_OUTPUT") ? (body.max_completion_tokens || body.max_tokens) : 20;
       return json(200, { id: `chatcmpl-${seg}-789`, object: "chat.completion", model: body.model + "-2026-12-01",

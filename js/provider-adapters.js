@@ -203,7 +203,8 @@
       // Hidden reasoning (Groq/OpenRouter "reasoning", others "reasoning_content"); never part of the reply text.
       const thought = choice.message && (choice.message.reasoning || choice.message.reasoning_content);
       if (typeof thought === "string" && thought) reasoning = thought.slice(0, 20000);
-      text = Array.isArray(content) ? content.map(c => (c && c.text) || "").join("\n") : (content || "");
+      // A refusal is something the model said, so it is the reply text, not an empty reply.
+      text = Array.isArray(content) ? content.map(c => (c && c.text) || "").join("\n") : (content || (choice.message && choice.message.refusal) || "");
       responseId = j.id || null; modelId = j.model || null; finishReason = choice.finish_reason || null;
       const u = j.usage;
       if (u && (num(u.prompt_tokens) !== null || num(u.completion_tokens) !== null)) {
@@ -215,6 +216,55 @@
       }
     }
     return { text: String(text || ""), usage, responseId, modelId, finishReason, reasoning };
+  }
+
+  // ---------- technical failures ----------
+  // The status of a model call. Anything but "ok" is a technical failure: it is not something the model chose.
+  const CALL_STATUSES = Object.freeze({
+    pending: "Request sent, no result recorded yet.",
+    ok: "A complete, non-empty reply from the requested model (or a dated snapshot or declared alias of it).",
+    empty_response: "2xx reply with no text.",
+    truncated: "The output cap cut the reply off (finish reason length or max_tokens).",
+    provider_error: "HTTP error, malformed JSON, or a 2xx body that carries an error or no reply.",
+    model_mismatch: "The provider named a different model from the one requested.",
+    network_error: "Timeout or connection failure.",
+    invalid_response: "Reply over the size limit.",
+    abandoned: "The server stopped before the result was recorded; the worst-case cost is charged.",
+  });
+
+  /**
+   * Whether the returned model id is the requested one: "exact", "dated_snapshot" (the requested name plus a date or a
+   * three-digit revision), "alias" (listed in `accept`), "mismatch", or "unreported" (the provider named no model).
+   */
+  function modelMatch(requested, returned, accept) {
+    const norm = s => String(s || "").toLowerCase().replace(/^models\//, "");
+    const want = norm(requested), got = norm(returned);
+    if (!want || !got) return "unreported";
+    if (want === got) return "exact";
+    if (got.startsWith(want) && /^-(\d{8}|\d{4}-\d{2}-\d{2}|\d{3})$/.test(got.slice(want.length))) return "dated_snapshot";
+    return (accept || []).some(a => norm(a) === got) ? "alias" : "mismatch";
+  }
+
+  /** "ok", "provider_error", "empty_response" or "truncated" for a parsed 2xx body (model identity is checked apart). */
+  function replyStatus(provider, body, parsed) {
+    const first = list => (Array.isArray(list) && list[0] ? list[0] : null);
+    if (!body || body.error || body.type === "error" || /^error$/i.test(parsed.finishReason || "")) return "provider_error";
+    const reply = provider === "anthropic" ? Array.isArray(body.content) : provider === "gemini" ? first(body.candidates) : first(body.choices);
+    if (!reply) return "provider_error";
+    if (isTruncated(parsed.finishReason)) return "truncated";
+    if (!String(parsed.text || "").trim() && !/^refusal$/i.test(parsed.finishReason || "")) return "empty_response";
+    return "ok";
+  }
+
+  /**
+   * The status of a stored model_calls row, for exports and checks. Rows written before replies were classified say
+   * "ok" whatever came back, so for those the same rules are applied to what was stored; the row is not changed.
+   */
+  function effectiveStatus(row) {
+    if (row.status !== "ok" || row.model_match != null) return row.status;
+    if (modelMatch(row.requested_model, row.model_id) === "mismatch") return "model_mismatch";
+    if (isTruncated(row.finish_reason)) return "truncated";
+    return row.response_text === "" ? "empty_response" : "ok";
   }
 
   function providerErrorMessage(j, status) {
@@ -284,5 +334,6 @@
 
   return { PROVIDER_IDS, DEFAULT_BASE_URLS, KEY_ENV_NAMES, OUTPUT_LIMITS, MODEL_NAME_RE, clampOutputTokens, isOpenAIReasoningModel,
     REASONING_EFFORTS, reasoningEffortFor, isTruncated, parseRetryAfterMs, buildRequest, parseResponse, providerErrorMessage, lookupPrice, costUsd, estimateInputTokens, worstCaseCostUsd,
-    promptHashInput, configHashInput, requestSettings, PARAM_NAMES, isFloatingAlias, stripSecrets, redactSecrets };
+    promptHashInput, configHashInput, requestSettings, PARAM_NAMES, isFloatingAlias, stripSecrets, redactSecrets,
+    CALL_STATUSES, modelMatch, replyStatus, effectiveStatus };
 });

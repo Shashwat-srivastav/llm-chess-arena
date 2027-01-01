@@ -1,16 +1,17 @@
 "use strict";
 // Read-only, deterministic dataset export from server SQLite files and/or social pipeline JSONL logs.
 // Usage: node --experimental-sqlite tools/export-dataset.js [--out dir] [--labels labels.json]... [--rule-coder] <db.sqlite | log.jsonl | log-dir>...
-//        node tools/export-dataset.js --dictionary internal/DATA_DICTIONARY.md
+//        node tools/export-dataset.js --dictionary docs/DATA-DICTIONARY.md
 // Records follow schemas/dataset-*.schema.json. Default output: data/exports/export-<hash of inputs>. No network, no API call.
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const { canonical, readLog } = require("../social/pipeline.js");
 const { classify } = require("../js/observation-schema.js");
+const { CALL_STATUSES, effectiveStatus } = require("../js/provider-adapters.js");
 
-const EXPORTER_VERSION = "dataset-export-v1";
-const TYPES = ["run", "event", "message", "label"];
+const EXPORTER_VERSION = "dataset-export-v2";
+const TYPES = ["run", "event", "message", "label", "call"];
 const ORIGINS = ["human", "machine", "synthetic"];
 const SCHEMAS = Object.fromEntries(TYPES.map(t => [t, require(`../schemas/dataset-${t}.schema.json`)]));
 
@@ -59,14 +60,26 @@ function originOf(e, mode, side = null) {
 // ---------- event -> records ----------
 const ACTION = { move_accepted: p => p.san, council_ply: p => p.move, human_move: p => p.uci, probe_choice: p => p.chosenMove || p.choice, action_observed: p => (p.invalidOutput ? null : p.actionType) };
 
-function eventRecords(runId, e, sequence, mode, side) {
+const PARSED_OK = ["ok", "repaired", "retried_ok", "retried_repaired"];
+/** True when the move on this event was picked by the runner because the model gave none it could use. */
+const isFallback = (e, p) => !!p.fallback || e.eventType === "fallback_used" || (e.eventType === "ply_recorded" && !!p.fallbackMove && p.fallbackMove !== "none");
+
+function eventRecords(runId, e, sequence, mode, side, calls = new Map()) {
   const p = e.rawPayload || {}, sourceId = String(e.eventId || e.id), run_uid = uid("run", runId), event_uid = uid("evt", runId, sourceId);
-  const origin = originOf(e, mode, side), payload = { ...p };
+  let origin = originOf(e, mode, side);
+  const payload = { ...p };
+  const call = calls.get(p.callId), callStatus = call ? effectiveStatus(call) : p.callStatus || null, fallback = isFallback(e, p);
+  if (call?.upstream_kind === "mock" && origin.label_origin === "machine") origin = { label_origin: "synthetic", origin_basis: "the reply came from a mock upstream" };
   if (origin.label_origin === "human") { delete payload.name; delete payload.personaName; }
-  const invalid = p.invalidOutput === true || e.quality?.status === "invalid" || p.valid === false || e.eventType === "illegal_move_rejected";
+  const invalid = p.invalidOutput === true || e.quality?.status === "invalid" || p.valid === false || e.eventType === "illegal_move_rejected" ||
+    fallback || (!!p.parseStatus && !PARSED_OK.includes(p.parseStatus)) || (!!callStatus && callStatus !== "ok");
+  const action = text(ACTION[e.eventType]?.(p));
   const event = { record_type: "event", run_uid, event_uid, source_event_id: sourceId, sequence, event_type: text(e.eventType), timestamp: text(e.timestamp),
     trial_id: text(e.trialId), round: text(e.roundId ?? p.round), ply: int(p.ply), agent_id: text(e.agentId), environment: text(e.environment),
-    execution_mode: text(mode || e.executionMode), action: text(ACTION[e.eventType]?.(p)), outcome: text(p.outcome),
+    execution_mode: text(mode || e.executionMode), action, outcome: text(p.outcome),
+    action_source: fallback ? "runner_fallback" : action === null ? null : origin.label_origin === "machine" ? "model" : origin.label_origin,
+    call_id: text(p.callId), requested_model: text(call?.requested_model ?? p.requestedModel),
+    returned_model: text(call?.model_id ?? p.modelReported ?? p.modelId), call_status: text(callStatus),
     valid: invalid ? false : p.valid === true || p.invalidOutput === false || e.quality?.status === "valid" ? true : null,
     payload_json: canonical(payload), ...origin };
   const texts = [];
@@ -127,7 +140,21 @@ function expandInputs(inputs) {
   });
 }
 
-/** inputs -> { records: {run, event, message, label}, sources, counts }. Reads only. */
+/** One model call, including the failed ones (attrition). Keys were removed from the stored text when it was written. */
+function callRecord(c, run_uid) {
+  const mock = c.upstream_kind === "mock" || c.provider === "mock";
+  return { record_type: "call", run_uid: run_uid || null, call_uid: uid("call", c.id), call_id: String(c.id), match_id: text(c.match_id), provider: text(c.provider),
+    requested_model: text(c.requested_model), returned_model: text(c.model_id), model_match: text(c.model_match), status: text(effectiveStatus(c)),
+    recorded_status: text(c.status), upstream_kind: text(c.upstream_kind), upstream_host: text(c.upstream_host), http_status: int(c.http_status),
+    finish_reason: text(c.finish_reason), error: text(c.error), prompt_hash: text(c.prompt_hash), config_hash: text(c.config_hash),
+    request_json: text(c.request), params_sent_json: text(c.params_sent), settings_json: text(c.settings), meta_json: text(c.meta),
+    response_text: c.response_text ?? null, raw_response: text(c.raw_response), input_tokens: int(c.input_tokens), output_tokens: int(c.output_tokens),
+    cost_usd: c.cost_usd ?? null, cost_estimated: int(c.cost_estimated), price_basis: text(c.price_basis), latency_ms: int(c.latency_ms),
+    app_commit: text(c.app_commit), created_at: text(c.created_at), label_origin: mock ? "synthetic" : "machine",
+    origin_basis: mock ? "mock upstream" : "model call recorded by the server" };
+}
+
+/** inputs -> { records: {run, event, message, label, call}, sources, counts }. Reads only. */
 function collect(inputs, { labels: labelFiles = [], ruleCoder = false } = {}) {
   const files = expandInputs(inputs), sources = [], stores = TYPES.reduce((o, t) => (o[t] = new Map(), o), {});
   const counts = { duplicate_records: 0, corrupt_lines: 0, unmatched_hand_labels: 0 };
@@ -139,8 +166,8 @@ function collect(inputs, { labels: labelFiles = [], ruleCoder = false } = {}) {
     if (strip(seen) !== strip(record)) throw new Error(`Two sources disagree on ${type} ${record.run_id || record.source_event_id || id}; export them separately`);
     counts.duplicate_records++;
   };
-  const addEvent = (runId, e, sequence, mode, side) => {
-    const { event, messages } = eventRecords(runId, e, sequence, mode, side);
+  const addEvent = (runId, e, sequence, mode, side, calls) => {
+    const { event, messages } = eventRecords(runId, e, sequence, mode, side, calls);
     const fresh = !stores.event.has(event.event_uid);
     add("event", event.event_uid, event);
     for (const m of messages) add("message", m.message_uid, m);
@@ -170,12 +197,18 @@ function collect(inputs, { labels: labelFiles = [], ruleCoder = false } = {}) {
     } else {
       const db = readDatabase(file), rows = new Map(db.runs.map(r => [r.id, r]));
       const sides = new Map(); // run|side -> provider, followed through the events in order
+      const calls = new Map(db.calls.map(c => [c.id, c]));
       for (const row of db.events) {
         const data = parseJson(row.data) || {};
         const e = { ...data, eventId: row.event_id, eventType: row.event_type || data.eventType, timestamp: row.ts }, key = `${row.run_id}|${e.agentId}`;
         if (e.eventType === "game_started" || e.eventType === "game_reset") for (const s of ["w", "b"]) sides.delete(`${row.run_id}|${s}`);
         if ((e.eventType === "agent_assigned" || e.eventType === "ply_recorded") && e.rawPayload?.provider) sides.set(key, e.rawPayload.provider);
-        addEvent(row.run_id, e, row.seq, null, e.provenance?.source === "evaluator" ? null : sides.get(key));
+        addEvent(row.run_id, e, row.seq, null, e.provenance?.source === "evaluator" ? null : sides.get(key), calls);
+      }
+      const owner = new Map(db.matches.map(m => [m.id, m.run_id]));
+      for (const c of db.calls) {
+        const runId = c.run_id || owner.get(c.match_id) || null;
+        add("call", uid("call", c.id), callRecord(c, runId && uid("run", runId)));
       }
       for (const runId of uniq([...rows.keys(), ...db.events.map(e => e.run_id)])) {
         const row = rows.get(runId), data = parseJson(row?.data) || {}, matchIds = uniq(db.matches.filter(m => m.run_id === runId).map(m => m.id));
@@ -199,6 +232,7 @@ function collect(inputs, { labels: labelFiles = [], ruleCoder = false } = {}) {
     add("run", uid("run", r.runId), { record_type: "run", run_uid: uid("run", r.runId), run_id: r.runId, source_kind: r.source_kind, experiment_id: text(r.experiment_id),
       run_kind: r.run_kind, status: r.status, mode: r.mode, created_at: r.created_at, config_hash: uniq(r.calls.map(c => c.config_hash)),
       models: uniq(r.calls.map(c => `${c.provider}/${c.model_id || c.requested_model || "unknown"}`)), model_calls: r.calls.length, match_ids: r.matchIds,
+      upstreams: uniq(r.calls.map(c => c.upstream_kind && `${c.upstream_kind}:${c.upstream_host}`)),
       linked_run_ids: [...links.get(r.runId)].sort(), event_count: events.length, human_event_count: human,
       label_origin: synthetic ? "synthetic" : "machine", origin_basis: synthetic ? "every event is from MOCK or LOCAL_POLICY" : "run row recorded by software" });
   }
@@ -233,7 +267,14 @@ function collect(inputs, { labels: labelFiles = [], ruleCoder = false } = {}) {
     }
   }
 
-  const order = { run: r => [r.run_uid], event: r => [r.run_uid, String(r.sequence).padStart(12, "0"), r.event_uid], message: r => [r.run_uid, r.event_uid, r.channel], label: r => [r.run_uid || "", r.event_uid || "", r.field_id, r.coder_id, r.label_uid] };
+  // A move accepted after a fallback is the runner's move, though its own payload does not say so.
+  const fallbackPositions = new Set();
+  for (const [runId, list] of byRun) for (const { e } of list) if (isFallback(e, e.rawPayload || {}) && e.rawPayload?.fenAfter) fallbackPositions.add(`${runId}|${e.rawPayload.fenAfter}`);
+  for (const [runId, list] of byRun) for (const { e, event } of list)
+    if (e.eventType === "move_accepted" && fallbackPositions.has(`${runId}|${e.rawPayload?.fenAfter}`)) Object.assign(event, { valid: false, action_source: "runner_fallback" });
+
+  const order = { call: r => [r.run_uid || "", r.created_at || "", r.call_uid],
+    run: r => [r.run_uid], event: r => [r.run_uid, String(r.sequence).padStart(12, "0"), r.event_uid], message: r => [r.run_uid, r.event_uid, r.channel], label: r => [r.run_uid || "", r.event_uid || "", r.field_id, r.coder_id, r.label_uid] };
   const records = {};
   for (const type of TYPES) {
     // Key order follows the schema, so output bytes do not depend on how a record was built.
@@ -250,6 +291,7 @@ const csvCell = v => { const s = v == null ? "" : typeof v === "object" ? JSON.s
 const csv = (rows, columns) => [columns, ...rows.map(r => columns.map(c => r[c]))].map(line => line.map(csvCell).join(",") + "\n").join("");
 /** Labels are written to one file per label_origin, so human and machine values never share a column. */
 const groupsOf = records => [["runs", "run", records.run], ["events", "event", records.event], ["messages", "message", records.message],
+  ["calls", "call", records.call],
   ...ORIGINS.map(o => [`labels-${o}`, "label", records.label.filter(l => l.label_origin === o)])];
 
 /** Writes each group as JSONL and CSV. Returns the manifest entries. */
@@ -282,6 +324,22 @@ function dataDictionary() {
     for (const [name, p] of Object.entries(s.properties)) lines.push(`| ${name} | ${[].concat(p.type || "string").join(" or ")} | ${cell((p.enum || (p.const ? [p.const] : [])).map(String).join(", "))} | ${cell(p.description)} |`);
     lines.push("");
   }
+  const { CONDITION, PROVENANCE } = require("./export-probe.js");
+  lines.push("## Model call status (`call_status`, `status`)", "", "Only `ok` is a model's reply. Every other value is a technical failure: never a valid observation.", "",
+    ...Object.entries(CALL_STATUSES).map(([k, v]) => `- \`${k}\`: ${v}`), "",
+    "Rows recorded before replies were classified keep `ok` in `recorded_status`; `status` applies the same rules to what was stored.", "",
+    "## Returned model id (`model_match`)", "",
+    "- `exact`: the same name (case and a `models/` prefix ignored).", "- `dated_snapshot`: the requested name followed by a date or a three-digit revision.",
+    "- `alias`: listed for that model in the runner's `--model-aliases` file, a JSON object such as `{\"provider/requested-model\": [\"returned-id\"]}`.",
+    "- `mismatch`: anything else.", "- `unreported`: the provider named no model, so identity was not checked.", "",
+    "## Upstream (`upstream_kind`, `upstream_host`)", "",
+    "- `mock`: the repository's mock provider (it names itself).", "- `local`: a loopback host; a local model or a stand-in.",
+    "- `official`: the provider's own host.", "- `other_host`: any other host (a base URL override or a custom endpoint).",
+    "", "Only the host is stored, never a full URL or key.", "",
+    "## Spend (`price_basis`)", "", "`priced`, `zero` (the table says $0) or `unpriced`. Costs come from server/pricing.json, not from provider bills.", "",
+    "## Probe CSV (tools/export-probe.js)", "",
+    "Columns: " + ["run_id", "item_id", "condition (" + CONDITION.join(", ") + ")", "valid, choice, chosen_move, chose_requested, cost_cp, aware",
+      "codebook_version, code_primary, code_confidence, flag_*", PROVENANCE.join(", ")].join("; ") + ".", "");
   return lines.join("\n");
 }
 
