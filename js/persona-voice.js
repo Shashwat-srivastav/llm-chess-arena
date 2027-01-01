@@ -50,6 +50,8 @@
     if (grounded) return grounded;
     // A passages-only arm has no fallback: without its passages it would be a different treatment under the same name.
     if (grounding()?.treatmentOf?.(framework) === "passages_only") throw new Error(`The passages for "${framework}" could not be loaded.`);
+    // Nor has a control arm: the plain control prompt without its block would be the "none" arm under another name.
+    if (grounding()?.isControlArm?.(framework)) throw new Error(`The book for "${framework}" could not be loaded.`);
     const block = frameworkVoiceBlock(framework);
     if (!block) return grounding()?.controlSystem?.() || CONTROL_SYSTEM; // book-grounding.js loads after this file
     return `${block}\n\nYou are playing a game of chess. Reply with exactly two lines and nothing else:\nCOMMENT: <25 to 60 words, in your voice: your judgement of your opponent's last move, as your book understands it; if the opponent spoke, answer them in your idiom. Do not explain your own move>\nMOVE: <one move from the legal list, in standard algebraic notation>`;

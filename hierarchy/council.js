@@ -99,11 +99,12 @@ const rankTable = ["Commander: King", "Lieutenant: Queen", "Generals: Rooks", "C
   .map((text, i) => `${i + 1}. ${text}`).join("\n");
 const label = a => `${a.persona.name}, ${RANKS[a.type][1]} ${PIECES[a.type]} on ${a.square}`;
 
-function systemPrompt(a, book = "") {
+// bookVoice false: the block ahead of the piece is a control text, so the piece keeps its own voice.
+function systemPrompt(a, book = "", bookVoice = true) {
   return `${book ? book + "\n\n" : ""}You are ${a.persona.name}, a ${SIDES[a.side]} piece in a game of chess. You began on ${a.id.slice(-2)} and you are now a ${PIECES[a.type]}.
 Every piece on your side is a separate agent, and the council of pieces discusses each move. The King decides.
 Temperament: ${a.persona.temperament}
-${book ? "Your manner of speech comes from your book; your temperament is your own." : `Voice: ${a.persona.voice}`}
+${book && bookVoice ? "Your manner of speech comes from your book; your temperament is your own." : `Voice: ${a.persona.voice}`}
 Your rank: ${RANKS[a.type][1]} (tier ${RANKS[a.type][0]}).
 The chain of command (authority, not playing strength):
 ${rankTable}
@@ -300,7 +301,7 @@ async function runCouncil(ctx) {
     await ctx.emit(m);
     return m;
   };
-  const turn = (round, agent, user, kind, allowed, recipients = "council") => ({ round, agent, recipients, system: systemPrompt(agent, ctx.book || ""), user, kind, allowed });
+  const turn = (round, agent, user, kind, allowed, recipients = "council") => ({ round, agent, recipients, system: systemPrompt(agent, ctx.book || "", ctx.bookVoice !== false), user, kind, allowed });
   const speak = async (...args) => publish(await ask(ctx, turn(...args)));
   const said = (agent, text, move) => ({ agentId: agent.id, rank: RANKS[agent.type][0], label: label(agent), public: text, move });
 

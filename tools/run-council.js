@@ -3,7 +3,7 @@
 // Council mode (hierarchy/COUNCIL_MODE.md): a game in which a side's pieces are separate agents that discuss every
 // move and the King decides. Talks only to the local arena server, which holds the provider keys.
 // Usage: node tools/run-council.js --white council --black model --white-model provider/model --black-model provider/model
-//        [--white-framework none|<book id>] [--black-framework none|<book id>]
+//        [--white-framework none|<book id>|neutral|length-matched:<book id>] [--black-framework (same values)]
 //        [--speakers 6] [--plies 40] [--depth 12] [--opening start] [--seed s] [--run-id id] [--personas file]
 //        [--server http://127.0.0.1:8787] [--dry-run]
 // Resumable: the same --run-id continues from the last completed ply, reconstructed from the event log.
@@ -136,7 +136,7 @@ function dryRun(o, Chess, state, log) {
   else {
     const [first] = C.selectSpeakers(ctx);
     const agent = first ? first.agent : state.roster.agents(side).find(a => a.type === "k");
-    system = C.systemPrompt(agent, o.books[side].block); user = C.userA(ctx, agent, first ? first.moves : ctx.legal, []); who = `${agent.id} (${C.label(agent)}), round A`;
+    system = C.systemPrompt(agent, o.books[side].block, !o.books[side].control); user = C.userA(ctx, agent, first ? first.moves : ctx.legal, []); who = `${agent.id} (${C.label(agent)}), round A`;
   }
   log(`First call: ${who}\n[system]\n${system}\n[user]\n${user}\n`);
 
@@ -190,7 +190,7 @@ async function main(argv, deps = {}) {
   const config = { protocolVersion: C.PROTOCOL, seed: o.seed, personaHash: hash, white: o.white, black: o.black, whiteModel: o.whiteModel,
     blackModel: o.blackModel, speakers: o.speakers, depth: o.depth, opening: o.opening,
     whiteFramework: o.whiteFramework, blackFramework: o.blackFramework };
-  const bookInfo = b => ({ framework: b.framework, title: b.title, groundingVersion: b.groundingVersion, corpusVersion: b.corpusVersion, blockSha256: b.blockSha256, edition: b.edition || null });
+  const bookInfo = b => ({ framework: b.framework, title: b.title, groundingVersion: b.groundingVersion, corpusVersion: b.corpusVersion, blockSha256: b.blockSha256, edition: b.edition || null, ...(b.control ? { treatment: b.edition.treatment } : {}) });
   const existing = await client.request("GET", route);
   const before = existing.ok ? existing.body.council : null;
   if (before) for (const name of Object.keys(config))
@@ -226,7 +226,7 @@ async function main(argv, deps = {}) {
         return { requestedModel: spec.model, ...reply };
       };
       const ctx = { Chess, game: state.game, roster: state.roster, sans: state.sans, gameId: o.runId, attemptId, ply, seed: o.seed, cap: o.speakers,
-        turns: state.turns, memory: state.memory, previous: state.previous[side] || null, call, book: o.books[side].block,
+        turns: state.turns, memory: state.memory, previous: state.previous[side] || null, call, book: o.books[side].block, bookVoice: !o.books[side].control,
         emit: m => {
           hear(state, m);
           return post([event("council_message", `council:msg:${ply}:${m.order}:${attemptId}`, ply, m.agentId, m.recipients === "king" ? `${side.toUpperCase()}-K-e${side === "w" ? 1 : 8}` : null, m)]);
