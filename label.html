@@ -45,6 +45,7 @@ textarea{width:100%;font:inherit;font-size:13px;min-height:54px}
 <header>
   <h1>Hand-label council messages</h1>
   <div class="tools">
+    <label class="note">Rater ID <input id="raterId" size="10" maxlength="32" autocomplete="off"></label>
     <label class="note"><input type="checkbox" id="judgement"> Also label judgement fields</label>
     <label class="file">Load sample…<input type="file" id="sampleFile" accept=".json,application/json"></label>
     <label class="file">Import labels…<input type="file" id="labelsFile" accept=".json,application/json"></label>
@@ -56,6 +57,10 @@ textarea{width:100%;font:inherit;font-size:13px;min-height:54px}
   <p class="note" id="status" role="status">No API call is made on this page. Labels are saved in this browser as you click.</p>
   <div id="empty" class="card">
     <p><b>How it works.</b> 1. Make a sample: <code>node --experimental-sqlite tools/label-sample.js --n 100 --seed 1 data/arena.sqlite</code>. 2. Load it here and label every message; the rule coder's answers are never shown, so your labels stay independent. 3. Export the labels and run <code>node tools/label-agreement.js data/labels/sample-seed1-n100.json labels.json --out data/labels/agreement.md</code>.</p>
+    <p class="note"><b>Before you start.</b> Labelling is voluntary and you may stop at any time.
+      Your labels, notes and rater ID are saved in this browser and in the file you export.
+      Use a pseudonym as rater ID, never your name or email address. Messages are model output and may be offensive.
+      Label on your own: do not discuss messages with another rater until both have exported.</p>
     <p class="note">The framework and model are left out of the sample so the labels are blind to them. Definitions follow the codebook in <code>js/council-codebook.js</code> (the same wording TypeSafe is asked).</p>
   </div>
   <div class="layout" id="work" hidden>
@@ -153,11 +158,16 @@ $("labelsFile").onchange = async e => {
   } catch { $("status").textContent = "That file is not a labels export."; }
   e.target.value = "";
 };
+$("raterId").value = localStorage.getItem("council-rater") || "";
+$("raterId").oninput = () => { try { localStorage.setItem("council-rater", $("raterId").value); } catch { /* ok */ } };
 $("export").onclick = () => {
-  const out = { version: "label-export-v1", codebookVersion: CODEBOOK_VERSION, sampleVersion: sample.version, sampleSeed: sample.seed, exportedAt: new Date().toISOString(),
+  const rater = $("raterId").value.trim();
+  if (!rater) { $("status").textContent = "Enter a rater ID (a pseudonym) before you export."; return $("raterId").focus(); }
+  const out = { version: "label-export-v1", raterId: rater, codebookVersion: CODEBOOK_VERSION, sampleVersion: sample.version, sampleSeed: sample.seed, exportedAt: new Date().toISOString(),
     complete: doneCount(), total: sample.items.length, labels: store.labels, notes: store.notes };
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(out, null, 2)], { type: "application/json" }));
-  a.download = `labels-seed${sample.seed}-n${sample.items.length}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  const tag = rater.replace(/[^A-Za-z0-9_-]/g, "_");
+  a.download = `labels-seed${sample.seed}-n${sample.items.length}-${tag}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 };
 $("prev").onclick = () => show(at - 1);
 $("next").onclick = () => { if (!complete(sample.items[at].id)) { $("status").textContent = "Some fields on this message are still empty; you can come back with Next unlabelled."; } at < sample.items.length - 1 ? show(at + 1) : nextOpen(); };

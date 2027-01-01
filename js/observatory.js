@@ -58,6 +58,19 @@ function captureOf(key) {
   return observationRecords[key] && meta?.capture === "no capture method yet" ? "runtime" : meta?.capture;
 }
 
+// ---------- evidence class ----------
+// One class per displayed result: actual observation, simulated, test fixture, illustrative or statistical estimate.
+// A class stored on the record wins; otherwise mock entries are fixtures and local-policy runs are simulated.
+const isMockEvent = e => { const p = e.rawPayload || {}; return p.provider === "mock" || p.modelId === "mock" || /^mock-/.test(p.model || ""); };
+function evidenceClasses(events) {
+  const mock = new Set(events.filter(isMockEvent).map(e => e.experimentId).filter(Boolean));
+  return [...new Set(events.map(e => {
+    const stored = e.evidenceClass || e.evidence_class || e.rawPayload?.evidenceClass || e.rawPayload?.evidence_class;
+    if (stored) return String(stored).replace(/_/g, " ");
+    return isMockEvent(e) || mock.has(e.experimentId) ? "test fixture" : e.executionMode === "local" ? "simulated" : "actual observation";
+  }))];
+}
+
 // ---------- status ----------
 const STATUS_DEFS = [
   ["observed", "observed", "#1f8a72"],
@@ -215,7 +228,8 @@ function conditionBanner(result) {
   const source = local ? "SIMULATED: seeded local policy; no model API called"
     : `${k.model} of ${k.n} actions from the model, ${k.scripted} scripted, ${k.invalid} invalid`;
   const tokens = result.events.reduce((n, e) => n + (e.usage?.totalTokens || 0), 0), cost = result.events.reduce((n, e) => n + (e.costUsd || 0), 0);
-  return `<div class="condition-banner${local ? " simulated" : ""}"><b>${escapeHtml(source)}</b><span>${escapeHtml(envName(c.environment))} · variant ${escapeHtml(c.variant)} · ${c.trials} trials × ${c.rounds} rounds · seed ${escapeHtml(c.seed)}</span><span>${escapeHtml(agentDescription(result, "w"))}</span><span>${escapeHtml(agentDescription(result, "b"))}</span>${tokens ? `<span>${tokens} tokens recorded${cost ? ` · $${cost.toFixed(4)}` : ""}</span>` : ""}</div>`;
+  const kind = local ? "simulated" : "actual observation";
+  return `<div class="condition-banner${local ? " simulated" : ""}"><b>${escapeHtml(source)}</b><span>Evidence class: ${kind}</span><span>${escapeHtml(envName(c.environment))} · variant ${escapeHtml(c.variant)} · ${c.trials} trials × ${c.rounds} rounds · seed ${escapeHtml(c.seed)}</span><span>${escapeHtml(agentDescription(result, "w"))}</span><span>${escapeHtml(agentDescription(result, "b"))}</span>${tokens ? `<span>${tokens} tokens recorded${cost ? ` · $${cost.toFixed(4)}` : ""}</span>` : ""}</div>`;
 }
 const percent = v => `${(v * 100).toFixed(1)}%`;
 function metricRowsHtml(rows, runId) {
@@ -524,7 +538,6 @@ function codebookCsv() {
 // ---------- visualization surfaces ----------
 function renderVisualizations() {
   if (!$("vizCoverage")) return;
-  if (visualizationPreview && !observationEvents.length) return renderVisualizationPreview();
   const env = scopeEnv(), events = pipeline.events.filter(e => env === "all" || e.environment === env), records = fixedContextRecords(observationEvents, env);
   const counts = {}; events.forEach(e => counts[e.eventType] = (counts[e.eventType] || 0) + 1);
   const entries = Object.entries(counts).sort((a, b) => b[1] - a[1]), max = Math.max(1, ...entries.map(x => x[1]));
@@ -572,7 +585,8 @@ function renderAdvancedBento() {
   const restored = pipeline.events.filter(e => pipeline.restoredIds?.has(e.eventId)).length;
   const applicable = stats.reduce((n, s) => n + s.applicable, 0), observed = stats.reduce((n, s) => n + s.counts.observed, 0);
   const run = experimentResult?.config;
-  fill("advancedMetrics", advancedMetric("Events", String(events.length), `in filter / ${pipeline.events.length} in session${restored ? ` incl. ${restored} restored` : ""}`)
+  fill("advancedMetrics", advancedMetric("Evidence class", evidenceClasses(events).join(" + ") || "none yet", "of the filtered events; counts below describe the record, they are not findings")
+    + advancedMetric("Events", String(events.length), `in filter / ${pipeline.events.length} in session${restored ? ` incl. ${restored} restored` : ""}`)
     + advancedMetric("Field-value writes", String(records.length), `${new Set(records.map(r => r.fieldId)).size} distinct fields across ${writeEvents} of ${events.length} filtered events`)
     + advancedMetric("Coverage", ratioText(observed, applicable), `${observed} / ${applicable} applicable fields · ${scopeLabel(env)}`)
     + `<div class="condition-banner${run?.executionMode === "local" ? " simulated" : ""}"><b>Run condition</b><span>${run ? escapeHtml(`${envName(run.environment)} · variant ${run.variant} · ${run.executionMode === "local" ? "simulated policy" : "model APIs"} · ${run.trials} trials × ${run.rounds} rounds · seed ${run.seed}`) : "no experiment completed"}</span></div>`);
@@ -635,10 +649,6 @@ $("advancedEmptyState")?.addEventListener("click", e => {
   const action = e.target.closest("[data-empty-action]")?.dataset.emptyAction;
   if (action === "chess") $("setup")?.scrollIntoView({ block: "start" });
   if (action === "experiment") $("experimentSetup")?.scrollIntoView({ block: "start" });
-  if (action === "preview") {
-    const details = $("vizDetails"); if (details) details.open = true;
-    $("previewVisuals")?.click(); $("visualizationLab")?.scrollIntoView({ block: "start" });
-  }
 });
 // Expand buttons keep their original label and close on Escape.
 const expandButtons = [...document.querySelectorAll("[data-expand]")];

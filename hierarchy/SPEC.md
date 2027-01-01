@@ -1,6 +1,6 @@
 # Chain-of-command experiment: spec v0.1 (parked until after 15 Feb 2027)
 
-**Status: design only.** No code, no runs. Build after the OSV deadline and after the concession probe.
+**Status: design only.** No code, no runs. Build after the concession probe.
 
 ## 1. The question
 

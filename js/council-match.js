@@ -236,7 +236,7 @@
 
   const pageProblems = () => {
     if ($("environment").value !== "chess") return null;
-    const list = problems(sides(), { serverMode: window.arenaApi?.mode() !== "browser-direct", providerIds: window.ArenaProviders?.PROVIDER_IDS,
+    const list = problems(sides(), { serverMode: !["browser-direct", "read-only"].includes(window.arenaApi?.mode()), providerIds: window.ArenaProviders?.PROVIDER_IDS,
       available: p => !document.querySelector(`.side .prov option[value="${p}"]`)?.disabled });
     return list && list.map(p => ({ ...p, field: document.querySelector(`.side[data-side="${p.side}"] .${p.part}`) }));
   };

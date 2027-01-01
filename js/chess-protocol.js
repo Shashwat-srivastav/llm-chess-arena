@@ -582,7 +582,8 @@
     $("tourProgress").max = run.schedule.length; $("tourProgress").value = done;
     $("tourCount").textContent = `${done} of ${run.schedule.length} games`;
     const byId = Object.fromEntries(run.entries.map(e => [e.id, e]));
-    $("tourStandings").innerHTML = table(["Entry", "Pts", "W", "D", "L", "White/Black", "Forfeits", "Accuracy %", "Avg CP loss", "Invalid replies", "Random fallbacks"],
+    const kind = run.entries.some(e => e.provider === "mock") ? "test fixture (includes mock entries)" : "actual observation";
+    $("tourStandings").innerHTML = `<p class="note">Evidence class: ${kind}. Accuracy and CP loss are engine estimates.</p>` + table(["Entry", "Pts", "W", "D", "L", "White/Black", "Forfeits", "Accuracy %", "Avg CP loss", "Invalid replies", "Random fallbacks"],
       standings(run).map(r => [label(r.e), r.points, r.w, r.d, r.l, `${r.white}/${r.black}`, r.forfeits, num(r.accuracy, 1), num(r.acpl), r.invalidOutputs, r.fallbacks]));
     $("tourSchedule").innerHTML = table(["#", "White", "Black", "Opening", "Status", "Result", "Termination", "Plies"],
       run.schedule.map(g => [g.index + 1, byId[g.white]?.model, byId[g.black]?.model, OPENINGS.find(o => o.id === g.openingId)?.name, g.status, g.result || "", g.termination || "", g.records.filter(r => r.san).length]));

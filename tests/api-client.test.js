@@ -103,3 +103,22 @@ test("file:// fallback: history and params reach the provider and the local reco
   assert.equal(saved[0].meta.itemId, "i"); assert.equal(saved[0].request.user, "USER"); assert.equal(saved[0].responseText, r.text);
   assert.ok(!JSON.stringify(saved[0]).includes("sk-FAKE-browser-key"));
 });
+
+// A hosted copy (no local server behind /api/session) is read-only: no provider call, even with a key passed in.
+test("served without the local server: read-only, and no request leaves for a provider", async () => {
+  for (const reply of [async () => ({ ok: false, status: 404 }), async () => { throw new Error("offline"); },
+    async () => ({ ok: true, json: async () => ({ not: "the arena" }) })]) {
+    const urls = [];
+    const { window } = loadClient({ protocol: "https:", fetchImpl: (url, init) => { urls.push(String(url)); return reply(url, init); } });
+    assert.equal(await window.arenaApi.ready, "read-only");
+    for (const prov of ["anthropic", "openai", "gemini", "custom"])
+      await assert.rejects(window.callModelDetailed(player(prov, "m"), "S", "U", { matchId: "m1" }), /Read-only copy/);
+    assert.deepEqual(urls, ["/api/session"]);
+  }
+});
+
+test("the page has no provider adapter of its own: only js/api-client.js can reach a provider", () => {
+  const html = require("node:fs").readFileSync(require("node:path").join(__dirname, "..", "index.html"), "utf8");
+  assert.doesNotMatch(html, /api\.(anthropic|openai|mistral|groq|inferway|malibu)\.|openrouter\.ai|generativelanguage/);
+});
+
