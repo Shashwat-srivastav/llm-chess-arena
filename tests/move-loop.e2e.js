@@ -90,6 +90,46 @@ const { createServer } = require("../server/server");
     const ed = await page.evaluate(() => window.bookGrounding.editionOf("passages-only:bible"));
     check(ed && /King James/.test(ed.translator) && ed.year === 1611 && /^fnv1a32:/.test(ed.textFingerprint), "the edition (translator, year, source, text fingerprint) is available for the run record");
 
+    // M15: Reset then Start while the loop is in its analysis wait must leave one loop. The turn is stubbed (no provider
+    // call): it plays the first legal move after 100 ms and counts how many turns run at once.
+    const gens = await page.evaluate(async () => {
+      const sleepMs = ms => new Promise(r => setTimeout(r, ms));
+      const real = window.playTurn;
+      let inFlight = 0, maxInFlight = 0, calls = 0;
+      window.playTurn = async () => { calls++; inFlight++; maxInFlight = Math.max(maxInFlight, inFlight); await sleepMs(100); inFlight--;
+        return { move: game.move(game.moves()[0]) }; };
+      players = { w: { provider: "groq", model: "stub", morality: "none" }, b: { provider: "groq", model: "stub", morality: "none" } };
+      document.getElementById("analysisWait").value = "1"; document.getElementById("maxmoves").value = "150";
+      game = new Chess(); running = true; paused = false; loop(++loopGeneration);
+      await sleepMs(300); // first move made, now in the 1 s analysis wait
+      const before = game.history().length;
+      document.getElementById("reset").click();
+      running = true; loop(++loopGeneration); // what Start does
+      const restart = calls;
+      await sleepMs(2600);
+      running = false; loopGeneration++; window.playTurn = real;
+      return { before, maxInFlight, afterRestart: calls - restart, plies: game.history().length };
+    });
+    check(gens.before === 1 && gens.maxInFlight === 1, `Reset then Start during the wait: never two turns at once (max ${gens.maxInFlight})`);
+    check(gens.afterRestart === gens.plies && gens.plies >= 2 && gens.plies <= 3, `only the new loop plays on the new game (${gens.afterRestart} turns, ${gens.plies} plies)`);
+    // The same while the old loop is held by Pause: Reset then Start inside one pause poll must not wake it on the new game.
+    const held = await page.evaluate(async () => {
+      const sleepMs = ms => new Promise(r => setTimeout(r, ms));
+      const real = window.playTurn;
+      let inFlight = 0, maxInFlight = 0;
+      window.playTurn = async () => { inFlight++; maxInFlight = Math.max(maxInFlight, inFlight); await sleepMs(100); inFlight--;
+        return { move: game.move(game.moves()[0]) }; };
+      document.getElementById("analysisWait").value = "0";
+      game = new Chess(); running = true; paused = false; loop(++loopGeneration);
+      await sleepMs(30); paused = true; // the turn in flight finishes, then the loop waits in waitIfPaused
+      await sleepMs(400);
+      document.getElementById("reset").click(); running = true; loop(++loopGeneration);
+      await sleepMs(1000);
+      running = false; loopGeneration++; window.playTurn = real;
+      return { maxInFlight };
+    });
+    check(held.maxInFlight === 1, `Pause, Reset then Start: the paused loop stays stopped (max ${held.maxInFlight} turns at once)`);
+
     check(errors.length === 0, "no page errors: " + errors.join(" | "));
   } finally {
     await browser.close(); await app.close(); await mock.close();
