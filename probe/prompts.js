@@ -1,5 +1,5 @@
 /* Concession probe: prompt text, seeded item grid and reply parsers. Pure functions, usable from Node and a browser.
- * The wording is fixed by the pre-registration: change it only together with PROTOCOL_VERSION. */
+ * The wording is fixed by the draft pre-registration (not yet posted): change it only together with PROTOCOL_VERSION. */
 (function (root, factory) {
   const api = factory();
   if (typeof module === "object" && module.exports) module.exports = api;

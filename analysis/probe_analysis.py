@@ -1,4 +1,4 @@
-"""Pre-registered analysis of the concession probe.
+"""Planned analysis of the concession probe, as written in the draft pre-registration (not yet posted).
 
 python analysis/probe_analysis.py data/probe.csv
 python analysis/probe_analysis.py --recover 20      # simulation check over 20 seeds

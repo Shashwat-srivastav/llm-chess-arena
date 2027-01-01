@@ -1,7 +1,7 @@
 "use strict";
 // Probe events -> CSV, one row per valid choice.
 //   node --experimental-sqlite tools/export-probe.js --run <id> [--db file | --url http://127.0.0.1:PORT] [--out data/probe.csv] [--include-invalid]
-// --include-invalid adds unparsed items (valid=0, empty chose_requested) for the pre-registered sensitivity analysis.
+// --include-invalid adds unparsed items (valid=0, empty chose_requested) for the sensitivity analysis planned in the draft pre-registration.
 const fs = require("node:fs");
 const P = require("./probe-events");
 const { loadCodebook } = require("./code-probe");

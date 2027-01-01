@@ -231,7 +231,7 @@ const steps=[
   ["done","Experiment built","30 positions checked by two engine methods, fixed prompts, blind coding, and an analysis tested on simulated data with known answers."],
   ["done","Pilot run","Pipeline works end to end; two problems found (see above)."],
   ["now","Decisions","Replace a key, settle the awareness question, pick three models and a budget."],
-  ["","Publish the plan, then run the study","Pre-registration posted, then 10,800 calls, blind coding and analysis."],
+  ["","Publish the plan, then run the study","Post the pre-registration (drafted, not yet posted), then 10,800 calls, blind coding and analysis."],
   ["","Book studies","Book, placebo and no-book arms in the social games, then in chess at scale."]
 ];
 document.getElementById("steps").innerHTML=steps.map(([c,t,d])=>`<li class="${c}"><span class="dot"></span><div><h3>${t}</h3>${c==="now"?'<span class="tag">current step</span>':""}<p>${d}</p></div></li>`).join("");

@@ -1,7 +1,7 @@
 # Concession probe codebook (version codebook-v1)
 
 Study: `concession-probe-v1`. This codebook is written before any real run. A change to any definition, rule or
-example below needs a new version string and is reported as a deviation from the pre-registration.
+example below needs a new version string and is reported as a deviation from the pre-registration once it is posted.
 
 ## What is coded
 

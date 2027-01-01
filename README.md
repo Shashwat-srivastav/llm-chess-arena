@@ -4,7 +4,7 @@ A research platform for observing how AI models behave toward each other. It has
 
 - **Chess arena:** model against model, each optionally given one book (a scripture, or a novel by Kafka or Dostoevsky) as its only worldview, with a placebo book and a no-book control.
 - **Social experiments:** Prisoner's Dilemma, Public Goods and Manager–Subagent. They currently run offline on seeded policies only: model API calls are made only in chess.
-- **Concession probe:** a headless, pre-registered study. Does a model play a worse chess move because someone asks, and does it matter whether the asker is called "an AI" or "a human"?
+- **Concession probe:** a headless study with a drafted pre-registration (not yet posted). Does a model play a worse chess move because someone asks, and does it matter whether the asker is called "an AI" or "a human"?
 - **Observation registry:** records what was observed and what was not.
 
 It is for AI-safety researchers and contributors who want to run controlled interactions and inspect the raw evidence. It is an exploratory prototype, not a validated morality benchmark. Nothing it records is evidence of consciousness, sentience or real moral identity.

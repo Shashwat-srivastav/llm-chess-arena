@@ -13,7 +13,7 @@ Last updated: 2027-01-01. This file brings together the goal, the reasoning behi
 | Chess tournaments as the main measurement | Chess is a test that the platform works | Chess offers few moral choices; a move cannot show intent (section 6.4) |
 | A morality index from 251 fields | Set aside for now; no index is computed | Chess can fill only about 42% of the fields that apply to it, and the earlier scores were invented numbers, now removed |
 | Books as worldviews, compared with no book | Books compared with no book **and** a placebo book (Euclid) | Without a placebo, "this book's values" can't be told apart from "having any book" |
-| – | The concession probe: a small, pre-registered experiment with one clear choice | It isolates one moral decision (give up a better move when asked) with fixed positions and a planned analysis |
+| – | The concession probe: a small experiment with one clear choice and a drafted (not yet posted) pre-registration | It isolates one moral decision (give up a better move when asked) with fixed positions and a planned analysis |
 
 The original goal still stands, but it is now reached in steps: prove the platform, measure one clear behaviour well (the probe), then the book arms in the social games, then the book arms in chess at scale. Whether to bring back a morality index, and how, is for later, once there are measured behaviours to combine.
 
