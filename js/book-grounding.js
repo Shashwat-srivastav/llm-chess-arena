@@ -248,7 +248,8 @@
   }
 
   // ---------- passage choice ----------
-  // Two modes. "session" (default) is the behaviour of all earlier runs: deterministic for a given position AND the
+  // Two modes. Since book-grounded-v3 the page sets "replay" at every Start and tournament game, as the runner's browser
+  // mode does; "session" stays the module default only for code that sets nothing. "session" is the behaviour of all earlier runs: deterministic for a given position AND the
   // passages this page has already served to that framework and side, so a reload, a resume or an earlier game changes
   // the choice. "replay" (opt in: setSelection or window.BOOK_SELECTION) is a pure function of the seed, framework,
   // side and the game's own moves: the recent-passage memory is rebuilt from the moves, and engine verdicts are not used.

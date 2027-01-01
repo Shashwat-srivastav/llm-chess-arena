@@ -366,6 +366,8 @@
     const opening = OPENINGS.find(o => o.id === g.openingId);
     if (secrets[g.white].provider === "council" || secrets[g.black].provider === "council") return playCouncilGame(g, secrets, opening);
     run.current = g.index;
+    // Passages from the run's seed and this game's own moves only (replay mode), so a resumed or replayed game gets the same.
+    window.bookGrounding?.setSelection?.({ mode: "replay", seed: `${run.config.seed}:g${g.index}` });
     // Derived fields need the whole game's events, so they are computed only for a game played start to end on this page.
     const firstEvent = pipeline.events.length, wholeGameHere = !g.records.some(r => r.san);
     game = new Chess(opening.fen); lastMove = null; resetStats(); comments = { w: "", b: "" }; commentPly = { w: -1, b: -1 }; pulseHistory = []; $("log").innerHTML = "";

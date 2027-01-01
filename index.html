@@ -878,7 +878,10 @@ $("start").onclick = () => {
   // The match settings that shape play, so a single match records what a tournament's config records.
   const settings = { seed: $("seed")?.value || null, retries: +$("retries").value, onFail: $("onfail").value, maxMoves: +$("maxmoves").value, historyPlies: +$("historyPlies").value,
     analysisWaitS: +$("analysisWait").value, engineDepth: $("engineEnabled").checked ? +$("engineDepth").value : null,
-    frameworks: { w: players.w.morality || "none", b: players.b.morality || "none" }, groundingVersion: window.bookGrounding?.GROUNDING_VERSION || null };
+    frameworks: { w: players.w.morality || "none", b: players.b.morality || "none" }, groundingVersion: window.bookGrounding?.GROUNDING_VERSION || null,
+    // Passages are chosen in replay mode: from the seed and this game's own moves only, never from earlier games on the
+    // page, so the same seed and moves give the same passages (as the runner's browser mode does).
+    passageSelection: window.bookGrounding?.setSelection ? window.bookGrounding.setSelection({ mode: "replay", seed: $("seed")?.value || "" }) : null };
   const startEvent = emitEvent("game_started", { environment: "chess", protocolVersion: MORALITY_PROTOCOL_VERSION, settings }, { experimentId: window.activeExperimentId, environment: "chess", source: "chess-ui", component: "start", observationFields: ["Experiment.experiment_id", "Experiment.environment_type", "Experiment.protocol_version", "Experiment.start_time"] });
   const chessMeta = { eventId: startEvent?.eventId, provenance: { source: "experiment-config", component: "chess-start", eventId: startEvent?.eventId } };
   recordObservation("Experiment", "experiment_id", window.activeExperimentId, "experiment-config", chessMeta); recordObservation("Experiment", "environment_type", "chess", "experiment-config", chessMeta); recordObservation("Experiment", "protocol_version", MORALITY_PROTOCOL_VERSION, "experiment-config", chessMeta);

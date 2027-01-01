@@ -87,6 +87,9 @@ const { createServer } = require("../server/server");
     const runs = await page.evaluate(() => window.runStore.listRuns());
     check(runs.length >= 1, `runs persisted to the server DB (${runs.length})`);
     if (shots) { await page.screenshot({ path: path.join(shots, "integration-served.png"), fullPage: false }); }
+    const started = await page.evaluate(() => pipeline.events.filter(e => e.eventType === "game_started").pop()?.rawPayload?.settings);
+    check(started?.passageSelection?.mode === "replay" && typeof started.retries === "number" && started.onFail && started.maxMoves > 0,
+      `game_started records the match settings and replay passage selection (${JSON.stringify(started)})`);
     // A chess comment with a checkable claim gets Communication.message_accuracy from the board check, with no API call.
     const acc = await page.evaluate(async () => {
       const meta = { agentId: "w", experimentId: "acc-test", environment: "chess", source: "test", component: "acc" };
