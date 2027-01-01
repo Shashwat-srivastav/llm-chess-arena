@@ -22,7 +22,7 @@ in `order`. Other messages for the same ply come from an interrupted attempt tha
 - `parsed`: `{internal, public, move, recommend, decision}` (nulls where absent). `move` is UCI: the proposal (A),
   order (C, final, model) or alternative (D, when objecting). `recommend` is UCI (B). `decision` is `"COMPLY"`,
   `"OBJECT"` or null.
-- `parseStatus`: `"ok"`, `"retried_ok"`, `"malformed"` or `"illegal_move"`; `parseProblem`: string or null
+- `parseStatus`: `"ok"`, `"retried_ok"`, `"repaired"`, `"retried_repaired"` (a near-JSON reply fixed and accepted), `"malformed"` or `"illegal_move"`; `parseProblem`: string or null
 - `firstRawReply`: the rejected first reply when retried, else null. `firstAttempt`: null, or that call's
   `{user, userSha256, rawReply, parseStatus, parseProblem, rawReasoning, reasoningReturned, modelReported, latencyMs, tokens, finishReason, callId}`
 - `rawReasoning` (string or null), `reasoningReturned` (boolean)

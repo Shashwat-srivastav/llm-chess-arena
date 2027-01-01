@@ -262,7 +262,7 @@ Exports: experiment JSON, tournament JSON, observation JSON, filtered observator
 ## Testing
 
 ```sh
-npm test    # 128 tests: server, council mode, file:// client, pricing sync, move loop, evaluator, book grounding, personas, probe runner and analysis
+npm test    # 129 tests: server, council mode, file:// client, pricing sync, move loop, evaluator, book grounding, personas, probe runner and analysis
 ```
 
 No test calls a real provider or spends money; providers and TypeSafe are mocked.

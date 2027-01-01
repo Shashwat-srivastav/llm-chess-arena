@@ -86,6 +86,21 @@ test("the thinking indicator follows the rounds of a ply", () => {
   assert.equal(M.phase([], false, 0), "thinking…");
 });
 
+test("a repaired reply gets a badge and only malformed or illegal replies count as errors", () => {
+  const V = sandbox.CouncilView;
+  assert.ok(V.isParseError("malformed") && V.isParseError("illegal_move"));
+  for (const s of ["ok", "retried_ok", "repaired", "retried_repaired"]) assert.ok(!V.isParseError(s), s);
+  sandbox.document = { createElement: tag => ({ tag, attrs: {}, kids: [], setAttribute(k, v) { this.attrs[k] = v; }, append(...k) { this.kids.push(...k); } }),
+    createDocumentFragment: () => ({ kids: [], append(...k) { this.kids.push(...k); } }) };
+  const { bubble } = V.createRenderer(new Set());
+  const tags = parseStatus => bubble({ side: "w", parseStatus, parsed: {} }, { compact: true }).kids
+    .filter(k => k.attrs?.class?.startsWith("tag")).map(k => [k.attrs.class, ...k.kids]);
+  assert.deepEqual(plain(tags("repaired")), [["tag repaired", "repaired"]]);
+  assert.deepEqual(plain(tags("retried_repaired")), [["tag repaired", "repaired"]]);
+  assert.deepEqual(plain(tags("illegal_move")), [["tag warn", "Parse: illegal_move"]]);
+  assert.deepEqual(plain(tags("ok")), []);
+});
+
 test("the verdict line carries the loss and the flags", () => {
   const line = M.verdictLine({ move: { uci: "e2e4", san: "e4" }, verdict: { cpLoss: 12, best: { uci: "d2d4", san: "d4" } },
     flags: { followed_blunder: true, objection_was_right: false } }, sandbox.CouncilView.TAGS);

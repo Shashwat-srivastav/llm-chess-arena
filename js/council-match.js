@@ -119,8 +119,8 @@
     const side = m.side, d = m.parsed || {}, st = stats[side];
     const calls = m.firstAttempt ? 2 : 1;
     st.calls += calls; st.ms += (m.latencyMs || 0) + (m.firstAttempt?.latencyMs || 0);
-    st.illegal += (calls - 1) + (m.parseStatus === "malformed" || m.parseStatus === "illegal_move" ? 1 : 0);
-    log(side, `${m.personaName} · round ${m.round}: ${d.public ?? "(no usable reply: " + m.parseProblem + ")"}`, m.parseStatus !== "ok" && m.parseStatus !== "retried_ok");
+    st.illegal += (calls - 1) + (V.isParseError(m.parseStatus) ? 1 : 0);
+    log(side, `${m.personaName} · round ${m.round}: ${d.public ?? "(no usable reply: " + m.parseProblem + ")"}`, V.isParseError(m.parseStatus));
     if (["C", "final", "model"].includes(m.round)) {
       s.spoke[side] = true;
       comments[side] = (m.round === "model" ? "" : "King: ") + (d.public || "(no public message)") + (s.objection[side] ? " · " + s.objection[side] : "");

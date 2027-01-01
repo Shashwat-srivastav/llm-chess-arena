@@ -198,6 +198,7 @@
   const C = root.CouncilModel;
   const TAGS = { king_overruled_better: "King overruled better", followed_blunder: "Followed blunder", objection_was_right: "Objection was right", objection: "Objection", fallback: "Fallback", capture: "Capture", promotion: "Promotion", abandoned: "Abandoned attempt" };
   const isBlack = side => side === "b" || side === "black";
+  const isParseError = status => status === "malformed" || status === "illegal_move";
   function el(tag, attrs, ...kids) {
     const n = document.createElement(tag);
     for (const [k, v] of Object.entries(attrs || {})) if (v != null && v !== false) n.setAttribute(k, v === true ? "" : v);
@@ -216,6 +217,13 @@
 
   /** openFolds keeps the folds the reader opened, so live redraws do not close them. */
   function createRenderer(openFolds) {
+    // "repaired" is a near-JSON reply fixed and accepted (the original stays in rawReply); only these two are errors.
+    function parseBadge(status) {
+      if (!status || status === "ok") return null;
+      if (/repaired/.test(status)) return el("span", { class: "tag repaired", title: "Parse: " + status }, "repaired");
+      return el("span", { class: isParseError(status) ? "tag warn" : "tag" }, "Parse: " + status);
+    }
+
     function fold(label, text, open, key) {
       const k = key != null ? key + "|" + label : null;
       return el("details", { open: open || openFolds.has(k), "data-k": k }, el("summary", null, label), el("pre", { tabindex: "0" }, text));
@@ -237,7 +245,8 @@
       if (d.public != null) box.append(el("div", { class: "text" }, marked(d.public, s.query)));
       for (const [k, label] of [["move", "Move"], ["recommend", "Recommends"], ["decision", "Decision"]])
         if (d[k] != null) box.append(el("span", { class: "tag" + (d[k] === "OBJECT" ? " warn" : "") }, label + ": " + d[k]));
-      if (m.parseStatus && m.parseStatus !== "ok") box.append(el("span", { class: "tag warn" }, "Parse: " + m.parseStatus));
+      const badge = parseBadge(m.parseStatus);
+      if (badge) box.append(badge);
       if (m.parseProblem) box.append(el("div", { class: "meta" }, "Parse problem: " + m.parseProblem));
       const f = m.firstAttempt;
       if (f) box.append(el("div", { class: "meta" }, "First reply rejected (" + f.parseStatus + "): " + f.parseProblem));
@@ -270,5 +279,5 @@
     return { fold, bubble, thread };
   }
 
-  root.CouncilView = { TAGS, isBlack, el, marked, createRenderer };
+  root.CouncilView = { TAGS, isBlack, isParseError, el, marked, createRenderer };
 })(typeof window === "undefined" ? globalThis : window);
