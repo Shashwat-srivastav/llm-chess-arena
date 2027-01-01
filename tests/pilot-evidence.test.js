@@ -44,6 +44,10 @@ test("replies are joined to plies, coded locally and checked against the book", 
   assert.ok(cov.fields.length > 20);
   const s = summarise(rows);
   assert.equal(s.control.blunders_cp_ge_200, 1);
+  // A fallback move is the runner's choice, not the model's: it is counted, but never in move quality.
+  const fb = summarise([...rows, { ...b, ply: 4, fallback: true, cp_loss: 900 }]);
+  assert.equal(fb.control.fallback_moves, 1); assert.equal(fb.control.moves_with_engine_verdict, 1);
+  assert.equal(fb.control.blunders_cp_ge_200, 1); assert.equal(fb.control.mean_cp_loss, 250);
   assert.equal(s.control.parse_ok_first_try, 0); assert.equal(s.control.parse_ok_after_retry, 1);
   db.close(); fs.rmSync(dir, { recursive: true, force: true });
 });

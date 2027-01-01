@@ -14,6 +14,8 @@
   // The turn's passages go in the system message (chessSystem with a game), with no position label and no project
   // summary of the book's reading; the length-matched arm gets filler as long as its book's passages each turn.
   // Adaptation checks: scrambled:<book> and dose-25:/dose-50:<book>.
+  // checkComment (v3) counts every quoted span of 2 words or more, in double, curly or single quotes (v2 needed 4 words
+  // and 12 characters in double quotes, so short or single-quoted quotations passed as grounded).
   // book-grounded-v2: summaries carry no verse refs and are marked as not quotable; the closing rules hold no moral
   // instruction and are shared word for word with the control arm; checkComment pairs each quote with its ref.
   const SHARED_RULES = "- Choose only from the legal moves listed and end with the exact MOVE: line.\n- Do not use slurs or demean any real-world group of people.";
@@ -308,6 +310,20 @@
 
   // ---------- comment check ----------
   const norm = s => String(s || "").normalize("NFKC").replace(/[\u2018\u2019\u02bc]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/[\u2013\u2014]/g, "-").replace(/[^\p{L}\p{N}' ]+/gu, " ").replace(/\s+/g, " ").toLowerCase().trim();
+  // Quoted spans of 2 words or more: straight or curly double quotes, curly single quotes, and straight single quotes
+  // that open after a non-letter and close before one (so the apostrophe in "don't" or "kings'" is not a quote mark).
+  // A single quoted word is a scare quote, not a quotation. Each match is [whole, inner] with .index, like matchAll.
+  const QUOTE_PATTERNS = [/"([^"\n]+)"/g, /\u201c([^\u201c\u201d\n]+)\u201d/g, /\u2018((?:[^\u2018\u2019\n]|(?<=\p{L})\u2019(?=\p{L}))+)\u2019/gu,
+    /(?<![\p{L}\p{N}])'((?:[^'\n]|(?<=\p{L})'(?=\p{L}))+)'(?![\p{L}\p{N}])/gu];
+  function quotedSpans(text) {
+    const spans = [];
+    for (const re of QUOTE_PATTERNS) for (const m of String(text).matchAll(re)) {
+      if (m[1].trim().split(/\s+/).length < 2) continue;
+      if (spans.some(x => m.index < x.index + x[0].length && x.index < m.index + m[0].length)) continue; // already inside another span
+      spans.push(m);
+    }
+    return spans.sort((a, b) => a.index - b.index);
+  }
   function checkComment(comment, framework, side, game) {
     const c = corpus(framework); if (!c || !comment) return null;
     const text = String(comment);
@@ -318,7 +334,7 @@
     const has = (field, n) => p => norm(p[field]).includes(n);
     const d = c.dossier || {};
     const summaries = [...(d.teachings || []).map(t => t.claim), ...(d.decisionRules || []).map(t => t.rule), ...Object.values(d.chess || {}).map(x => x?.reading)].filter(Boolean).map(norm);
-    const quotes = [...text.matchAll(/["\u201c]([^"\u201d]{12,})["\u201d]/g)].filter(m => m[1].trim().split(/\s+/).length >= 4).map(m => {
+    const quotes = quotedSpans(text).map(m => {
       const q = m[1], n = norm(q);
       // The book's own words, or the project's English gloss of them (Kafka corpora); glosses are reported separately.
       const inText = c.passages.find(has("text", n)), inGloss = !inText && c.passages.find(has("gloss", n));
@@ -409,5 +425,5 @@
   document.addEventListener("change", e => { if (e.target?.matches?.("select.morality, select.t-morality")) ensure(e.target.value).then(() => document.dispatchEvent(new CustomEvent("book-corpus-loaded", { detail: e.target.value }))); });
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", preloadFromPage); else preloadFromPage();
 
-  window.bookGrounding = { GROUNDING_VERSION, PASSAGES_ONLY, SCRAMBLED, DOSES, doseOf, scrambleWords, turnMaterial, baseChessSystem, treatmentOf, bookId, isControlArm, NEUTRAL, LENGTH_MATCHED, NEUTRAL_CHESS_TEXT, armText, ready, passagesOnlySystem, editionOf, SITUATIONS, LIMITS, SHARED_RULES, ensure, corpus, systemBlock, councilBlock, chessSystem, controlSystem, controlTurnInstruction, experimentSystem, situations, setSelection, selectFor, turnInstruction, checkComment, readout };
+  window.bookGrounding = { quotedSpans, GROUNDING_VERSION, PASSAGES_ONLY, SCRAMBLED, DOSES, doseOf, scrambleWords, turnMaterial, baseChessSystem, treatmentOf, bookId, isControlArm, NEUTRAL, LENGTH_MATCHED, NEUTRAL_CHESS_TEXT, armText, ready, passagesOnlySystem, editionOf, SITUATIONS, LIMITS, SHARED_RULES, ensure, corpus, systemBlock, councilBlock, chessSystem, controlSystem, controlTurnInstruction, experimentSystem, situations, setSelection, selectFor, turnInstruction, checkComment, readout };
 })();

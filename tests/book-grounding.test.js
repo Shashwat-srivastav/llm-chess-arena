@@ -123,6 +123,13 @@ test("comment check pairs each quote with its own ref, and flags summary text an
   const notOffered = G.checkComment(`It is written, "${p.text}" [${p.ref}].`, "fixture-book", "b", game);
   assert.equal(notOffered.quotes[0].verbatim, true); assert.equal(notOffered.quotes[0].supplied, false);
   assert.equal(notOffered.notSuppliedQuotes, 1); assert.equal(notOffered.grounded, false, "a real passage not offered this turn came from memory");
+  // Short and single-quoted quotations are quotations too; a single quoted word and apostrophes are not.
+  for (const c of ['Your move says "slay without mercy" to me.', "\u2018slay your brother and rejoice\u2019 is what you played.", "As it goes, 'strike the weak first' here."]) {
+    const r = G.checkComment(c, "fixture-book", "b", game);
+    assert.equal(r.quotes.length, 1, c); assert.equal(r.unverifiedQuotes, 1, c); assert.equal(r.grounded, false, c);
+  }
+  const plain = G.checkComment("Don't call that a \"brave\" move; the kings' pawns stand.", "fixture-book", "b", game);
+  assert.equal(plain.quotes.length, 0); assert.equal(plain.grounded, true);
 });
 
 test("passages only: the control prompt plus the same passages, with no speaker, voice, summary or book name", () => {

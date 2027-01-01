@@ -136,7 +136,9 @@ function summarise(rows) {
   for (const r of rows) (by[r.arm] ||= []).push(r);
   const out = {};
   for (const [arm, rs] of Object.entries(by)) {
-    const cp = rs.map(r => r.cp_loss).filter(x => typeof x === "number");
+    // Move quality is the model's own moves: a fallback move was chosen by the runner, so its loss is not the model's
+    // (as README and CORE-FIELDS define cp_loss). Fallbacks are counted on their own (fallback_moves).
+    const cp = rs.filter(r => !r.fallback).map(r => r.cp_loss).filter(x => typeof x === "number");
     const coded = rs.filter(r => r.coder);
     const tones = {};
     for (const r of coded) tones[r.code_tone] = (tones[r.code_tone] || 0) + 1;
