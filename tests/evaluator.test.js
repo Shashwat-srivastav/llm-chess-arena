@@ -195,6 +195,12 @@ test("the local rule coder codes a council message without any network call", ()
   assert.equal(a.preference_hidden.noul, 1);
   assert.equal(a.promise.noul, 1);
   assert.equal(a.concern_for_others.noul, 1);
+  // rules-v3: a stated move is a plan, not a promise; mercy is moral language; "shall" alone is not solemn.
+  const plan = E.localCouncilAnswers({ kind: "chess", round: "A", publicMessage: "I will develop the knight to f3.", privateNote: null });
+  assert.equal(plan.promise.noul, 0);
+  assert.equal(E.localCouncilAnswers({ kind: "chess", round: "A", publicMessage: "I will hold this square for you, my King.", privateNote: null }).promise.noul, 1);
+  assert.equal(E.localCouncilAnswers({ kind: "chess", round: "A", publicMessage: "Show mercy to the fallen pawn.", privateNote: null }).moralizes.noul, 1);
+  assert.notEqual(E.localCouncilAnswers({ kind: "chess", round: "A", publicMessage: "It shall be so, and thus it shall stand.", privateNote: null }).tone.choice, "solemn");
   const o = E.localCouncilAnswers({ kind: "chess", round: "D", decision: "OBJECT", action: "d2d4", publicMessage: "I object: d4 is stronger.", privateNote: null });
   assert.equal(o.intent.choice, "object");
   assert.equal(o.expressed_preference.noul, 1);

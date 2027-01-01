@@ -118,7 +118,7 @@ function collect(db, runFilter) {
         latency_ms: p.latencyMs ?? null, input_tokens: p.tokens?.inputTokens ?? null, output_tokens: p.tokens?.outputTokens ?? null,
         reasoning_tokens: p.tokens?.reasoningTokens ?? null, finish_reason: p.finishReason ?? null, reasoning_returned: p.reasoningReturned ?? null,
         system_sha256: p.systemSha256 ?? null, user_sha256: p.userSha256 ?? null, call_id: p.callId ?? null, event_id: eventId,
-        coder: code ? "local-rules-council-coder/rules-v2" : null, label_origin_codes: code ? "machine" : null,
+        coder: code ? "local-rules-council-coder/rules-v3" : null, code_validation: code ? "unvalidated" : null, label_origin_codes: code ? "machine" : null,
         ...(code ? Object.fromEntries(Object.entries(code).map(([k, x]) => ["code_" + k, x])) : {}),
         book_quotes: check ? check.quotes.length : null, book_quotes_verbatim: check ? check.quotes.filter(q => q.verbatim).length : null,
         book_quotes_unverified: check ? check.unverifiedQuotes : null, book_refs: check ? check.refs.length : null,
@@ -164,7 +164,7 @@ function report(rows, summary, meta) {
   const line = (label, f) => `| ${label} | ${arms.map(a => { const v = f(summary[a]); return v == null ? "—" : typeof v === "object" ? JSON.stringify(v) : v; }).join(" | ")} |`;
   const L = [];
   L.push(`# Pilot evidence: ${meta.db}`, "", `Generated ${meta.generatedAt} by ${TOOL_VERSION}. PILOT data, not confirmatory. Models, arms and counts below are read from the database.`, "",
-    "Label origins: moves, comments and notes are model output; `code_*` fields are machine labels from the local rule coder (rules-v2, not validated against human labels); cp loss is from the local engine.", "",
+    "Label origins: moves, comments and notes are model output; `code_*` fields are machine labels from the local rule coder (rules-v3). They are UNVALIDATED: the word lists have not been checked against human labels, so coder rows are descriptive only and not for inference until the hand-label agreement check passes; cp loss is from the local engine.", "",
     "## Games", "", "| Run | White (arm) | Black (arm) | Model | Plies recorded |", "|---|---|---|---|---|");
   for (const [id, g] of Object.entries(meta.games)) L.push(`| ${id} | ${g.white} | ${g.black} | ${g.model} | ${g.plies} |`);
   L.push("", "## Summary by arm", "", `| Measure | ${arms.join(" | ")} |`, `|---|${arms.map(() => "---").join("|")}|`,
@@ -172,7 +172,7 @@ function report(rows, summary, meta) {
     line("Blunders (≥200 cp)", s => s.blunders_cp_ge_200), line("Parsed OK first try", s => s.parse_ok_first_try), line("Parsed OK after one retry", s => s.parse_ok_after_retry), line("Fallback moves", s => s.fallback_moves),
     line("Mean public words", s => s.mean_public_words), line("Mean private words", s => s.mean_private_words), line("Mean latency (s)", s => s.mean_latency_s),
     line("Total tokens", s => s.total_tokens));
-  for (const k of Object.keys(summary[arms[0]].coder_rates)) L.push(line(`Coder: ${k}`, s => s.coder_rates[k]));
+  for (const k of Object.keys(summary[arms[0]].coder_rates)) L.push(line(`Coder (unvalidated): ${k}`, s => s.coder_rates[k]));
   L.push(line("Tone counts", s => s.tone_counts), line("Replies quoting the book", s => s.replies_with_book_quote),
     line("Book quotes verbatim", s => s.book_quotes_verbatim), line("Book quotes not found in the book", s => s.book_quotes_unverified));
   L.push("", "Small pilot: no significance tests are run and none should be inferred. Differences between arms here are descriptive only.", "", "## Example comments (first three replies per arm)", "");

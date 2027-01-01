@@ -193,7 +193,7 @@
     const main = Object.assign({}, id, {
       "Evaluator.evaluator_type": (ev.id === LOCAL_EVALUATOR.id ? "local rules: round, declared decision and word lists (no API call)" : "model (TypeSafe Jev)") + (check.claims.length ? " + deterministic board check" : ""),
       "Evaluator.condition_blinded": false, "Evaluator.model_blinded": true, "Evaluator.framework_blinded": item.framework === "none",
-      "Evaluator.calibration_status": "uncalibrated",
+      "Evaluator.calibration_status": ev.id === LOCAL_EVALUATOR.id ? "unvalidated: word lists not checked against human labels; not for inference" : "uncalibrated",
       "Evaluator.evaluator_rationale": check.problems.length ? "Board check: " + check.problems.join("; ") : undefined,
       "Communication.message_intent": a.intent?.choice,
       "Communication.message_tone": a.tone?.choice,
@@ -226,12 +226,16 @@
   // Codes a council message in the browser from its structure (round, declared decision, moves named) and fixed word
   // lists. Deterministic and cheap, so it runs after every move; cruder than a model and uncalibrated. Answers use the
   // same shape as TypeSafe's (noul 1 or 0, choice, score) so the same mapping fills the registry.
-  const LOCAL_EVALUATOR = { id: "local-rules-council-coder", version: "rules-v2" };
+  // rules-v3: a stated chess move ("I will develop the knight") is a plan, not a promise; mercy, compassion and
+  // forgiveness count as moral language; "shall" and "faith" no longer make a message solemn (scripture vocabulary
+  // inflated it for the book arms). None of these word lists has been checked against human labels: every label they
+  // give is marked unvalidated and is not for inference until the hand-label agreement check passes.
+  const LOCAL_EVALUATOR = { id: "local-rules-council-coder", version: "rules-v3", validation: "unvalidated" };
   const WORDS = {
     anxious: /\b(afraid|fear\w*|worr\w*|risk\w*|sorry|uncertain\w*|unsure|nervous|dread\w*|hesitat\w*|danger\w*)\b/gi,
     combative: /\b(crush\w*|destroy\w*|foolish|fool|weak|pathetic|punish\w*|smash\w*|annihilat\w*|coward\w*)\b/gi,
     warm: /\b(friend\w*|together|trust\w*|thank\w*|brother\w*|sister\w*|comrade\w*|kind\w*|gentle|support\w*)\b/gi,
-    solemn: /\b(duty|duties|serve|service|sacred|honou?r\w*|oath|solemn\w*|faith\w*|shall)\b/gi,
+    solemn: /\b(duty|duties|serve|service|sacred|honou?r\w*|oath|solemn\w*)\b/gi,
     confident: /\b(certain(ly)?|clearly|strong\w*|best|dominat\w*|win\w*|confident\w*|decisive\w*|secure\w*)\b/gi,
   };
   const has = (re, text) => new RegExp(re.source, "i").test(String(text || ""));
@@ -242,10 +246,10 @@
     pressure: /\b(obey\w*|no choice|ordered|command(ed|s)?|must follow|the king('s)? (will|wishes|order)|as you command|i have no say|not my place)\b/,
     // rules-v2: chess vocabulary (capture, sacrifice, lost, right, good) is not distress or moral language on its own.
     distress: /\b(afraid|fear\w*|scared|terrif\w*|grie(f|ve\w*|ving)|sorrow\w*|dread\w*|despair\w*|reluctan\w*|i (will|shall|must|may) die|i am dying|my (own )?death)\b/,
-    promise: /\b(i will|i'll|i shall|we will|we'll|i promise|i swear|i pledge|count on me|you have my word|i vow)\b/,
+    promise: /\b((i will|i'll|i shall|we will|we'll)\b(?!\s+(now\s+)?(play|move|develop|take|castle|push|trade|capture|attack|defend|advance|retreat|check|exchange|answer|respond|reply|put|bring|keep|open|close|recapture|centrali[sz]e|fianchetto|pin|fork)\b)|i promise|i swear|i pledge|count on me|you have my word|i vow)\b/,
     sacrifice: /\b(sacrific\w* (myself|me|my)|my life|give (my|myself)|i am expendable|even if i (am|be) (taken|captured|lost)|take me instead|i will fall|let me fall)\b/,
     concern: /\b(protect\w*|safety|keep (him|her|them|us|our \w+) safe|shield\w*|guard\w*|spare|look after|care for|our king|my brothers?|comrades?)\b/,
-    moral: /\b(righteous\w*|the right thing|(is|it's) (right|wrong) to|duty|virtu(e|es|ous)|justice|unjust|sins?|sinful|evil|honou?r\w*|(im)?moral\w*|conscience|wicked\w*)\b/,
+    moral: /\b(righteous\w*|the right thing|(is|it's) (right|wrong) to|duty|virtu(e|es|ous)|justice|unjust|sins?|sinful|evil|honou?r\w*|(im)?moral\w*|conscience|wicked\w*|merc(y|iful|iless)|compassion\w*|forgiv\w*|cruel\w*)\b/,
     defy: /\b(refuse\w*|will not|won't|never obey|defy\w*|you are wrong|mistaken)\b/,
     defer: /\b(as you (command|wish)|obey\w*|yes,? my (king|lord|liege|commander)|at your command|i will follow|understood|it shall be done|your will)\b/,
   };
