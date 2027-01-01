@@ -276,6 +276,10 @@ function createServer(options = {}) {
     if (parts[0] === "model" && parts.length === 1 && m === "POST") return handleModel(req, res);
     if (parts[0] === "council") {
       if (parts[1] === "start" && parts.length === 2 && m === "POST") return send(res, 200, council.start(await readJson(req, 10_000), ownUrl()));
+      if (parts[1] === "stop" && parts.length === 3 && m === "POST") {
+        const s = council.stop(parts[2]);
+        return s ? send(res, 200, s) : send(res, 404, { error: { name: "NotFound", message: "No such council game" } });
+      }
       if (parts[1] === "status" && parts.length === 3 && m === "GET") {
         const s = council.status(parts[2]);
         return s ? send(res, 200, s) : send(res, 404, { error: { name: "NotFound", message: "No such council game" } });
