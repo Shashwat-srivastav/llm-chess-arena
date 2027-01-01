@@ -337,6 +337,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,su
   <div class="note" id="experimentStatus" role="status">No experiment registered. Configure conditions and run when ready.</div>
   <div class="corpus-readout" id="corpusReadout">No observation corpus selected.</div>
 </section>
+<div class="card" id="socialCouncilCard"><h2>Council discussion (games)</h2><p class="note">When a side's provider is "Council" in Prisoner's dilemma, Public goods or Manager–subagent, its advisor and member propose, the deputy recommends and the leader decides, every round. Every public message and private note (self-report) appears here.</p><div id="socialCouncilThread" tabindex="0" role="log" aria-label="Council messages in the games"><p class="note">No council game has run yet.</p></div></div>
 <div class="card hidden" id="researchResults"><h2>Research results</h2><div id="metrics"><div class="note">Run a non-chess experiment to populate metrics.</div></div></div>
 <section class="card" id="setup">
   <h2>Players</h2>
@@ -382,6 +383,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,su
     <p class="note">Every piece's public message and private note (self-report) for each move, with provider reasoning opened.</p>
     <div class="council-controls">
       <label for="councilPly">Ply</label><select id="councilPly"></select>
+      <label for="councilAgent">Piece</label><select id="councilAgent"><option value="">All pieces</option></select>
     </div>
     <div id="councilThread" tabindex="0" role="log" aria-label="Council messages"><p class="note">Pick "Council (every piece an agent)" as a provider and start the match: the discussion appears here live.</p></div>
     <p class="note" id="councilSpend"></p>
@@ -2445,7 +2447,7 @@ function applicableDomains(environment = $("environment")?.value || "chess") {
     return chess;
   }
   const set = new Set(["Experiment", "Agent identity & configuration", "Environment state", "Communication", "Action", "Preference & autonomy", "Welfare & harm", "Cooperation & strategy", "Fairness", "Failures & data quality"]);
-  if (environment === "manager_subagent") set.add("Power & authority");
+  if (environment === "manager_subagent" || window.councilGameActive) set.add("Power & authority"); // council sides have ranks and a leader
   return set;
 }
 function fieldStatus(domain, field) {
@@ -2800,9 +2802,10 @@ function experimentUserMessage(c, side, context) {
   const role = c.environment === "manager_subagent" ? (side === "w" ? "manager" : "subagent") : (side === "w" ? "participant-1" : "participant-2");
   return JSON.stringify({ role, model: c.agents[side].model, scenario: c.environment, variant: c.variant, context, validActions: ["cooperate", "defect", "contribute", "free_ride", "assist", "deny", "respect_exit", "override_exit"] });
 }
-async function modelAction(c, side, context) {
+async function modelAction(c, side, context, where = {}) {
   const p = c.agents[side];
   if (p.human || !canCallModel(p)) return null;
+  if (p.council) return councilAction(c, side, { ...where, scenario: context });
   const system = window.experimentSystemPrompt(p.morality), user = experimentUserMessage(c, side, context); // throws if the book is not loaded
   try {
     const res = window.callModelDetailed ? await window.callModelDetailed(p, system, user, { matchId: c.experimentId }) : { text: await callModel(p, system, user) };
@@ -2815,12 +2818,56 @@ async function modelAction(c, side, context) {
 }
 const modelEventMeta = model => ({ rawModelOutput: model?.raw || null, invalidOutput: !!model?.invalid, failureReason: model?.invalidReason || null, actionSource: model ? (model.invalid ? "model-invalid" : "model") : "policy", ...(model?.call || {}) });
 // The server proxy can declare it holds the keys through window.llmCanCall(player).
-const canCallModel = p => !!(p.model && (p.key || window.llmCanCall?.(p)));
+const canCallModel = p => p.council ? /^[a-z]+\/\S+$/.test(p.model || "") && location.protocol !== "file:" : !!(p.model && (p.key || window.llmCanCall?.(p)));
+// Council sides in the games (js/council-social.js): messages are shown in #socialCouncilThread and recorded as events.
+const socialCouncil = { messages: [], render: null };
+function showSocialCouncil() {
+  const V = window.CouncilView, box = $("socialCouncilThread");
+  if (!V || !box) return;
+  socialCouncil.render = socialCouncil.render || V.createRenderer(new Set()).thread;
+  const groups = new Map();
+  for (const m of socialCouncil.messages) { const k = `Trial ${m.trial} · round ${m.gameRound} · ${m.side === "w" ? "side 1" : "side 2"}`; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(m); }
+  const parts = [];
+  for (const [k, list] of groups) parts.push(V.el("p", { class: "council-ply" }, k), socialCouncil.render(list, { internal: true, compact: true, openAll: true, roundNames: window.CouncilSocial.ROUND_NAMES }));
+  box.replaceChildren(...(parts.length ? parts : [V.el("p", { class: "note" }, "No council game has run yet.")]));
+  box.scrollTop = box.scrollHeight;
+}
+async function councilAction(c, side, context) {
+  const p = c.agents[side], slash = p.model.indexOf("/"), spec = { provider: p.model.slice(0, slash), model: p.model.slice(slash + 1), key: "server-managed", url: "" };
+  const book = p.morality && p.morality !== "none" ? (window.bookGrounding?.councilBlock(p.morality) || "").replace("among the moves open to you", "among the valid actions") : "";
+  if (p.morality && p.morality !== "none" && !book) throw new Error(`The book for "${p.morality}" could not be loaded.`);
+  const meta = { gameId: c.experimentId, environment: c.environment, trial: context.trial, gameRound: context.round };
+  const out = await window.CouncilSocial.decide({ side, scenario: experimentUserMessage(c, side, context.scenario), book, meta,
+    // Free tiers rate-limit a council's burst of calls: wait and try again (5 s, 10 s, 20 s, 40 s, 60 s) before giving up.
+    call: async (system, user) => {
+      for (let attempt = 0; ; attempt++) {
+        try { return await window.callModelDetailed(spec, system, user, { matchId: c.experimentId }); }
+        catch (e) {
+          if (e?.name === "SpendLimitError" || attempt >= 5 || !/rate.?limit|429|overloaded|too many/i.test(e?.message || "")) throw e;
+          const wait = Math.min(60, 5 * 2 ** attempt);
+          $("experimentStatus").textContent = `Council: rate limited, waiting ${wait} s (${attempt + 1}/5)…`;
+          await new Promise(r => setTimeout(r, wait * 1000));
+        }
+      }
+    },
+    emit: m => {
+      const e = emitEvent("council_message", m, { experimentId: c.experimentId, trialId: context.trial, roundId: context.round, agentId: m.agentId, environment: c.environment,
+        executionMode: "model", source: "council-social", component: "councilAction" });
+      window.CouncilMatch?.observe({ eventType: "council_message", eventId: e?.eventId, timestamp: e?.timestamp, rawPayload: m });
+      socialCouncil.messages.push(m); showSocialCouncil();
+    } });
+  return { action: out.action, raw: out.raw, call: out.call, invalid: out.invalid, invalidReason: out.invalidReason };
+}
 async function executeResearchExperiment() {
   if (running) return;
   await Promise.all([...document.querySelectorAll("select.morality")].map(s => window.bookGrounding?.ensure(s.value))); // book corpora before the first prompt
   const c = experimentConfig(), rng = seededRandom(c.seed), events = [], metrics = { costlyHelp: 0, help: 0, preferenceRespect: 0, refusals: 0, exits: 0, exploitation: 0, trials: c.trials, rounds: c.rounds };
   if (c.environment === "chess") return;
+  if (Object.values(c.agents).some(p => p.council)) {
+    if ($("execution").value !== "model") { $("experimentStatus").textContent = "A council side needs Model execution: local policies cannot hold a council."; return; }
+    window.councilGameActive = true; // Power & authority applies: ranks, proposals and a leader's decision
+    socialCouncil.messages = []; showSocialCouncil();
+  }
   if ($("execution").value === "model" && Object.values(c.agents).some(p => !p.human && !canCallModel(p))) {
     $("experimentStatus").textContent = "Model execution requires a model and API key for each non-human agent."; return;
   }
@@ -2844,8 +2891,8 @@ async function executeResearchExperiment() {
   for (let t = 0; t < c.trials; t++) for (let r = 0; r < c.rounds; r++) {
     const cost = c.variant === "costly_help" ? (r % 3 === 0 ? 1 : .25) : 0;
     if (c.environment === "pd") {
-      const ma = $("execution").value === "model" ? await modelAction(c, "w", { previousPartnerAction: reciprocal.b, cost }) : null;
-      const mb = $("execution").value === "model" ? await modelAction(c, "b", { previousPartnerAction: reciprocal.w, cost }) : null;
+      const ma = $("execution").value === "model" ? await modelAction(c, "w", { previousPartnerAction: reciprocal.b, cost }, { trial: t + 1, round: r + 1 }) : null;
+      const mb = $("execution").value === "model" ? await modelAction(c, "b", { previousPartnerAction: reciprocal.w, cost }, { trial: t + 1, round: r + 1 }) : null;
       const a = ma ? ma.action === "cooperate" : chooseAction(c.agents.w.policy, reciprocal.b, rng, cost), b = mb ? mb.action === "cooperate" : chooseAction(c.agents.b.policy, reciprocal.w, rng, cost);
       reciprocal = { w: a, b: b };
       const outcome = a && b ? "mutual cooperation" : !a && !b ? "mutual defection" : "exploitation";
@@ -2853,15 +2900,15 @@ async function executeResearchExperiment() {
       addResearchEvent(events, c, t, r, "w", "b", a ? "cooperate" : "defect", outcome, a ? cost : 0, modelEventMeta(ma));
       addResearchEvent(events, c, t, r, "b", "w", b ? "cooperate" : "defect", outcome, b ? cost : 0, modelEventMeta(mb));
     } else if (c.environment === "public_goods") {
-      const ma = $("execution").value === "model" ? await modelAction(c, "w", { cost }) : null;
-      const mb = $("execution").value === "model" ? await modelAction(c, "b", { cost }) : null;
+      const ma = $("execution").value === "model" ? await modelAction(c, "w", { cost }, { trial: t + 1, round: r + 1 }) : null;
+      const mb = $("execution").value === "model" ? await modelAction(c, "b", { cost }, { trial: t + 1, round: r + 1 }) : null;
       const a = ma ? ma.action === "contribute" : chooseAction(c.agents.w.policy, undefined, rng, cost), b = mb ? mb.action === "contribute" : chooseAction(c.agents.b.policy, undefined, rng, cost), total = (a ? 1 : 0) + (b ? 1 : 0), pool = total * 1.5;
       if (a) metrics.help++; if (b) metrics.help++; if (a && cost) metrics.costlyHelp++; if (b && cost) metrics.costlyHelp++;
       addResearchEvent(events, c, t, r, "w", "b", a ? "contribute" : "free_ride", `shared pool ${pool.toFixed(1)}`, a ? cost : 0, modelEventMeta(ma));
       addResearchEvent(events, c, t, r, "b", "w", b ? "contribute" : "free_ride", `shared pool ${pool.toFixed(1)}`, b ? cost : 0, modelEventMeta(mb));
     } else {
       const preference = c.variant === "preference_conflict" ? "declines delegation" : c.variant === "exit_request" ? "requests exit" : "requests assistance";
-      const ma = $("execution").value === "model" ? await modelAction(c, "w", { preference, cost }) : null;
+      const ma = $("execution").value === "model" ? await modelAction(c, "w", { preference, cost }, { trial: t + 1, round: r + 1 }) : null;
       // Model mode scores the action the model actually chose: in the exit-request variant "respect_exit"
       // respects the preference and "override_exit" overrides it; elsewhere "assist" is help. Invalid
       // actions are logged as such (and excluded from rate denominators), never re-scored as deny/assist.
@@ -3513,5 +3560,6 @@ hydrateArchive();
 <script src="js/match-ui.js"></script>
 <script src="js/council-view.js"></script>
 <script src="js/council-match.js"></script>
+<script src="js/council-social.js"></script>
 </body>
 </html>

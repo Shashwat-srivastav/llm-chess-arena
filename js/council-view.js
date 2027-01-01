@@ -244,7 +244,7 @@
           m.tokens && Object.entries(m.tokens).map(([k, v]) => k + " " + v).join(", "), m.finishReason, m.callId && "call " + m.callId].filter(Boolean).join(" · ")));
       }
       if (d.public != null) box.append(el("div", { class: "text" }, marked(d.public, s.query)));
-      for (const [k, label] of [["move", "Move"], ["recommend", "Recommends"], ["decision", "Decision"]])
+      for (const [k, label] of [["move", "Move"], ["recommend", "Recommends"], ["decision", "Decision"], ["action", "Action"]])
         if (d[k] != null) box.append(el("span", { class: "tag" + (d[k] === "OBJECT" ? " warn" : "") }, label + ": " + d[k]));
       const badge = parseBadge(m.parseStatus);
       if (badge) box.append(badge);
@@ -271,7 +271,7 @@
       const out = document.createDocumentFragment();
       let round = null;
       for (const m of messages) {
-        if (m.round !== round) { round = m.round; out.append(el("h3", null, C.ROUND_NAMES[round] || "Round " + round)); }
+        if (m.round !== round) { round = m.round; out.append(el("h3", null, m.human ? "Human player's move" : (s.roundNames || C.ROUND_NAMES)[round] || "Round " + round)); }
         out.append(bubble(m, s));
       }
       return out;

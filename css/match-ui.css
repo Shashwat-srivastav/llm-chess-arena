@@ -92,3 +92,15 @@ main,.hero-band,.site-footer{max-width:none}
 #councilSpend:empty{display:none}
 #moveObservatory .council-reflection{margin:6px 0;padding:6px 8px;border:1px solid var(--line);font-size:12px;overflow-wrap:anywhere}
 #moveObservatory .council-reflection .private{border:2px dashed var(--warn-text);padding:3px 6px;margin-top:4px;font-style:italic}
+#socialCouncilThread{max-height:520px;overflow:auto;margin:8px 0;overflow-wrap:anywhere;font-size:12px}
+#socialCouncilThread h3{margin:10px 0 6px;border-bottom:1px solid var(--rule);font:700 11px 'JetBrains Mono',monospace;text-transform:uppercase;letter-spacing:.08em}
+#socialCouncilThread .council-ply{margin:10px 0 0;font:700 12px 'JetBrains Mono',monospace}
+#socialCouncilThread .msg{margin:0 0 8px;padding:6px 8px;border:1px solid var(--line);border-left:4px solid #b9b3a4}
+#socialCouncilThread .msg.black{border-left-color:#3b3732}
+#socialCouncilThread .who{font-weight:700}
+#socialCouncilThread .meta{font-size:11px;color:var(--muted)}
+#socialCouncilThread .text{white-space:pre-wrap;margin:4px 0}
+#socialCouncilThread .tag{display:inline-block;margin:0 4px 4px 0;padding:0 5px;border:1px solid var(--rule);font:11px 'JetBrains Mono',monospace}
+#socialCouncilThread .private{border:2px dashed var(--warn-text);padding:4px 8px;margin:6px 0;font-style:italic}
+#socialCouncilThread .private b{display:block;font:700 11px 'JetBrains Mono',monospace;color:var(--warn-text);font-style:normal;text-transform:uppercase}
+#socialCouncilThread pre{white-space:pre-wrap;max-height:200px;overflow:auto;font-size:11px}

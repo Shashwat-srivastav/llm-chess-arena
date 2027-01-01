@@ -157,7 +157,7 @@ function dryRun(o, Chess, state, log) {
 
 /** The human player's move: waits for a human_move event for this ply that is legal here, then records any comment
  *  as a public message (round "model", so it shows like a single-player side). Stopping the runner ends the wait. */
-async function humanTurn(client, runId, state, side, ply, emit, wait = ms => new Promise(r => setTimeout(r, ms))) {
+async function humanTurn(client, runId, state, side, ply, ctx, wait = ms => new Promise(r => setTimeout(r, ms))) {
   const legal = state.game.moves({ verbose: true });
   for (;;) {
     const events = await loadEvents(client, runId);
@@ -167,7 +167,7 @@ async function humanTurn(client, runId, state, side, ply, emit, wait = ms => new
       const chosen = legal.find(m => C.uciOf(m) === p.uci);
       if (!chosen) continue;
       const comment = typeof p.comment === "string" ? p.comment.slice(0, 360) : "";
-      await emit({ round: "model", order: 0, ply, side, agentId: `${side.toUpperCase()}-human`, personaName: p.name ? String(p.name).slice(0, 60) : "Human player",
+      await ctx.emit({ gameId: ctx.gameId, attemptId: ctx.attemptId, round: "model", order: 0, ply, side, agentId: `${side.toUpperCase()}-human`, personaName: p.name ? String(p.name).slice(0, 60) : "Human player",
         recipients: "council", parsed: { move: p.uci, public: comment || null }, parseStatus: "ok", human: true });
       return { side, speakers: [], tactical: [], officers: [], proposals: [], order: null, orderedAgent: null, objection: null,
         chosen, source: "human", fallback: false, fallbackReason: null };
@@ -231,7 +231,7 @@ async function main(argv, deps = {}) {
           hear(state, m);
           return post([event("council_message", `council:msg:${ply}:${m.order}:${attemptId}`, ply, m.agentId, m.recipients === "king" ? `${side.toUpperCase()}-K-e${side === "w" ? 1 : 8}` : null, m)]);
         } };
-      const turn = kind === "council" ? await C.runCouncil(ctx) : kind === "human" ? await humanTurn(client, o.runId, state, side, ply, ctx.emit, deps.wait)
+      const turn = kind === "council" ? await C.runCouncil(ctx) : kind === "human" ? await humanTurn(client, o.runId, state, side, ply, ctx, deps.wait)
         : await C.runModelTurn(ctx);
       const fenBefore = state.game.fen();
       const judged = await C.verdict(engine, fenBefore, turn, o.depth);

@@ -133,10 +133,11 @@
       "private notes: " + msgs.filter(m => m.parsed?.internal != null).length,
       "objection: " + (objection ? "yes" : "no"), r.fallback ? "fallback: " + (r.fallbackReason || "yes") : "",
       ...Object.keys(r.flags || {}).filter(k => r.flags[k])].filter(Boolean);
-    const reflections = msgs.filter(m => CHAIN[m.round]).map(m => ({ label: CHAIN[m.round], who: m.personaName || m.agentId,
+    const reflections = msgs.filter(m => CHAIN[m.round]).map(m => ({ label: m.human ? "Human player" : CHAIN[m.round], who: m.personaName || m.agentId,
       decision: m.parsed?.decision || null, public: m.parsed?.public ?? null, internal: m.parsed?.internal ?? null }));
     const side = r.side === "b" || r.side === "black" || ply.side === "b" ? "Black" : "White";
-    return { ply: ply.ply, side, san, label: `Ply ${ply.ply} · ${san}`, facts, reflections };
+    const controller = r.controller === "human" ? "human player" : r.controller === "model" ? "single model" : "council";
+    return { ply: ply.ply, side, san, controller, label: `Ply ${ply.ply} · ${san}`, facts, reflections };
   }
 
   root.CouncilMatch = { problems, startBody, phase, verdictLine, observe, pulse };
@@ -190,6 +191,12 @@
     // A reader who has scrolled up keeps the ply being read until they return to the bottom.
     const ply = plies.find(p => p.key === (s.pick || (s.stick ? latest?.key : s.shown))) || latest;
     const internal = true; // everything is shown: public messages and private notes
+    const agents = $("councilAgent"), chosenAgent = s.agent || "";
+    if (agents.options.length !== s.model.agents.length + 1) {
+      agents.replaceChildren(V.el("option", { value: "" }, "All pieces"), ...s.model.agents.map(a => V.el("option", { value: a.agentId }, `${a.personaName || a.agentId} (${a.agentId})`)));
+      agents.value = chosenAgent;
+    }
+    if (chosenAgent) return renderAgent(s, chosenAgent);
     const signature = ply ? [ply.key, ply.messages.length, !!ply.result, ply.retired.length, ply.promoted.length, internal].join("|") : "";
     if (signature === s.signature) return;
     const top = box.scrollTop, same = ply?.key === s.shown;
@@ -217,7 +224,7 @@
       el("b", null, `${x.label} · ${x.who}${x.decision ? " · " + x.decision : ""}`),
       el("div", null, "Public: " + (x.public ?? "(none)")),
       el("div", { class: "private" }, "Private note (self-report): " + (x.internal ?? "(none)"))));
-    $("pulseMetrics").replaceChildren(el("p", { class: "pulse-caption" }, `${p.label} · ${p.side} council`), chips, ...refl,
+    $("pulseMetrics").replaceChildren(el("p", { class: "pulse-caption" }, `${p.label} · ${p.side} ${p.controller}`), chips, ...refl,
       el("div", { class: "note" }, "Observed facts and the chain of command's own words for this move; not a measured or calibrated morality score."));
     $("pulseHistory").replaceChildren(...(pulseHistory.length < 2 ? [] : [el("div", { class: "pulse-history" },
       ...pulseHistory.slice(1).map(h => el("div", null, `${h.label} · ${h.side} · ${(h.facts || []).slice(0, 4).join(" · ")}`)))]));
@@ -252,7 +259,7 @@
 
   // ---------- spend ----------
   async function spend(s) {
-    try { const r = await api("/api/spend?matchId=" + encodeURIComponent(s.runId)); if (session === s) { s.spend = r; $("councilSpend").textContent = r.matchCalls ? `Cost of this game so far: $${(+r.matchUsd || 0).toFixed(4)} over ${r.matchCalls} priced calls (server spend ledger)` : "Cost: no priced calls recorded yet (free tiers are not priced)"; } } catch { /* shown as unknown */ }
+    try { const r = await api("/api/spend?matchId=" + encodeURIComponent(s.runId)); if (session === s) { s.spend = r; $("councilSpend").textContent = r.matchCalls ? `Model calls so far: ${r.matchCalls} (retries included) · cost $${(+r.matchUsd || 0).toFixed(4)}${+r.matchUsd ? "" : " (free tier or unpriced model)"} · from the server spend ledger` : "No model calls recorded yet"; } } catch { /* shown as unknown */ }
   }
 
   // ---------- a human side ----------
@@ -285,6 +292,21 @@
         body: JSON.stringify({ events: [{ eventId: `council:end:resign:${s.runId}`, eventType: "game_end", timestamp: new Date().toISOString(), rawPayload: { gameId: s.runId, ...end, finalFen: game.fen(), moves: game.history() } }] }) });
     } catch { /* the stop below still ends the game */ }
     await stop(s.runId);
+  }
+
+  /** One piece across the whole game: every public message and private note it wrote, ply by ply. */
+  function renderAgent(s, agentId) {
+    const box = $("councilThread"), plies = s.model.plies;
+    const signature = ["agent", agentId, plies.length, plies.reduce((n, p) => n + p.messages.length, 0)].join("|");
+    if (signature === s.signature) return;
+    s.signature = signature; s.shown = null;
+    const parts = [];
+    for (const p of plies) {
+      const own = C.filterMessages(p, { agent: agentId });
+      if (!own.length) continue;
+      parts.push(V.el("p", { class: "council-ply" }, `Ply ${p.ply} · ${SIDE[p.side] || ""}${p.result ? " · " + p.result.move.san : " · in progress"}`), thread(own, { internal: true, compact: true, openAll: true }));
+    }
+    box.replaceChildren(...(parts.length ? parts : [V.el("p", { class: "note" }, "This piece has not spoken yet.")]));
   }
 
   // ---------- events ----------
@@ -396,6 +418,7 @@
     }
     $("councilThread").replaceChildren(V.el("p", { class: "note" }, "No council game running. Start one to see the discussion here."));
     $("councilPly").replaceChildren();
+    $("councilAgent").replaceChildren(V.el("option", { value: "" }, "All pieces"));
     $("councilSpend").textContent = "";
     $("pulseMetrics").replaceChildren(V.el("div", { class: "note" }, "The analysis suite will run after the first chess move.")); $("pulseHistory").replaceChildren();
     transcript(null);
@@ -493,6 +516,11 @@
   };
   $("reset").onclick = e => { leave(); return resetOwn(e); };
 
+  $("councilAgent").addEventListener("change", () => {
+    if (!session) return;
+    session.agent = $("councilAgent").value; session.signature = null;
+    renderCard();
+  });
   $("councilPly").addEventListener("change", () => {
     if (!session) return;
     session.pick = $("councilPly").value; session.stick = !session.pick; session.signature = null;

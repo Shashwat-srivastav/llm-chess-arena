@@ -373,5 +373,6 @@ test("a human side: the runner waits for a legal human_move for its ply and reco
   const said = of(db, "council_message").filter(m => m.side === "b");
   assert.deepEqual(said.map(m => [m.personaName, m.parsed.public, m.human]), [["Tester", "Your move, council.", true], ["Tester", "Your move, council.", true]]);
   assert.ok(client.calls.every(c => c.meta.ply % 2 === 1), "no model is called for the human's plies");
+  assert.ok(said.every((m, i) => m.attemptId === plies[2 * i + 1].attemptId), "the human's message belongs to its ply's attempt");
   db.close();
 });

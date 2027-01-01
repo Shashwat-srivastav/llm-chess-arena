@@ -97,3 +97,13 @@ All tests use a fake model client, with no network. They cover:
 - The server is the only place keys live. Never read or print `.env`.
 - Don't change `index.html` or existing behaviour, except to add a link to `council.html` from the observatory if that is trivial.
 - Use the existing `createClient` pattern from `tools/run-probe.js` (export and reuse it rather than copying).
+
+
+## 9. Added 2027-01-01
+
+- Human side: `--white human` / `--black human` (and `white: "human"` in `POST /api/council/start`). The runner waits for a legal `human_move` event for its ply (posted by the page), records any comment as the side's public message and plays it; at least one side must be a council.
+- Resume from the browser: `POST /api/council/start` takes `resume: <runId>`; the runner replays the stored events and continues. Pause in the page stops the runner; Resume uses this.
+- Export: `GET /api/council/export/<runId>?format=md|html|json` (attachment; private notes and abandoned attempts included).
+- Tournaments: council entries; a game with a council side is played by the runner and its run id is kept on the tournament game (`councilRunId`).
+- Social games: `js/council-social.js` (protocol `council-social-v1`): Advisor and Member propose, Deputy recommends, Leader decides; the Leader's action is the side's action. Private notes are never put in another member's prompt.
+- The page shows everything: no private-note toggle, reasoning folds open, a per-piece view, and the post-move observatory lists the chain of command's public and private words for each move.
