@@ -7,7 +7,7 @@
 //        [--black-framework (same values)]
 //        [--speakers 6] [--plies 40] [--depth 12] [--opening start] [--seed s] [--run-id id] [--personas file]
 //        [--server http://127.0.0.1:8787] [--dry-run] [--no-field-preview]
-//        [--model-prompt council|browser] [--retries 0-3] [--on-fail forfeit|random]
+//        [--model-prompt council|browser] [--retries 0-3] [--on-fail forfeit|random] [--model-aliases file.json]
 // --model-prompt browser (off by default): a "model" side plays the browser game's own turn (tools/browser-chess.js):
 // it sees the opponent's last move and comment, comments on the opponent's move, gets its book's passages each turn,
 // and its reply is parsed, retried (--retries, default 1) and forfeited or replaced (--on-fail, default forfeit) as in
@@ -18,7 +18,7 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 const C = require("../hierarchy/council.js");
 const { loadCouncilBook } = require("../hierarchy/books.js");
-const { createClient, Fatal } = require("./run-probe.js");
+const { createClient, loadAliases, upstreamsOf, Fatal } = require("./run-probe.js");
 const { loadChess, loadOpenings, createEngine } = require("./find-positions.js");
 const { parseModel } = require("../probe/prompts.js");
 const B = require("./browser-chess.js");
@@ -52,6 +52,7 @@ function parseArgs(argv) {
     else if (a === "--server") o.server = value().replace(/\/+$/, "");
     else if (a === "--dry-run") o.dryRun = true;
     else if (a === "--take-over") o.takeOver = true;
+    else if (a === "--model-aliases") o.modelAliases = loadAliases(value());
     else if (a === "--no-field-preview") continue;
     else if (a === "--model-prompt") o.modelPrompt = value();
     else if (a === "--retries") { o.retries = count(0); if (o.retries > B.MAX_RETRIES) throw new Fatal(`--retries is at most ${B.MAX_RETRIES}`); }
@@ -299,7 +300,9 @@ async function main(argv, deps = {}) {
   const segment = firstStart ? ["game_resumed", `council:resume:${attemptId}`] : ["game_start", "council:start"];
   await post([event(segment[0], segment[1], state.ply, null, null, { ...config, plies: o.plies, startFen: state.startFen, personas, engine: engine.version || null, codeVersion,
     ...(firstStart ? { resumedAtPly: state.ply, firstCodeVersion: firstStart.codeVersion ?? null, codeChanged: (firstStart.codeVersion ?? null) !== codeVersion } : {}),
-    books: { w: bookInfo(o.books.w), b: bookInfo(o.books.b) },
+    books: { w: bookInfo(o.books.w), b: bookInfo(o.books.b) }, node: process.version,
+    upstreams: await upstreamsOf(client, [o.whiteModel, o.blackModel].filter(m => m && m !== "human")),
+    ...(o.modelAliases ? { modelAliases: o.modelAliases } : {}),
     ...(o.modelPrompt === "browser" ? { browser: Object.fromEntries(Object.entries(pages).map(([s, p]) => [s, { protocol: p.protocol, framework: p.framework,
       systemSha256: p.systemSha256, passageSelection: p.selection, edition: p.edition, groundingVersion: p.groundingVersion }])) } : {}) }),
     ...Object.entries(pages).map(([s, p]) => browserEvent(0, "agent_assigned", `assigned:${s}`, s, { role: s === "w" ? "white" : "black",
@@ -315,11 +318,21 @@ async function main(argv, deps = {}) {
       const spec = kind === "human" ? null : parseModel(side === "w" ? o.whiteModel : o.blackModel);
       // A provider failure is tried once more; rate limits are already waited out by the client.
       const call = async ({ system, user, meta }) => {
-        const payload = { ...spec, system, user, params: PARAMS, maxOutputTokens: MAX_OUTPUT_TOKENS, runId: o.runId, matchId: o.runId, meta: { runId: o.runId, ...meta } };
-        const reply = await client.model(payload).catch(e => {
+        const payload = { ...spec, system, user, params: PARAMS, maxOutputTokens: MAX_OUTPUT_TOKENS, runId: o.runId, matchId: o.runId, meta: { runId: o.runId, ...meta },
+          acceptModels: o.modelAliases?.[`${spec.provider}/${spec.model}`] };
+        // A technical failure (empty, cut off, another model) is not a move the side chose: it is never turned into a
+        // retry note, a forfeit or a random move. The run stops and can be resumed; a substituted model stops it at once.
+        const attempt = async () => {
+          const reply = await client.model(payload);
+          if (!reply.technicalFailure) return reply;
+          const message = `${reply.status}: requested ${spec.model}, returned ${reply.modelId || "no model id"} (call ${reply.callId})`;
+          if (reply.status === "model_mismatch") throw new Fatal(`${message}. If this is the same model under another name, pass --model-aliases.`);
+          throw new Error(message);
+        };
+        const reply = await attempt().catch(e => {
           if (e instanceof Fatal) throw e;
           log(`call failed, trying once more: ${e.message}`);
-          return client.model(payload);
+          return attempt();
         });
         return { requestedModel: spec.model, ...reply };
       };

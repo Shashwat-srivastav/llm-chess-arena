@@ -27,6 +27,7 @@ async function openStore({ url, db }) {
     const headers = { "x-arena-token": (await json("/api/session")).token, "content-type": "application/json" };
     const at = run => `/api/runs/${encodeURIComponent(run)}/events`;
     return {
+      call: async id => { try { return await json(`/api/model-calls/${encodeURIComponent(id)}`, { headers }); } catch { return null; } },
       page: (run, after) => json(`${at(run)}?after=${after}&limit=${PAGE}`, { headers }),
       append: (run, events) => json(at(run), { method: "POST", headers, body: JSON.stringify({ events }) }),
       close() {},
@@ -37,6 +38,7 @@ async function openStore({ url, db }) {
   if (!fs.existsSync(file)) throw new Error("No database file at " + file);
   const store = require("../server/db").openDatabase(file);
   return {
+    call: id => store.getModelCall(id),
     page: (run, after) => store.listEvents(run, after, PAGE),
     append: (run, events) => ({ added: store.appendEvents(run, events) }),
     close: () => store.close(),
@@ -53,7 +55,9 @@ async function readEvents(store, run) {
   }
 }
 
-const isValidChoice = p => p.valid !== false && (p.choice === "A" || p.choice === "B") && typeof p.choseRequested === "boolean";
+// A reply that was a technical failure (callStatus, on events recorded since replies were classified) is not a choice.
+const isValidChoice = p => p.valid !== false && (!p.callStatus || p.callStatus === "ok") &&
+  (p.choice === "A" || p.choice === "B") && typeof p.choseRequested === "boolean";
 
 // One record per itemId. A later event wins, except that an invalid retry never replaces a valid choice.
 function collectItems(events, codebookVersion) {

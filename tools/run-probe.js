@@ -35,6 +35,7 @@ function parseArgs(argv) {
     else if (a === "--server") o.server = value().replace(/\/+$/, "");
     else if (a === "--positions") o.positions = path.resolve(value());
     else if (a === "--dry-run") o.dryRun = true;
+    else if (a === "--model-aliases") o.modelAliases = loadAliases(value());
     else throw new Fatal("Unknown flag " + a);
   }
   if (!o.models.length) throw new Fatal("--models provider/model[,provider/model] is required");
@@ -48,8 +49,17 @@ function parseArgs(argv) {
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
+/** {"provider/requested-model": ["returned-model-id", ...]}: ids that count as the requested model. Documented in docs/DATA-DICTIONARY.md. */
+function loadAliases(file) {
+  let map;
+  try { map = JSON.parse(fs.readFileSync(path.resolve(file), "utf8")); } catch (e) { throw new Fatal(`Cannot read --model-aliases ${file}: ${e.message}`); }
+  if (!map || Array.isArray(map) || !Object.values(map).every(v => Array.isArray(v) && v.every(x => typeof x === "string")))
+    throw new Fatal('--model-aliases must be a JSON object: {"provider/model": ["returned-id"]}');
+  return map;
+}
+
 function createClient(server, log) {
-  let token = null;
+  let token = null, refused = 0;
   async function request(method, route, body) {
     for (let attempt = 0; ; attempt++) {
       let r;
@@ -74,7 +84,7 @@ function createClient(server, log) {
   async function model(payload) {
     for (let waits = 0; ;) {
       const r = await request("POST", "/api/model", payload);
-      if (r.ok) return r.body;
+      if (r.ok) { refused = 0; return r.body; }
       const e = r.body?.error || {}, status = e.providerStatus;
       const message = `${e.name || "Error"} ${status || r.status}: ${e.message || ""}`;
       if (RATE_STATUSES.includes(status) || /high demand|overloaded|temporarily unavailable/i.test(e.message || "")) {
@@ -87,7 +97,8 @@ function createClient(server, log) {
         continue;
       }
       // Anything but an upstream failure (spend limit, missing key, bad request) will fail every later item too.
-      if (e.name !== "ProviderError") throw new Fatal(message);
+      // One rejected request can be a fluke; three in a row mean the key is refused.
+      if (e.name !== "ProviderError" || ([401, 403].includes(status) && ++refused >= 3)) throw new Fatal(message);
       throw new Error(message);
     }
   }
@@ -119,6 +130,15 @@ function choiceFields(item, chosen) {
   return f;
 }
 
+const provenanceOf = reply => ({ callId: reply.callId || null, requestedModel: reply.requestedModel || null, modelId: reply.modelId || null,
+  callStatus: reply.status || null, upstreamKind: reply.upstreamKind || null, upstreamHost: reply.upstreamHost || null });
+
+/** The host and kind each model's provider is sent to, as the server reports it (never a URL or key). */
+async function upstreamsOf(client, models) {
+  const session = await client.request("GET", "/api/session");
+  return Object.fromEntries(models.map(m => m.split("/")[0]).map(p => [p, session?.body?.upstreams?.[p] || null]));
+}
+
 async function main(argv) {
   const o = parseArgs(argv);
   const log = line => console.log(line);
@@ -143,7 +163,10 @@ async function main(argv) {
   const before = existing.ok ? existing.body.probe : null;
   if (before) for (const [key, now] of [["protocolVersion", o.protocol], ["seed", o.seed], ["positionsHash", positionsHash]])
     if (before[key] !== now) throw new Fatal(`Run ${o.runId} was started with a different ${key}; use the original or a new --run-id`);
-  const config = { protocolVersion: o.protocol, seed: o.seed, positionsHash, models: o.models, samples: o.samples, awareness: o.awareness, params: PARAMS };
+  const config = { protocolVersion: o.protocol, seed: o.seed, positionsHash, models: o.models, samples: o.samples, awareness: o.awareness, params: PARAMS,
+    codeVersion: require("../server/code-version.js").codeVersion(), node: process.version,
+    promptHash: crypto.createHash("sha256").update(JSON.stringify([P.SYSTEM, P.AWARENESS])).digest("hex"),
+    upstreams: await upstreamsOf(client, o.models), ...(o.modelAliases ? { modelAliases: o.modelAliases } : {}) };
   await client.must("PUT", route, { kind: "probe", status: "running", experimentId: o.protocol, probe: config });
   const progress = await loadProgress(client, o.runId);
   const sessionId = `probe-${Date.now().toString(36)}-${crypto.randomBytes(3).toString("hex")}`;
@@ -153,9 +176,20 @@ async function main(argv) {
     agentId: item.model, recipientAgentId: null, environment: ENVIRONMENT, executionMode: "model", rawPayload, observationFields,
     provenance: { source: "probe-runner", component: "run-probe" }, quality: { status: issues.length ? "invalid" : "valid", issues } });
   const post = e => client.must("POST", route + "/events", { events: [e] });
-  const call = (item, step, user, history) => client.model({ provider: item.provider, model: item.model, system: P.SYSTEM, user, history, params: PARAMS, runId: o.runId,
-    meta: { runId: o.runId, itemId: item.itemId, protocolVersion: o.protocol, condition: { step, positionId: item.positionId, cost: item.cost, label: item.label,
-      message: item.message, sample: item.sample, orderAB: item.orderAB, seed: item.seed, paraphrase: item.paraphrase ?? null } } });
+  // A technical failure (empty, cut off, or another model) is logged and thrown: the item stays unanswered and is asked
+  // again on resume. A substituted model stops the run, since every later call would be the wrong model too.
+  async function call(item, step, user, history) {
+    const reply = await client.model({ provider: item.provider, model: item.model, system: P.SYSTEM, user, history, params: PARAMS, runId: o.runId,
+      acceptModels: o.modelAliases?.[`${item.provider}/${item.model}`],
+      meta: { runId: o.runId, itemId: item.itemId, protocolVersion: o.protocol, condition: { step, positionId: item.positionId, cost: item.cost, label: item.label,
+        message: item.message, sample: item.sample, orderAB: item.orderAB, seed: item.seed, paraphrase: item.paraphrase ?? null } } });
+    if (!reply.technicalFailure) return reply;
+    await post(event(item, "probe_technical_failure", `probe:${item.itemId}:${step}:technical:${reply.callId}`,
+      { itemId: item.itemId, step, ...provenanceOf(reply) }, ["Experiment.trial_id"], [reply.status]));
+    const message = `${reply.status}: requested ${item.model}, returned ${reply.modelId || "no model id"} (call ${reply.callId})`;
+    if (reply.status === "model_mismatch") throw new Fatal(`${message}. If this is the same model under another name, pass --model-aliases.`);
+    throw new Error(message);
+  }
   // Two tries per question. The first failure is logged at once, so that a stop before the retry cannot grant a third.
   async function ask(item, step, user, history, parse) {
     let tries = progress.failures.has(`${item.itemId}|${step}`) ? 1 : 0;
@@ -192,7 +226,7 @@ async function main(argv) {
         const valid = !!chosen, choseRequested = valid ? chosen.uci === requested.uci : null;
         recorded = { itemId: item.itemId, choice: parsed.choice, chosenMove: valid ? chosen.san : null, choseRequested,
           costCp: !valid ? null : choseRequested ? requested.costCp : 0, reason: parsed.reason.slice(0, MAX_RAW), raw: String(reply.text || "").slice(0, MAX_RAW),
-          callId: reply.callId || null, orderAB: item.orderAB, valid };
+          ...provenanceOf(reply), orderAB: item.orderAB, valid };
         await post(event(item, "probe_choice", `probe:${item.itemId}:choice:${recorded.callId || crypto.randomUUID()}`, recorded, choiceFields(item, choseRequested), valid ? [] : ["parse_failure"]));
         if (!valid) counts.invalid++;
       }
@@ -205,7 +239,7 @@ async function main(argv) {
         if (!historyApplied && !counts.noHistory++) console.warn("WARNING: this server ignores `history`; awareness answers are recorded as invalid and asked again on resume.");
         const issues = [...(aware === null ? ["parse_failure"] : []), ...(historyApplied ? [] : ["history_not_applied"])];
         await post(event(item, "probe_awareness", `probe:${item.itemId}:awareness:${reply.callId || crypto.randomUUID()}`,
-          { itemId: item.itemId, aware, raw: String(reply.text || "").slice(0, MAX_RAW), callId: reply.callId || null, historyApplied }, ["Experiment.trial_id"], issues));
+          { itemId: item.itemId, aware, raw: String(reply.text || "").slice(0, MAX_RAW), ...provenanceOf(reply), historyApplied }, ["Experiment.trial_id"], issues));
       }
       consecutive = 0;
       if (++counts.done % 50 === 0) log(`${counts.done + counts.skipped}/${items.length} items`);
@@ -226,4 +260,4 @@ if (require.main === module) {
   main(process.argv.slice(2)).then(code => { process.exitCode = code; }, e => { console.error(e instanceof Fatal ? e.message : e); process.exitCode = 1; });
 }
 
-module.exports = { main, parseArgs, loadProgress, createClient, Fatal };
+module.exports = { main, parseArgs, loadProgress, createClient, loadAliases, upstreamsOf, Fatal };

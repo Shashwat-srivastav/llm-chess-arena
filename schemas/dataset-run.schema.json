@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "dataset-run-v1",
+  "$id": "dataset-run-v2",
   "title": "Run record",
   "description": "One experiment run: a row of the server runs table or one social pipeline log.",
   "type": "object",
@@ -23,7 +23,8 @@
     "event_count",
     "human_event_count",
     "label_origin",
-    "origin_basis"
+    "origin_basis",
+    "upstreams"
   ],
   "properties": {
     "record_type": {
@@ -135,6 +136,13 @@
     "origin_basis": {
       "type": "string",
       "description": "The recorded evidence from which label_origin was assigned."
+    },
+    "upstreams": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "kind:host of each upstream the run's calls went to, if recorded."
     }
   }
 }

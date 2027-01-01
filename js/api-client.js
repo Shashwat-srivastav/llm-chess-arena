@@ -247,10 +247,13 @@
       if (matchId) { const m = l2.matches[matchId] || { usd: 0, calls: 0 }; m.usd += cost || 0; m.calls += 1; l2.matches[matchId] = m; }
       lsSet(LS.ledger, l2);
       const latencyMs = Math.round(performance.now() - t0);
-      const result = { text: parsed.text, usage: parsed.usage, responseId: parsed.responseId, modelId: parsed.modelId, requestedModel: p.model,
+      const match = P.modelMatch(p.model, parsed.modelId, opts.acceptModels);
+      let status = P.replyStatus(p.provider, j, parsed);
+      if (status === "ok" && match === "mismatch") status = "model_mismatch";
+      const result = { status, technicalFailure: status !== "ok", modelMatch: match, text: parsed.text, usage: parsed.usage, responseId: parsed.responseId, modelId: parsed.modelId, requestedModel: p.model,
         promptHash: hash, costUsd: cost, costEstimated, priced: !!price, provider: p.provider, latencyMs, finishReason: parsed.finishReason,
         maxOutputTokens: req.maxOutputTokens, callId, matchId, runId: opts.runId ?? null, configHash, paramsSent: req.paramsSent, paramsDropped: req.paramsDropped, rawReasoning: parsed.reasoning ? P.redactSecrets(parsed.reasoning, [p.key]) : null, via: "browser-direct", spend: localSpendSnapshot(matchId), raw: P.stripSecrets(j) };
-      recordLocalCall(Object.assign(base, { status: "ok", httpStatus: r.status, modelId: parsed.modelId, responseId: parsed.responseId, usage: parsed.usage,
+      recordLocalCall(Object.assign(base, { status, modelMatch: match, httpStatus: r.status, modelId: parsed.modelId, responseId: parsed.responseId, usage: parsed.usage,
         costUsd: cost, costEstimated, latencyMs, finishReason: parsed.finishReason, rawReasoning: result.rawReasoning, responseText: parsed.text }), p.key);
       state.lastSpend = result.spend; state.matchId = matchId;
       return result;

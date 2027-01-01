@@ -1,0 +1,273 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "dataset-call-v1",
+  "title": "Model call record",
+  "description": "One request to a model, failed ones included.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "record_type",
+    "run_uid",
+    "call_uid",
+    "call_id",
+    "match_id",
+    "provider",
+    "requested_model",
+    "returned_model",
+    "model_match",
+    "status",
+    "recorded_status",
+    "upstream_kind",
+    "upstream_host",
+    "http_status",
+    "finish_reason",
+    "error",
+    "prompt_hash",
+    "config_hash",
+    "request_json",
+    "params_sent_json",
+    "settings_json",
+    "meta_json",
+    "response_text",
+    "raw_response",
+    "input_tokens",
+    "output_tokens",
+    "cost_usd",
+    "cost_estimated",
+    "price_basis",
+    "latency_ms",
+    "app_commit",
+    "created_at",
+    "label_origin",
+    "origin_basis"
+  ],
+  "properties": {
+    "record_type": {
+      "const": "call",
+      "description": "Record type."
+    },
+    "run_uid": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Run, or null for a call that belongs to no exported run."
+    },
+    "call_uid": {
+      "type": "string",
+      "description": "Stable call ID: 'call-' + hash of the call ID."
+    },
+    "call_id": {
+      "type": "string",
+      "description": "Call ID as recorded."
+    },
+    "match_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Match, if recorded."
+    },
+    "provider": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Provider asked."
+    },
+    "requested_model": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Model asked for."
+    },
+    "returned_model": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Model id the provider named."
+    },
+    "model_match": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "How the returned id relates to the requested one."
+    },
+    "status": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Call status; only ok is a model's reply."
+    },
+    "recorded_status": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Status as stored."
+    },
+    "upstream_kind": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "mock, local, official or other_host."
+    },
+    "upstream_host": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Host only, never a URL."
+    },
+    "http_status": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "description": "HTTP status."
+    },
+    "finish_reason": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Provider's finish reason."
+    },
+    "error": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Redacted error text."
+    },
+    "prompt_hash": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "SHA-256 of the prompt."
+    },
+    "config_hash": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "SHA-256 of everything chosen about the request."
+    },
+    "request_json": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "System, history and user text sent."
+    },
+    "params_sent_json": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Sampling parameters sent."
+    },
+    "settings_json": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Output cap, reasoning setting, Node version and accepted aliases."
+    },
+    "meta_json": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Caller's condition record."
+    },
+    "response_text": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Extracted reply text."
+    },
+    "raw_response": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Provider response body, size-capped, configured keys removed."
+    },
+    "input_tokens": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "description": "Input tokens."
+    },
+    "output_tokens": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "description": "Output tokens."
+    },
+    "cost_usd": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "description": "Cost from the price table."
+    },
+    "cost_estimated": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "description": "1 when the cost is an estimate."
+    },
+    "price_basis": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "priced, zero or unpriced."
+    },
+    "latency_ms": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "description": "Latency."
+    },
+    "app_commit": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Code version."
+    },
+    "created_at": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Request start time."
+    },
+    "label_origin": {
+      "enum": [
+        "human",
+        "machine",
+        "synthetic"
+      ],
+      "description": "synthetic for a mock upstream."
+    },
+    "origin_basis": {
+      "type": "string",
+      "description": "Why that origin."
+    }
+  }
+}

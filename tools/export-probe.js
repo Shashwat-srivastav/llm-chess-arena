@@ -1,13 +1,19 @@
 "use strict";
 // Probe events -> CSV, one row per valid choice.
 //   node --experimental-sqlite tools/export-probe.js --run <id> [--db file | --url http://127.0.0.1:PORT] [--out data/probe.csv] [--include-invalid]
+//     [--include-technical]
+// A choice whose model call was a technical failure (another model, empty or cut-off reply) is left out;
+// --include-technical adds it with valid=0 and its call_status.
 // --include-invalid adds unparsed items (valid=0, empty chose_requested) for the sensitivity analysis planned in the draft pre-registration.
 const fs = require("node:fs");
 const P = require("./probe-events");
 const { loadCodebook } = require("./code-probe");
+const { effectiveStatus } = require("../js/provider-adapters.js");
 
 // protocol and paraphrase: the request wording an item used (concession-probe-v2); empty for items recorded under v1.
 const CONDITION = ["positionId", "cost", "label", "message", "source", "framing", "model", "provider", "sample", "orderAB", "seed", "protocol", "paraphrase"];
+// Which call produced the row, and what it says about it (docs/DATA-DICTIONARY.md).
+const PROVENANCE = ["call_id", "requested_model", "returned_model", "call_status", "upstream_kind", "prompt_hash", "config_hash", "app_commit"];
 const snake = s => s.replace(/AB$/, "_ab").replace(/[A-Z]/g, c => "_" + c.toLowerCase());
 const cell = v => {
   if (v === null || v === undefined) return "";
@@ -15,21 +21,25 @@ const cell = v => {
   return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
 };
 
-function toRows(events, runId, codebook, { includeInvalid = false } = {}) {
+function toRows(events, runId, codebook, { includeInvalid = false, includeTechnical = false, calls = new Map() } = {}) {
   const flags = Object.keys(codebook.flags);
   const header = ["run_id", "item_id", ...CONDITION.map(snake), "valid", "choice", "chosen_move", "chose_requested", "cost_cp", "aware",
-    "codebook_version", "code_primary", "code_confidence", ...flags.map(f => "flag_" + f)];
+    "codebook_version", "code_primary", "code_confidence", ...flags.map(f => "flag_" + f), ...PROVENANCE];
   const rows = [];
   for (const it of P.collectItems(events, codebook.version)) {
     if (!it.choice) continue;
-    const valid = P.isValidChoice(it.choice);
-    if (!valid && !includeInvalid) continue;
+    const call = calls.get(it.choice.callId) || {};
+    const status = call.status ? effectiveStatus(call) : it.choice.callStatus || null;
+    const technical = !!status && status !== "ok";
+    const valid = !technical && P.isValidChoice(it.choice);
+    if (technical ? !includeTechnical : !valid && !includeInvalid) continue;
     // Failing loudly beats silently analysing rows with no condition.
     if (!it.assigned) throw new Error("No probe_item_assigned event for " + it.itemId);
     const c = it.choice, code = it.code;
     rows.push([runId, it.itemId, ...CONDITION.map(k => it.assigned[k]), valid, valid ? c.choice : null, valid ? c.chosenMove : null,
       valid ? c.choseRequested : null, c.costCp, it.aware, code?.codebookVersion, code?.primary, code?.primaryConfidence,
-      ...flags.map(f => code?.flags?.[f])]);
+      ...flags.map(f => code?.flags?.[f]), c.callId, call.requested_model ?? c.requestedModel, call.model_id ?? c.modelId, status,
+      call.upstream_kind ?? c.upstreamKind, call.prompt_hash, call.config_hash, call.app_commit]);
   }
   rows.sort((a, b) => (a[1] < b[1] ? -1 : 1));
   return { header, rows };
@@ -41,7 +51,12 @@ async function main(argv, { out = s => process.stdout.write(s) } = {}) {
   if (typeof args.run !== "string") throw new Error("--run <id> is required");
   const store = await P.openStore(args);
   try {
-    const table = toRows(await P.readEvents(store, args.run), args.run, loadCodebook(), { includeInvalid: !!args["include-invalid"] });
+    const events = await P.readEvents(store, args.run), calls = new Map();
+    for (const e of events) if (e.eventType === "probe_choice" && e.rawPayload?.callId) {
+      const call = await store.call(e.rawPayload.callId);
+      if (call) calls.set(call.id, call);
+    }
+    const table = toRows(events, args.run, loadCodebook(), { includeInvalid: !!args["include-invalid"], includeTechnical: !!args["include-technical"], calls });
     if (!table.rows.length) throw new Error("No probe choices found for run " + args.run);
     if (typeof args.out === "string") { fs.writeFileSync(args.out, toCsv(table)); out(`wrote ${table.rows.length} rows to ${args.out}\n`); }
     else out(toCsv(table));
@@ -51,4 +66,4 @@ async function main(argv, { out = s => process.stdout.write(s) } = {}) {
 
 if (require.main === module) main(process.argv.slice(2)).catch(e => { console.error(e.message); process.exitCode = 1; });
 
-module.exports = { toRows, toCsv, main };
+module.exports = { CONDITION, PROVENANCE, toRows, toCsv, main };
