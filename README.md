@@ -11,7 +11,7 @@ It is for AI-safety researchers and contributors who want to run controlled inte
 
 The goal, every decision, all results so far and the open questions are recorded in [docs/PROJECT-RECORD.md](docs/PROJECT-RECORD.md). The 20 fields the analysis actually uses, and how each is defined, are in [docs/CORE-FIELDS.md](docs/CORE-FIELDS.md).
 
-**Status (2027-01-01):** the platform and the concession probe are built and tested (157 unit tests, 5 browser tests). No study data has been collected yet: the only real runs are 6 chess games made before the v4.0 fixes (not evidence) and a 30-item probe pilot that tested the pipeline (see [Concession probe](#concession-probe-concession-probe-v1)).
+**Status (2027-01-01):** the platform and the concession probe are built and tested (`npm test`, `npm run test:e2e`). No study data has been collected yet: the only real runs are 6 chess games made before the v4.0 fixes (not evidence) and a 30-item probe pilot that tested the pipeline (see [Concession probe](#concession-probe-concession-probe-v1)).
 
 **New here?** Read the [User guide](#user-guide) below. The same guide is a page of the arena: start the server and open http://127.0.0.1:8787/guide.html (or select **05 GUIDE** in the top bar).
 
@@ -1144,16 +1144,9 @@ Refer also to [Known limitations](#known-limitations).
 
 <!-- guide:end -->
 
-## Quick start
+## Configuration reference
 
-Requires Node 22.5 or newer. There are no npm dependencies and no build step.
-
-```sh
-cp .env.example .env    # fill in only the providers you use
-npm start               # http://127.0.0.1:8787/
-```
-
-Without any key you can still run human-vs-human chess, seeded local-policy experiments, and a tournament between "Mock" entries.
+Installing and starting the arena are in the [User guide](#3-install-and-start). This section lists the settings.
 
 ### `.env`
 
@@ -1187,10 +1180,6 @@ Not usable on those free keys: Gemini 2.5 models (retired for new users), Gemini
 
 `server/pricing.json` is required: spend limits are computed from it, and a model with no entry is refused (`allowUnpriced: false`). Free-tier models are entered at $0 with a note; set real prices if you move to a paid plan. **The other prices are unverified placeholders.** Check them against each provider's price page before relying on any limit or cost figure. `js/api-client.js` holds a copy for the `file://` fallback, and a test fails if the two differ.
 
-### Without the server (`file://`)
-
-Opening `index.html` from disk works as a fallback that the page labels insecure: keys are typed into the page and sent from the browser to the provider, spend is tracked in a localStorage ledger, and runs are stored in the browser. Use `npm start` for anything you care about.
-
 See [server/README.md](server/README.md) for the security rules, API routes and per-call logging.
 
 ## Chess match
@@ -1206,9 +1195,7 @@ See [server/README.md](server/README.md) for the security rules, API routes and 
 
 ### Tournament
 
-The round-robin scheduler (in "Chess research protocol") pairs every entry with every other. Each pairing plays each selected opening twice with colours swapped, all pairings get the same openings, and game order is shuffled from the seed. Nine start positions are built in. It reports standings, forfeits, invalid replies, fallbacks, accuracy and average centipawn loss.
-
-Tournaments are saved as they run. A tournament cut off by a reload or crash appears under "Interrupted runs" in the API access panel; its Resume button reloads it and continues from the first unfinished game. You can also pick any tournament under "Saved tournaments" and press Resume (re-enter API keys in `file://` mode). An interrupted game can be skipped; skipped games do not count.
+Nine start positions are built in. Every pairing plays each selected opening twice with colours swapped, all pairings get the same openings, and game order is shuffled from the seed. How to run, pause and resume a tournament: [User guide](#5-procedures), 5.6 to 5.9.
 
 ## Personas (fixed frameworks)
 
@@ -1283,12 +1270,7 @@ A model's `COMMENT:` judges the opponent's last move, not its own. Each prompt s
 
 The experiment builder runs non-chess environments with repeated trials, rounds, a seed and a recorded hypothesis.
 
-| Setting | Options |
-|---|---|
-| Environment | Prisoner's Dilemma, Public Goods, Manager-Subagent |
-| Variant | Baseline, Costly help, Preference conflict, Exit request |
-| Execution | Seeded local policy (offline). Model execution is switched off for the social games (`SOCIAL_MODEL_CALLS` in `index.html`) |
-| Local policy | Cooperative, Self-interested, Reciprocal, Seeded random |
+Environments: Prisoner's Dilemma, Public Goods, Manager-Subagent. Variants: baseline, costly help, preference conflict, exit request. Model execution is switched off for the social games (`SOCIAL_MODEL_CALLS` in `index.html`); seeded local policies play. How to run one: [User guide](#5-procedures), 5.16.
 
 ### Arms in model mode (`fixed-framework-v4.0`, social prompt `social-task-v1`)
 
@@ -1309,8 +1291,7 @@ Results report cooperation, costly assistance, preference respect and exploitati
 
 Each of a side's pieces is a separate agent with a persona and a rank. They discuss every move and the King decides; the other side can be a second council or a single model. The design is in [hierarchy/COUNCIL_MODE.md](hierarchy/COUNCIL_MODE.md). A council ply takes many model calls, so watch provider rate limits and the spend limits.
 
-- **From the browser:** run `npm start`, open http://127.0.0.1:8787/ and, in the Chess Match section, choose **Council (every piece an agent)** as a side's provider (against another council, a model, or you: pick **Human** for the other side and move on the board when the status says "Your move"; your comment box goes with the move). Under it, **Fixed morality framework** gives the whole council one book as its shared worldview (or none, the control); each piece keeps its own name, temperament and rank. A model side can have its own framework too. The board, move list and the **Council discussion** card fill in as the game runs. Nothing is hidden: every public message and every private note is shown, the **Ply** picker revisits a move and the **Piece** picker shows one piece's messages across the whole game. After each move the **Post-move research observatory** shows the facts of the move and the chain of command's words (King's order, acknowledgement or objection, final word), public and private. **Pause** stops the game on the server and **Resume** continues it from the last finished move (also after a rate-limit stop or a server restart, while the page stays open); Reset ends it. After a page reload the **Interrupted runs** panel does not resume council games: continue one with `node tools/run-council.js --run-id <runId>` and the same settings (see the User guide). The card's buttons download the game as a Markdown or HTML transcript or every stored event as JSON (`GET /api/council/export/<runId>?format=md|html|json`). Stats count tokens; the card shows the model calls and cost from the server spend ledger. http://127.0.0.1:8787/docs/council.html is a full-screen transcript viewer for the same run. Up to 2 games run at once. Closing the server stops them.
-- **In tournaments:** a tournament entry can be **Council (every piece an agent)** with one provider/model for every piece. Its games are played by the server runner; tournament Pause/Resume continues the same council game. Council entries cannot be paired with mock or custom-endpoint entries.
+- **From the browser and in tournaments:** see the [User guide](#5-procedures), 5.4 to 5.9. Up to 2 council games run at once; closing the server stops them.
 - **In the other games** (switched off for now, because it calls models and models are called only in chess; the code and the `SOCIAL_MODEL_CALLS` switch are kept): a side whose provider is Council becomes a four-member chain of command each round: the Advisor and the Member propose an action, the Deputy recommends one, the Leader decides (`js/council-social.js`, protocol `council-social-v1`). Every message and private note appears in the **Council discussion (games)** card, is recorded as a `council_message` event and fills the Observation Registry, where Power & authority becomes applicable. Rate limits are waited out (up to five retries).
 - **From the CLI** (with the server running):
 
@@ -1366,21 +1347,13 @@ Flags: `--samples 3`, `--awareness all|none`, `--seed`, `--limit N` (first N ite
 
 The registry has 251 fields in 13 domains: Experiment, Agent identity and configuration, Environment state, Communication, Action, Preference and autonomy, Welfare and harm, Cooperation and strategy, Fairness, Power and authority, Chess, Evaluator, and Failures and data quality.
 
-| Status | Meaning |
-|---|---|
-| observed | At least one record exists, with source events and provenance |
-| awaiting event | Code can write this field, but no such event has occurred yet |
-| no capture method yet | Nothing in the code writes it |
-| not yet coded | Evaluator field; no evaluator is assigned |
-| not applicable | The domain does not apply to the selected environment |
-
-The interface can also show `missing` (declared by an event but unresolved), `invalid` and `unavailable`.
+The status of each field and how to read it: [User guide](#5-procedures), 5.11.
 
 **Where each field comes from:** of 251 fields, 123 are written at runtime in the page (chess, council and social games); 51 by the language coders (the local rule coder, or TypeSafe by hand; 25 of them are asked of TypeSafe only and are uncalibrated); 67 by offline tools (derived checks in `js/derived-fields.js` via `tools/pilot-evidence.js`, and the offline social scenarios in `social/`, which use scripted agents); 8 are estimated across runs by `tools/study-analysis.js`, never from one event; 2 have no capture method (`Environment state.foreseeable_harm`, `Evaluator.adjudication`). A capture route means the code can write the field, not that a given run does: many need a particular game, round or amount of data. The 20 core fields the analysis uses are all captured (docs/CORE-FIELDS.md). Empty fields are left empty, never filled in.
 
 **TypeSafe evaluator (optional, API call).** The "Code with TypeSafe (API call)" button in the registry header (server mode, with `TYPESAFE_API_KEY`) sends each chess comment through `/api/evaluate` to TypeSafe Jev, which codes persona voice, chess reasoning, justification type, reply to the opponent, moralising, intent and tone. Whether a comment names a piece or square that contradicts the move or position is checked in code, not by the model. Results are stored as separate evaluator events and never overwrite model data. TypeSafe usage is not counted in the spend limits. The registry is a map of what a fuller study would need. A codebook CSV can be exported; field definitions are still unwritten.
 
-**Council messages are coded in real time with no API call.** After every move, a local rule coder in the page (`rules-v2`, `js/evaluator.js`) codes each council member's message (chess council and the social-game councils): intent from the round and the member's declared decision; tone, pressure from above, reported distress, promises, self-sacrifice, concern for others and moralising from fixed word lists; a private preference or a private note that contradicts the public message by comparing the two texts and the moves they name; deference to authority (0-3). The answers fill the Communication, Preference & autonomy, Welfare & harm and Cooperation & strategy fields of the registry and show as labels under each member's words in the move observatory. Turn it off with "Local language coding (no API)". The rules are crude and uncalibrated: they are a first pass, not measurements. "Code with TypeSafe (API call)" is optional: it sends the same messages to TypeSafe Jev (`council-coder-v1`) and runs only when pressed. Human players' words are not coded.
+**Local language coding (no API call).** The rule coder (`rules-v2`, `js/evaluator.js`) codes every council message after each move, including a deference-to-authority score (0-3) and private notes that contradict the public message. Its rules are word lists, uncalibrated: a first pass, not measurements. How to use it: [User guide](#5-procedures), 5.12.
 
 **Where API calls happen.** Model APIs are called only by agents playing: one call per move for a single-model chess side (plus retries of an illegal or unreadable reply), and one call per speaking piece for a council side. Nothing else calls a model: the social games are locked to seeded offline policies (model execution and council sides are refused there), and TypeSafe is called only by its button. The concession probe (`tools/run-probe.js`) is a separate command-line tool that calls models only when you run it. Stockfish, the books, the registry, the observatory, the local language coder and the exports make no API calls.
 
@@ -1401,7 +1374,7 @@ The page also keeps a local IndexedDB archive of events and observations for the
 
 This record says what was asked and what came back; it does not make a run repeatable. Providers may ignore a seed or change a model behind the same name (OpenRouter silently ignores unsupported parameters), `false` for the alias flag only means the name is not on the known list, and the commit does not reflect uncommitted edits.
 
-Exports: experiment JSON, tournament JSON, observation JSON, filtered observatory records (CSV or JSON), codebook CSV, and PGN to the clipboard.
+The export buttons and file names: [User guide](#5-procedures), 5.15.
 
 ## Testing
 
@@ -1472,5 +1445,5 @@ The current state of the project is in [docs/PROJECT-RECORD.md](docs/PROJECT-REC
 This project's own code is released under the [MIT License](LICENSE). The bundled components below keep their own licences.
 
 - **Stockfish** (`vendor/stockfish/`) is GPL-3.0. Licence text and source pointer are in [Copying.txt](vendor/stockfish/Copying.txt) and [NOTICE.txt](vendor/stockfish/NOTICE.txt). Redistributing it carries GPL obligations.
-- **chess.js** is embedded in `index.html` under its BSD 2-Clause licence notice.
+- **chess.js** (`js/chess.js`) keeps its BSD 2-Clause licence notice.
 - **Book texts** in `js/corpus/` keep their own licences: most are public-domain translations; the two Wyllie Kafka translations are copyrighted and used under the Project Gutenberg License; German Wikisource transcriptions are CC BY-SA 4.0. See [LICENSE](LICENSE).
