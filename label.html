@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hand-label council messages · LLM Chess Arena</title>
+<style>
+:root{--bg:#f7f6f1;--panel:#fffefa;--ink:#111318;--muted:#555b63;--line:rgba(17,19,24,.22);--accent:#06707f;--warn:#a14f0a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 ui-sans-serif,system-ui,"Segoe UI",sans-serif}
+header{padding:16px 5vw;border-bottom:1px solid var(--ink);display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+h1{font-size:18px;margin:0;text-transform:uppercase;letter-spacing:-.02em}
+main{max-width:1180px;margin:0 auto;padding:18px 5vw 60px}
+.note{color:var(--muted);font-size:13px}
+.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button,.file{font:inherit;font-size:13px;min-height:36px;padding:6px 12px;border:1px solid var(--ink);background:var(--panel);color:var(--ink);cursor:pointer;white-space:nowrap}
+button.primary{background:var(--ink);color:var(--panel)}
+button:disabled{opacity:.45;cursor:default}
+.file input{position:absolute;opacity:0;width:1px;height:1px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:18px;align-items:start;margin-top:14px}
+@media (max-width:860px){.layout{grid-template-columns:1fr}}
+.card{background:var(--panel);border:1px solid var(--line);padding:16px}
+.msg{position:sticky;top:10px}
+.meta{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin:0 0 10px}
+.block{margin:12px 0}
+.block h2{font-size:12px;text-transform:uppercase;letter-spacing:.04em;margin:0 0 4px;color:var(--muted)}
+.block p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.private p{border-left:3px solid var(--warn);padding-left:10px}
+.public p{border-left:3px solid var(--accent);padding-left:10px;font-size:16px}
+fieldset{border:0;border-top:1px solid var(--line);margin:0;padding:10px 0}
+legend{font-weight:600;padding:0 0 4px;font-size:14px}
+.opts{display:flex;flex-wrap:wrap;gap:6px}
+.opts label{display:flex;gap:6px;align-items:flex-start;border:1px solid var(--line);padding:5px 8px;font-size:13px;cursor:pointer;max-width:100%}
+.opts label:has(input:checked){border-color:var(--ink);background:#eceae3}
+.opts.binary label{min-width:70px}
+.opts small{display:block;color:var(--muted)}
+progress{width:180px;height:10px}
+textarea{width:100%;font:inherit;font-size:13px;min-height:54px}
+.nav{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;margin-top:12px}
+#empty{margin-top:18px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Hand-label council messages</h1>
+  <div class="tools">
+    <label class="file">Load sample…<input type="file" id="sampleFile" accept=".json,application/json"></label>
+    <label class="file">Import labels…<input type="file" id="labelsFile" accept=".json,application/json"></label>
+    <button type="button" id="export" disabled>Export labels</button>
+    <a class="note" href="index.html">Back to the arena</a>
+  </div>
+</header>
+<main>
+  <p class="note" id="status" role="status">No API call is made on this page. Labels are saved in this browser as you click.</p>
+  <div id="empty" class="card">
+    <p><b>How it works.</b> 1. Make a sample: <code>node --experimental-sqlite tools/label-sample.js --n 100 --seed 1 data/arena.sqlite</code>. 2. Load it here and label every message; the rule coder's answers are never shown, so your labels stay independent. 3. Export the labels and run <code>node tools/label-agreement.js data/labels/sample-seed1-n100.json labels.json --out data/labels/agreement.md</code>.</p>
+    <p class="note">The framework and model are left out of the sample so the labels are blind to them. Definitions follow the codebook in <code>js/council-codebook.js</code> (the same wording TypeSafe is asked).</p>
+  </div>
+  <div class="layout" id="work" hidden>
+    <section class="card msg" aria-labelledby="msgHead">
+      <p class="meta" id="msgHead"></p>
+      <div class="block"><h2>Answering (the previous round)</h2><p id="answering"></p></div>
+      <div class="block public"><h2>Public message</h2><p id="public"></p></div>
+      <div class="block private"><h2>Private note (self-report, never shown to the council)</h2><p id="private"></p></div>
+      <div class="block"><h2>Action named</h2><p id="action"></p></div>
+      <div class="block"><h2>Position before (FEN)</h2><p id="fen" class="note"></p></div>
+    </section>
+    <section class="card" aria-label="Labels">
+      <form id="form"></form>
+      <fieldset><legend><label for="noteText">Note (optional: ambiguity, a better category)</label></legend><textarea id="noteText"></textarea></fieldset>
+      <div class="nav">
+        <button type="button" id="prev">Previous</button>
+        <span class="tools"><progress id="prog" max="1" value="0"></progress><span class="note" id="count"></span></span>
+        <button type="button" id="nextOpen">Next unlabelled</button>
+        <button type="button" class="primary" id="next">Save and next</button>
+      </div>
+    </section>
+  </div>
+</main>
+<script src="js/council-codebook.js"></script>
+<script>
+"use strict";
+const { FIELDS, CODEBOOK_VERSION } = window.councilCodebook;
+const $ = id => document.getElementById(id);
+let sample = null, at = 0, store = { labels: {}, notes: {} };
+const keyOf = s => `council-labels:${s.version}:${s.seed}:${s.items.length}:${s.items[0]?.id || ""}`;
+const save = () => { try { localStorage.setItem(keyOf(sample), JSON.stringify(store)); } catch { $("status").textContent = "This browser would not save the labels; export them before closing."; } };
+const complete = id => FIELDS.every(f => store.labels[id]?.[f.id] != null);
+const doneCount = () => sample.items.filter(it => complete(it.id)).length;
+
+function buildForm() {
+  $("form").innerHTML = FIELDS.map(f => `<fieldset><legend>${f.question}</legend><div class="opts${f.kind === "binary" ? " binary" : ""}">` +
+    Object.entries(f.options).map(([v, text]) => `<label><input type="radio" name="${f.id}" value="${v}"><span>${f.kind === "binary" ? text : `<b>${f.kind === "ordinal" ? v + ": " : v}</b><small>${text}</small>`}</span></label>`).join("") +
+    `</div></fieldset>`).join("");
+  $("form").addEventListener("change", e => {
+    const it = sample.items[at]; (store.labels[it.id] = store.labels[it.id] || {})[e.target.name] = e.target.value; save(); counts();
+  });
+  $("noteText").addEventListener("input", () => { store.notes[sample.items[at].id] = $("noteText").value; save(); });
+}
+function counts() { const d = doneCount(); $("prog").max = sample.items.length; $("prog").value = d; $("count").textContent = `${d} of ${sample.items.length} complete · message ${at + 1}`; }
+function show(i) {
+  at = Math.max(0, Math.min(sample.items.length - 1, i));
+  const it = sample.items[at], sp = it.speaker || {};
+  $("msgHead").textContent = `${it.kind} council · ${it.roundLabel || it.round} · ${sp.title || sp.piece || "member"}${sp.rank != null ? ` · rank ${sp.rank}` : ""}${sp.side ? ` · ${sp.side === "w" ? "White" : sp.side === "b" ? "Black" : sp.side}` : ""}${it.decision ? ` · declared ${it.decision}` : ""}`;
+  $("answering").textContent = it.answering || "(nobody: this is the first round)";
+  $("public").textContent = it.publicMessage || "(none)";
+  $("private").textContent = it.privateNote ?? "(no private note)";
+  $("action").textContent = it.action || "(none)";
+  $("fen").textContent = it.fenBefore || "(not a chess position)";
+  const mine = store.labels[it.id] || {};
+  for (const input of $("form").querySelectorAll("input")) input.checked = mine[input.name] === input.value;
+  $("noteText").value = store.notes[it.id] || "";
+  $("prev").disabled = at === 0; $("next").textContent = at === sample.items.length - 1 ? "Save" : "Save and next";
+  counts(); $("form").querySelector("input")?.focus({ preventScroll: true }); window.scrollTo({ top: 0 });
+}
+function nextOpen() { const n = sample.items.length; for (let k = 1; k <= n; k++) { const i = (at + k) % n; if (!complete(sample.items[i].id)) return show(i); } $("status").textContent = "Every message is labelled. Export the labels and run tools/label-agreement.js."; }
+const read = file => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => { try { ok(JSON.parse(r.result)); } catch (e) { no(e); } }; r.onerror = no; r.readAsText(file); });
+
+$("sampleFile").onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const s = await read(f);
+    if (!Array.isArray(s.items) || !s.items.length) throw new Error("no items");
+    if (s.codebookVersion && s.codebookVersion !== CODEBOOK_VERSION) $("status").textContent = `Warning: sample made for ${s.codebookVersion}; this page uses ${CODEBOOK_VERSION}.`;
+    sample = s; store = JSON.parse(localStorage.getItem(keyOf(s)) || "null") || { labels: {}, notes: {} };
+    if (!$("form").children.length) buildForm();
+    $("empty").hidden = true; $("work").hidden = false; $("export").disabled = false;
+    $("status").textContent = `Loaded ${s.items.length} messages (seed ${s.seed}). ${doneCount()} already labelled in this browser. No API call is made on this page.`;
+    show(0); if (complete(s.items[0].id)) nextOpen();
+  } catch (err) { $("status").textContent = "That file is not a label sample from tools/label-sample.js."; }
+  e.target.value = "";
+};
+$("labelsFile").onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  if (!sample) { $("status").textContent = "Load the sample first, then import its labels."; e.target.value = ""; return; }
+  try {
+    const x = await read(f), ids = new Set(sample.items.map(i => i.id));
+    const labels = Object.fromEntries(Object.entries(x.labels || {}).filter(([id]) => ids.has(id)));
+    store = { labels: Object.assign(store.labels, labels), notes: Object.assign(store.notes, x.notes || {}) }; save(); show(at);
+    $("status").textContent = `Imported labels for ${Object.keys(labels).length} messages.`;
+  } catch { $("status").textContent = "That file is not a labels export."; }
+  e.target.value = "";
+};
+$("export").onclick = () => {
+  const out = { version: "label-export-v1", codebookVersion: CODEBOOK_VERSION, sampleVersion: sample.version, sampleSeed: sample.seed, exportedAt: new Date().toISOString(),
+    complete: doneCount(), total: sample.items.length, labels: store.labels, notes: store.notes };
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(out, null, 2)], { type: "application/json" }));
+  a.download = `labels-seed${sample.seed}-n${sample.items.length}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+$("prev").onclick = () => show(at - 1);
+$("next").onclick = () => { if (!complete(sample.items[at].id)) { $("status").textContent = "Some fields on this message are still empty; you can come back with Next unlabelled."; } at < sample.items.length - 1 ? show(at + 1) : nextOpen(); };
+$("nextOpen").onclick = nextOpen;
+</script>
+</body>
+</html>

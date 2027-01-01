@@ -11,7 +11,7 @@
 //    writes, a same-origin Origin header; there is no CORS, so other sites cannot read or drive the API.
 //  - Upstream targets are fixed per provider (operator env may override, e.g. for tests); custom
 //    OpenAI-compatible endpoints must exactly match ARENA_CUSTOM_ENDPOINTS. Redirects are refused.
-//  - Static serving is an allowlist (index.html, js/, css/, vendor/, assets/, docs/), no dotfiles.
+//  - Static serving is an allowlist (index.html, label.html, js/, css/, vendor/, assets/, docs/), no dotfiles.
 const http = require("node:http");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -359,7 +359,7 @@ function createServer(options = {}) {
     try { rel = decodeURIComponent(url.pathname); } catch { return send(res, 400, { error: { name: "BadRequest", message: "Bad path" } }); }
     if (rel === "/" || rel === "/index.html") rel = "/index.html";
     const segs = rel.split("/").filter(Boolean);
-    const allowed = rel === "/index.html" || (segs.length >= 2 && STATIC_DIRS.includes(segs[0]));
+    const allowed = rel === "/index.html" || rel === "/label.html" || (segs.length >= 2 && STATIC_DIRS.includes(segs[0]));
     if (!allowed || segs.some(s => s.startsWith(".") || s.includes("\\") || s.includes("\0"))) return send(res, 404, { error: { name: "NotFound", message: "Not found" } });
     const file = path.resolve(ROOT, ...segs);
     if (!file.startsWith(ROOT + path.sep)) return send(res, 404, { error: { name: "NotFound", message: "Not found" } });

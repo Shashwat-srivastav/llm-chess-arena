@@ -255,7 +255,11 @@
   autoLabel.className = "auto-code"; auto.type = "checkbox"; auto.id = "codeAuto"; auto.checked = true;
   autoLabel.title = "Codes every council message in this browser as it arrives. No API call.";
   autoLabel.append(auto, " Local language coding (no API)");
-  tools.appendChild(autoLabel); tools.appendChild(button); (tools.closest(".registry-head") || tools).after(status);
+  // Hand labels measure how far the rule coder can be trusted (label.html, tools/label-agreement.js; no API call).
+  const labelLink = document.createElement("a");
+  labelLink.href = "label.html"; labelLink.className = "auto-code"; labelLink.textContent = "Hand-label a sample";
+  labelLink.title = "Label council messages yourself, then measure agreement with the local coder. No API call.";
+  tools.appendChild(autoLabel); tools.appendChild(labelLink); tools.appendChild(button); (tools.closest(".registry-head") || tools).after(status);
   let token = null, busy = false;
   const say = text => { status.textContent = text; };
   const codedBy = id => new Set(pipeline.events.filter(e => e.eventType === "comment_coded" && (e.provenance?.evaluatorId === id) === true).map(e => e.rawPayload?.sourceEventId));
