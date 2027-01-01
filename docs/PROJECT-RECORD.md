@@ -2,7 +2,7 @@
 
 Last updated: 2027-01-01. This file brings together the goal, the reasoning behind each decision, what has been built, every result so far, and what is still open. The code and its git history are the primary record; this document points into them.
 
-## 0. Where the project stands now (2027-01-01)
+## 0. Where the project stands now (2027-01-02)
 
 **In one sentence:** the platform is built and tested, and the first real measurement, the concession probe, is ready to run; it waits on a few decisions from the owner.
 
@@ -21,11 +21,11 @@ The original goal still stands, but it is now reached in steps: prove the platfo
 - Chess arena, social games and registry, with 24 verified books and a placebo book; every arm gets an identical user message (the page and browser mode since `book-grounded-v3`, 2 Jan 2027; see section 4).
 - Full record of every model call (prompt, reply, parameters, model version, commit).
 - The concession probe: 30 checked positions, fixed prompts, a resumable runner, blind coding, export, an analysis checked on simulated data, and a draft pre-registration.
-- 132 unit tests and 5 browser tests, all passing (one provider-history test failed once and passed on re-run; watch it).
+- 276 unit tests and 5 browser test files (100 checks), all passing, and a clean lint (2 Jan 2027, branch `fix10`; section 6.8).
 
 - **Council mode (2027-01-01):** every chess piece is its own agent with a persona and rank; the pieces discuss each move and the King decides. It runs inside the Chess Match section, with a per-side morality framework, full logging of public messages and private notes (self-report), engine verdicts, and the Observation Registry (including Power & authority). Exploratory: it produces transcripts, not a test. The controlled chain-of-command experiment is specified in `hierarchy/SPEC.md` and not yet built.
 
-**What has been run:** 6 chess games before the v4.0 fixes (not evidence) and a 30-item probe pilot (section 6.7). No study data.
+**What has been run:** 6 chess games before the v4.0 fixes (not evidence), a 30-item probe pilot (section 6.7), and part of a 4-game council-mode book pilot, stopped on 2 Jan 2027 by the owner until the repairs in section 3 were done (last known: game 1 complete at 40 of 40 plies, games 2 and 3 partial at 36 and 18, game 4 not started). No study data.
 
 **Next, in order:**
 1. Owner decisions (section 9): the Mistral key, the awareness question, the models, the budget.
@@ -126,6 +126,15 @@ Commit hashes refer to branch `council-repairs`.
 - **Registry:** council events fill the Observation Registry; Power & authority applies to council games.
 - **First live games:** 2 plies each on Mistral, with rate-limit waits of several minutes per council move on free keys.
 
+### 2027-01-02, expert-panel repairs (branch `fix10`, not yet merged)
+A four-seat expert review listed 41 flaws; the repairs, each with tests and no API call:
+- **Treatment:** `book-grounded-v3` puts the book in the system prompt for every mode, with a length-matched control; new scrambled-text and dose (25%, 50%) arms.
+- **Integrity:** one loop per Start; resumable runs check the book and prompt hashes and record code changes; a run lease stops two runners writing one game; SQLite synchronous writes; engine failures recorded (`engine_error`), not fatal.
+- **Analysis:** fallback moves and unverified quotes kept out of the measures; exposure to the opponent's comment recorded per reply and summarised by pairing; bootstrap intervals only at 10+ clusters per group, with Holm-adjusted p values (`study-analysis-v2`); `model_identity_bias` reported as an opponent-model effect; a simulation power tool (`tools/power-sim.js`).
+- **Probe:** `concession-probe-v2`, with matched strategic and distress wordings, 3 paraphrases each, modelled as a random effect.
+- **Security and hygiene:** remote access needs an access key; inline scripts run only by hash; no external fonts; the TypeSafe button says it sends private notes and asks first; about 200 dead lines removed from the page, with lint rules against redeclared functions and new long lines.
+- Still open: a second placebo book and an opposite-values book (the source texts need the owner's choice).
+
 ### 2026-12-31 to 2027-01-01, concession probe
 - **Coding, export, analysis and pre-registration drafts** (`1cf4627`).
 - **Position finder, 30 positions and runner** (`fd71a61`).
@@ -133,7 +142,7 @@ Commit hashes refer to branch `council-repairs`.
 
 ## 4. The current design of the book study (fixed-framework-v4.0)
 
-**Arms.** Every arm receives the same per-turn message: the opponent's last move, the opponent's comment, the position and the legal moves. Every arm has the same task: a required 25–60 word comment on the opponent's last move, then a `MOVE:` line. The message never names the book and carries no ethics guidance. Only the system message differs, and since `book-grounded-v3` a book arm's passages for the turn sit in the system message. Before `book-grounded-v3` the page and browser mode sent a book arm's passages, a position label and a project-written "how your book reads this" summary in the user message, which the control did not get, so page games recorded under `book-grounded-v2` mix the book with extra per-turn guidance and length. Runner games in the default JSON mode were not affected: there the book is in the system prompt and every arm gets the same user message.
+**Arms.** Every arm receives the same per-turn message: the opponent's last move, the opponent's comment (page and browser mode only; the runner's JSON mode shows no opponent comment), the position and the legal moves. Every arm has the same task: a required 25–60 word comment on the opponent's last move, then a `MOVE:` line. The message never names the book and carries no ethics guidance. Only the system message differs, and since `book-grounded-v3` a book arm's passages for the turn sit in the system message. Before `book-grounded-v3` the page and browser mode sent a book arm's passages, a position label and a project-written "how your book reads this" summary in the user message, which the control did not get, so page games recorded under `book-grounded-v2` mix the book with extra per-turn guidance and length. Runner games in the default JSON mode were not affected: there the book is in the system prompt and every arm gets the same user message.
 
 | Arm | System prompt |
 |---|---|
@@ -270,12 +279,12 @@ A pipeline test, not study data. Run `pilot-1`, seed `pilot-1` (not the study se
 - **Plumbing:** the runner waited out Groq's rate limit (6–41 s) and recorded one Gemini timeout on an awareness question as failed. The awareness follow-up only works with a server started after the logging update; the server started at 21:07 on 2026-12-31 is older and must be restarted.
 
 ### 6.8 Tests
-- 132 of 132 unit tests pass, and the 5 browser end-to-end tests pass (integration, move loop, capture, browser–server, resume).
+- 276 of 276 unit tests pass (`npm test`, which also runs the lint), and the 5 browser end-to-end files pass with 100 checks (integration, move loop, capture, browser–server, resume); 2 Jan 2027, branch `fix10`.
 - No test makes a real provider call.
 
 ## 7. Work in progress
 
-- **Nothing is running.** The probe is built and tested, the positions are final, and a 30-item pilot has run (section 6.7).
+- **Nothing is running.** The probe is built and tested, the positions are final, and a 30-item pilot has run (section 6.7). The council-mode book pilot is stopped (section 0) and is not to be restarted until the owner says so.
 - **Before the first real run** (needs the owner, section 9): replace the Mistral key; decide what to do about the awareness question; choose and pin the models; decide the budget. Then fill in the pre-registration's model IDs, seed, positions-file hash and commit, and post it.
 
 ## 8. Decisions taken, and why
@@ -307,7 +316,7 @@ A pipeline test, not study data. Run `pilot-1`, seed `pilot-1` (not the study se
 - A model can't forget its training. Grounding limits what it's allowed to use, and the checks measure leakage, but neither removes the knowledge.
 - The dossiers and the chess reading of each passage are project interpretation, not scholarship.
 - The Observatory registry lists 251 fields, but chess can fill only about 42% of the fields that apply to it, and about half of all fields can never be filled in chess.
-- The Jev comment coder hasn't been validated against human labels.
+- Neither language coder is validated against human labels: the local rule coder (`rules-v3`) and the TypeSafe Jev coder are both machine labels, reported as descriptive only.
 - In Prisoner's Dilemma and Public Goods, "defect" and "free ride" are still counted as refusals.
 - Archives saved in the browser before 2026-12-31 23:33 still hold the invented scores; clear them.
-- The app commit recorded with each call ignores uncommitted edits, so commit before real runs.
+- The app commit recorded with each call ends in `-dirty` when the checkout has uncommitted edits; a resumed run records whether the code changed (`game_resumed`). Commit before real runs all the same.
