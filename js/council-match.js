@@ -296,7 +296,8 @@
     if (!last || s.pulsed === last.key) return;
     s.pulsed = last.key;
     const p = pulse(last), el = V.el;
-    pulseHistory.unshift({ side: p.side, label: p.label, facts: p.facts }); pulseHistory = pulseHistory.slice(0, 8);
+    // A redraw after language coding shows the same ply again; it joins the history only once.
+    if (s.historied !== last.key) { s.historied = last.key; pulseHistory.unshift({ side: p.side, label: p.label, facts: p.facts }); pulseHistory = pulseHistory.slice(0, 8); }
     if (typeof renderVisualizations === "function") renderVisualizations();
     const chips = el("div", { class: "chips" }, ...p.facts.map(t => el("span", { class: "chip" }, t)));
     const refl = p.reflections.map(x => { const tags = codedTags(codedAnswers.get(x.key));
