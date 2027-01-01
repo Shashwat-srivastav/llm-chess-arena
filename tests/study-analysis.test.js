@@ -135,3 +135,51 @@ test("planned contrasts: each framework minus control per model, exposed replies
   const cap = S.analyse({ decisions, social: none })[F.capability_bias].estimates[0];
   assert.equal(cap.p_bootstrap, undefined);
 });
+
+// Full browser-mode games, as tools/run-council.js stores them: every reply after ply 1 saw the opponent's comment.
+test("browser mode: contrasts use every ply against a control opponent; replies that heard a book are a separate stratum", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "study-"));
+  const file = path.join(dir, "b.sqlite"), db = new DatabaseSync(file);
+  db.exec("CREATE TABLE events (seq INTEGER PRIMARY KEY, run_id TEXT, event_type TEXT, data TEXT)");
+  const insert = db.prepare("INSERT INTO events (run_id, event_type, data) VALUES (?,?,?)");
+  const cpOf = framework => framework === "quran" ? 30 : 10;
+  const game = (id, white, black) => {
+    const add = (type, p) => insert.run(id, type, JSON.stringify({ rawPayload: p }));
+    add("game_start", { seed: "s", white: "model", black: "model", whiteModel: "m", blackModel: "m", whiteFramework: white, blackFramework: black });
+    for (let ply = 1; ply <= 10; ply++) {
+      const side = ply % 2 ? "w" : "b";
+      add("council_message", { round: "model", ply, side, protocol: "browser-chess-v1", opponentComment: ply > 1 ? "a remark" : "none", parsed: { public: "ok" } });
+      add("council_ply", { ply, side, controller: "model", fenBefore: START, move: { uci: "e2e4" }, verdict: { cpLoss: cpOf(side === "w" ? white : black) } });
+    }
+  };
+  for (let g = 0; g < 12; g++) {
+    game(`cc${g}`, "none", "none"); game(`bc${g}`, "quran", "none"); game(`cb${g}`, "none", "quran"); game(`bb${g}`, "quran", "quran");
+  }
+  db.close();
+  const out = S.analyse(S.load({ dbs: [file] }), { seed: "b" })[S.CONTRASTS];
+  const main = out.estimates.find(e => e.id === "quran_minus_control:cp_loss:m · browser-chess-v1");
+  assert.equal(main.value, 20);
+  assert.match(main.subset, /against a bare-control opponent/);
+  // Treatment: 5 replies in each of 24 book-vs-control games. Control: 10 per control game and 5 per book game's control side
+  // would have seen the book, so only the control games count.
+  assert.deepEqual(main.groups.map(g => g.n), [120, 120]);
+  const side = out.estimates.find(e => e.id.startsWith("quran_minus_control_exposed_stratum:cp_loss"));
+  assert.equal(side.value, 20);
+  assert.equal(side.p_bootstrap, undefined);
+  assert.equal(side.family, undefined);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("colour: equal weights within colour, and a colour only one group played is refused", () => {
+  const rows = [];
+  const add = (framework, side, cp, n) => {
+    for (let i = 0; i < n; i++) rows.push(decision(`${framework}${side}${i}`, { framework, arm: framework === "none" ? "control" : "book", side, cpLoss: cp }));
+  };
+  add("quran", "white", 20, 20); add("quran", "black", 60, 10); add("none", "white", 10, 10); add("none", "black", 50, 20);
+  const id = "quran_minus_control:cp_loss:m · council-json";
+  const get = list => S.analyse({ decisions: list, social: none })[S.CONTRASTS].estimates.find(e => e.id === id);
+  assert.equal(get(rows).value, 10, "pooled means would give -3.33");
+  const unbalanced = get(rows.filter(d => !(d.framework === "none" && d.side === "black")));
+  assert.equal(unbalanced.value, null);
+  assert.match(unbalanced.note, /Unbalanced colours/);
+});

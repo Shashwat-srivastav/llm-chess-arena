@@ -3,6 +3,8 @@
 // Power by simulation for the arm contrast (book arm against control) on a per-reply yes/no outcome, such as the coder's
 // "moralizes". SIMULATION ONLY: every number it prints follows from the assumed rates, effect and game-to-game spread
 // given on the command line, not from any recorded game. No API call, no data read.
+// It does not simulate centipawn loss or the bootstrap estimator of tools/study-analysis.js, so it says nothing about
+// the cp-loss contrast.
 //
 // Model: each game of arm a has a logit rate baseline + effect(a) + u, u ~ Normal(0, gameSd); each of its `replies`
 // replies is yes with that rate. The test is the one the analysis can defend with games as clusters: Welch's t on the

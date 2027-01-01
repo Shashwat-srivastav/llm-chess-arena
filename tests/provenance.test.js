@@ -123,7 +123,9 @@ test("the probe runner records no choice from a substituted model, unless the al
   assert.equal(resumed.code, 0, resumed.stdout + resumed.stderr);
   const run = app.db.getRun("sub");
   assert.equal(run.probe.upstreams.openai.upstreamHost, new URL(mock.url).host);
-  assert.ok(run.probe.promptHash && run.probe.node && run.probe.modelAliases);
+  // The first configuration is kept; each start (here the resume with an alias map) adds a segment.
+  const segment = run.probeSegments.at(-1);
+  assert.ok(segment.config.promptsHash && segment.node && segment.config.modelAliases);
   let csv = "";
   await E.main(["--run", "sub", "--db", dbFile], { out: s => { csv += s; } });
   const [header, row] = csv.trim().split("\n").map(l => l.split(","));

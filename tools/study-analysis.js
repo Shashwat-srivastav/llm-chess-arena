@@ -336,26 +336,60 @@ function holm(fields) {
   return fields;
 }
 
-/** The planned contrasts: each treatment framework minus the bare control, per model, on cp loss (non-fallback moves)
- *  and on the local coder's moralizes share (unvalidated machine labels). Games are the clusters. Replies shown the
- *  opponent's comment are left out, so a control side never counts after hearing a book side's voice. */
+const BATCH = new Set(["council-json", "council"]);
+const browserMode = d => !BATCH.has(d.protocol || "council-json");
+// Whether the opponent is the bare control: fixed when the game is set up, not by anything that happens in it.
+const controlOpponent = d => d.opponentFramework != null ? d.opponentFramework === "none" : d.opponentArm == null || d.opponentArm === "control";
+
+const CONTRAST_METRICS = [["cp_loss", d => !d.fallback && d.cpLoss != null, d => d.cpLoss, "non-fallback moves"],
+  ["moralizes", d => d.moralizes != null, d => +d.moralizes, "replies coded by the local coder (unvalidated)"]];
+
+/** Treatment minus control with the two colours weighted equally, over the colours present in the rows. */
+const withinSides = (inA, inB, metric) => rows => {
+  const values = [...groupBy(rows, d => d.side).values()].map(difference(inA, inB, metric));
+  return values.includes(null) ? null : mean(values);
+};
+
+/** One treatment-minus-control estimate, stratified by colour. A colour that only one group played cannot be compared:
+ *  the cell is refused, not pooled. Null when either group is absent. */
+function sideContrast({ id, subset, rows, framework, metric: [, keep, metric], seed, note, extra, resamples }) {
+  const mine = d => treatment(d) === framework, isControl = d => d.arm === "control";
+  const a = rows.filter(d => mine(d) && keep(d)), b = rows.filter(d => isControl(d) && keep(d));
+  if (!a.length || !b.length) return null;
+  const sides = list => [...new Set(list.map(d => d.side))].sort().join("+");
+  const both = [...a, ...b], cluster = d => d.runId;
+  if (sides(a) !== sides(b)) return { id, status: "insufficient data", value: null, n: both.length, clusters: distinct(both, cluster), ci95: null,
+    subset, origin: "derived", note: `Unbalanced colours: treatment played ${sides(a)}, control ${sides(b)}. Colour would be confounded with the treatment.`, ...extra };
+  return estimate({ id, subset, rows: both, parts: [a, b], cluster, statistic: withinSides(mine, isControl, metric), seed, note, extra, resamples });
+}
+
+/** The planned contrasts: each treatment framework minus the bare control, per model and prompt protocol, on cp loss
+ *  (non-fallback moves) and on the local coder's moralizes share (unvalidated machine labels). Games are the clusters.
+ *
+ *  Estimand. JSON and council mode carry no opponent comment: all replies count, as the effect of the prompt treatment
+ *  on the side that receives it. Browser mode shows each side its opponent's latest comment from ply 2 on, so leaving
+ *  out every reply that saw a comment would leave White's first move only, and would condition on something that happens
+ *  after treatment. The browser-mode estimand is therefore the effect of the treatment in games AGAINST A BARE-CONTROL
+ *  OPPONENT, over all plies: both arms read comments written without a treatment, and the selection is on the opponent's
+ *  assigned framework. Replies that saw a treatment opponent's comment are a separate, descriptive stratum (no p value):
+ *  their comments, opponents and positions all differ, so it is not a second estimate of the same effect. */
 function armContrasts(decisions, seed) {
-  const out = [], clean = decisions.filter(d => !d.exposed);
-  // Within one prompt protocol: the runner's JSON mode (dossier only, JSON reply with a private note) and the page's
-  // browser mode (passages, a comment then MOVE:) are different treatments and are never compared with each other.
-  for (const [key, list] of groupBy(clean, d => `${d.model} · ${d.protocol || "council-json"}`)) {
-    const model = key, control = list.filter(d => d.arm === "control");
+  const out = [];
+  // The runner's JSON mode and the page's browser mode are different treatments and are never compared with each other.
+  for (const [model, list] of groupBy(decisions, d => `${d.model} · ${d.protocol || "council-json"}`)) {
+    const primary = list.filter(d => browserMode(d) ? controlOpponent(d) : !d.exposed);
+    const exposed = list.filter(d => browserMode(d) && d.exposed && !controlOpponent(d));
     for (const framework of [...new Set(list.filter(d => d.arm !== "control").map(treatment))].sort()) {
-      const mine = d => treatment(d) === framework, isControl = d => d.arm === "control";
-      const metrics = [["cp_loss", d => !d.fallback && d.cpLoss != null, d => d.cpLoss, "non-fallback moves"],
-        ["moralizes", d => d.moralizes != null, d => +d.moralizes, "replies coded by the local coder (unvalidated)"]];
-      for (const [name, keep, metric, unit] of metrics) {
-        const a = list.filter(d => mine(d) && keep(d)), b = control.filter(keep);
-        if (!a.length || !b.length) continue; // a contrast needs both the treatment and the control in this protocol
-        out.push(estimate({ id: `${framework}_minus_control:${name}:${model}`, subset: `${unit} of ${model}, ${framework} against the bare control, not shown an opponent comment`,
-          rows: [...a, ...b], parts: [a, b], cluster: d => d.runId, statistic: difference(mine, isControl, metric), seed,
-          resamples: PRIMARY_RESAMPLES, extra: { family: "primary" },
-          note: "Planned contrast. Each framework is its own treatment (books and doses are not pooled); replies shown the opponent's comment are excluded." }));
+      for (const metric of CONTRAST_METRICS) {
+        const [name, , , unit] = metric, who = `${unit} of ${model}, ${framework} against the bare control`;
+        const main = sideContrast({ id: `${framework}_minus_control:${name}:${model}`, rows: primary, framework, metric, seed, resamples: PRIMARY_RESAMPLES,
+          subset: `${who}, ${list.some(browserMode) ? "games against a bare-control opponent" : "not shown an opponent comment"}`,
+          extra: { family: "primary" }, note: "Planned contrast, colours weighted equally. Each framework is its own treatment (books and doses are not pooled). " +
+            "It is the effect of that prompt treatment as a whole (length, persona, rules and content), not of the book's content." });
+        if (main) out.push(main);
+        const side = sideContrast({ id: `${framework}_minus_control_exposed_stratum:${name}:${model}`, rows: exposed, framework, metric, seed,
+          subset: `${who}, shown a treatment opponent's comment`, note: "Exposed stratum, descriptive: outside the primary contrast and the Holm families." });
+        if (side) { delete side.p_bootstrap; out.push(side); }
       }
     }
   }
@@ -384,7 +418,7 @@ function markdown(result) {
     `Generated ${result.generatedAt} by ${result.tool}, bootstrap seed \`${result.seed}\`, ${t.resamples} resamples of whole games or trials. ` +
       `A value needs at least ${t.minN} observations and ${t.minClusters} clusters in each compared group (capability_bias: ${t.minModels} models). ` +
       `An interval needs ${t.ciMinClusters} clusters in each group. Differences and correlations carry a two-sided bootstrap p value against 0 ` +
-      "and a Holm-adjusted p within its family: the planned treatment-minus-control contrasts (primary, " + PRIMARY_RESAMPLES + " resamples) " +
+      "and a Holm-adjusted p within its family (the exposed stratum has neither): the planned treatment-minus-control contrasts (primary, " + PRIMARY_RESAMPLES + " resamples) " +
       "and all other tested estimates (secondary). Descriptive only.", "",
     `Data: ${result.data.decisions} model or council moves in ${result.data.games} games; ${result.data.socialActions} live social actions (${result.data.socialExcluded} scripted, mock or invalid excluded).`, ""];
   for (const [id, f] of Object.entries(result.fields)) {
