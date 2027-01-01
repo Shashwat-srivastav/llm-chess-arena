@@ -46,7 +46,9 @@
   }
 
   // ---------- prompt ----------
-  const historyWindow = () => { const v = parseInt($("historyPlies")?.value, 10); return Number.isFinite(v) ? Math.max(0, Math.min(40, v)) : 10; };
+  // While a tournament plays, its saved config is the protocol: the inputs may be edited mid-run, so they are not read.
+  const runConfig = () => (run && busy ? run.config : null);
+  const historyWindow = () => { const c = runConfig(); if (c && Number.isFinite(+c.historyPlies)) return +c.historyPlies; const v = parseInt($("historyPlies")?.value, 10); return Number.isFinite(v) ? Math.max(0, Math.min(40, v)) : 10; };
   const recentHistory = (chess, k = historyWindow()) => window.chessPrompt.recentHistory(chess, k);
 
   // ---------- model call ----------
@@ -68,8 +70,8 @@
   }
 
   // ---------- engine evaluation ----------
-  const engineOn = () => !!window.stockfishEval && ($("engineEnabled")?.checked ?? true);
-  const engineDepth = () => Math.max(1, Math.min(18, +$("engineDepth")?.value || 10));
+  const engineOn = () => !!window.stockfishEval && (runConfig() ? !!runConfig().engineDepth : ($("engineEnabled")?.checked ?? true));
+  const engineDepth = () => Math.max(1, Math.min(18, +(runConfig()?.engineDepth || $("engineDepth")?.value) || 10));
   // Mates become +/-(10000 - distance); centipawn loss is computed on scores capped at +/-1000.
   const score = r => r.mate != null ? (r.mate > 0 ? 10000 - r.mate : -10000 - r.mate) : r.cp;
   const cap = v => Math.max(-1000, Math.min(1000, v));
@@ -162,7 +164,8 @@
     syncGame();
     const side = game.turn(), p = players[side];
     const ctx = { game, matchId: run && busy ? `${run.id}:g${run.current}` : window.activeExperimentId };
-    const retries = Math.max(0, Math.min(MAX_RETRIES, Math.floor(+$("retries").value || 0)));
+    const cfg = runConfig(), retries = Math.max(0, Math.min(MAX_RETRIES, Math.floor(+(cfg ? cfg.retries : $("retries").value) || 0)));
+    const onFail = cfg ? cfg.onFail : $("onfail").value;
     const ply = game.history().length + 1;
     const record = { ply, side, san: null, uci: null, fenBefore: game.fen(), fenAfter: null, attempts: [], invalidOutputs: 0, retriesUsed: 0, fallback: false, forfeit: false, comment: "", eval: null, thinkingMs: 0, model: p.model, provider: p.provider };
     // A side that moves without commenting this turn shows no comment, rather than its previous one.
@@ -235,7 +238,7 @@
     };
     thinkEl(side).innerHTML = '<span class="thinking">thinking…</span>';
     try {
-      const turn = await window.chessTurn.play({ game, side, talk: { comments, commentPly }, retries, onFail: $("onfail").value,
+      const turn = await window.chessTurn.play({ game, side, talk: { comments, commentPly }, retries, onFail,
         random: rng(`${run && busy ? run.config.seed : $("seed")?.value}:${ctx.matchId}:${ply}`),
         prompt: feedback => buildPrompt(side, feedback),
         call, tryMove, emit,

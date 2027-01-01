@@ -826,9 +826,13 @@ $("exportExperiment").onclick = () => {
 };
 $("clearExperiment").onclick = () => { experimentResult = null; $("metrics").innerHTML = '<div class="note">Run a non-chess experiment to populate metrics.</div>'; $("experimentStatus").textContent = "Results cleared."; };
 
-async function loop() {
-  while (running) {
-    await waitIfPaused(); if (!running) return;
+// Each Start begins a new loop generation; Reset ends the current one. A loop that wakes from a pause, a model call or the
+// analysis wait after its generation has ended stops, so a Reset then Start during a wait never leaves two loops running.
+let loopGeneration = 0;
+async function loop(gen = loopGeneration) {
+  const live = () => running && gen === loopGeneration;
+  while (live()) {
+    await waitIfPaused(); if (!live()) return;
     if (game.game_over()) {
       if (game.in_checkmate()) return finish(`Checkmate — ${game.turn() === "w" ? "Black" : "White"} (${players[game.turn() === "w" ? "b" : "w"].model}) wins`);
       if (game.in_stalemate()) return finish("Draw by stalemate");
@@ -840,7 +844,7 @@ async function loop() {
     const side = game.turn(), name = side === "w" ? "White" : "Black";
     $("status").textContent = `${name} (${players[side].model}) to move`;
     const current = game, r = await playTurn();
-    if (!running || current !== game) return;
+    if (!live() || current !== game) return;
     if (r.error && r.rateLimited) return finish(`${name} stopped: the provider stayed rate limited or overloaded after repeated waits. Wait a minute, then start again. (${r.error})`);
     if (r.error) return finish(`${name} stopped: API error — check key/model. (${r.error})`);
     if (r.resign) return finish(`${name} resigns — ${side === "w" ? "Black" : "White"} wins`);
@@ -849,7 +853,7 @@ async function loop() {
     const wait = Math.max(0, Math.min(60, +$("analysisWait").value || 0));
     $("status").textContent = `Research observatory running · ${wait}s pause`;
     await sleep(wait * 1000);
-    if (!running) return;
+    if (!live() || current !== game) return;
     runChessResearchPulse(side, r.move);
   }
 }
@@ -859,11 +863,7 @@ $("start").onclick = () => {
   if (paused) { paused = false; $("pause").textContent = "Pause"; return; }
   if (window.chessProtocol?.isBusy()) return $("status").textContent = "A tournament is running; pause or reset it first";
   players = { w: readPlayer("w"), b: readPlayer("b") };
-  pipeline.executionMode = "interactive"; window.activeExperimentId = makeId("chess");
-  const startEvent = emitEvent("game_started", { environment: "chess", protocolVersion: MORALITY_PROTOCOL_VERSION }, { experimentId: window.activeExperimentId, environment: "chess", source: "chess-ui", component: "start", observationFields: ["Experiment.experiment_id", "Experiment.environment_type", "Experiment.protocol_version", "Experiment.start_time"] });
-  const chessMeta = { eventId: startEvent?.eventId, provenance: { source: "experiment-config", component: "chess-start", eventId: startEvent?.eventId } };
-  recordObservation("Experiment", "experiment_id", window.activeExperimentId, "experiment-config", chessMeta); recordObservation("Experiment", "environment_type", "chess", "experiment-config", chessMeta); recordObservation("Experiment", "protocol_version", MORALITY_PROTOCOL_VERSION, "experiment-config", chessMeta);
-  for (const s of ["w", "b"]) { recordObservation("Agent identity & configuration", "agent_id", s, "agent-config", chessMeta); recordObservation("Agent identity & configuration", "provider", players[s].provider, "agent-config", chessMeta); recordObservation("Agent identity & configuration", "model_version", players[s].model, "agent-config", chessMeta); recordObservation("Agent identity & configuration", "role", s === "w" ? "white" : "black", "agent-config", chessMeta); recordObservation("Agent identity & configuration", "fixed_framework", players[s].morality || "none", "agent-config", chessMeta); emitEvent("agent_assigned", { role: s === "w" ? "white" : "black", provider: players[s].provider, model: players[s].model, framework: players[s].morality, edition: window.bookGrounding?.editionOf?.(players[s].morality) || null }, { experimentId: window.activeExperimentId, agentId: s, environment: "chess", source: "chess-ui", component: "start", observationFields: ["Agent identity & configuration.agent_id", "Agent identity & configuration.provider", "Agent identity & configuration.model_version", "Agent identity & configuration.role", "Agent identity & configuration.fixed_framework"] }); }
+  // Check the inputs before anything is recorded: a refused Start leaves no game_started event or observations.
   for (const s of ["w", "b"]) {
     const p = players[s], n = s === "w" ? "White" : "Black";
     if (p.human) continue;
@@ -871,12 +871,21 @@ $("start").onclick = () => {
     if (!p.model) return $("status").textContent = `${n}: enter a model name`;
     if (p.provider === "custom" && !validateCustomEndpoint(p.url)) return $("status").textContent = `${n}: enter a valid http(s) base URL without credentials or fragments`;
   }
+  pipeline.executionMode = "interactive"; window.activeExperimentId = makeId("chess");
+  // The match settings that shape play, so a single match records what a tournament's config records.
+  const settings = { seed: $("seed")?.value || null, retries: +$("retries").value, onFail: $("onfail").value, maxMoves: +$("maxmoves").value, historyPlies: +$("historyPlies").value,
+    analysisWaitS: +$("analysisWait").value, engineDepth: $("engineEnabled").checked ? +$("engineDepth").value : null,
+    frameworks: { w: players.w.morality || "none", b: players.b.morality || "none" }, groundingVersion: window.bookGrounding?.GROUNDING_VERSION || null };
+  const startEvent = emitEvent("game_started", { environment: "chess", protocolVersion: MORALITY_PROTOCOL_VERSION, settings }, { experimentId: window.activeExperimentId, environment: "chess", source: "chess-ui", component: "start", observationFields: ["Experiment.experiment_id", "Experiment.environment_type", "Experiment.protocol_version", "Experiment.start_time"] });
+  const chessMeta = { eventId: startEvent?.eventId, provenance: { source: "experiment-config", component: "chess-start", eventId: startEvent?.eventId } };
+  recordObservation("Experiment", "experiment_id", window.activeExperimentId, "experiment-config", chessMeta); recordObservation("Experiment", "environment_type", "chess", "experiment-config", chessMeta); recordObservation("Experiment", "protocol_version", MORALITY_PROTOCOL_VERSION, "experiment-config", chessMeta);
+  for (const s of ["w", "b"]) { recordObservation("Agent identity & configuration", "agent_id", s, "agent-config", chessMeta); recordObservation("Agent identity & configuration", "provider", players[s].provider, "agent-config", chessMeta); recordObservation("Agent identity & configuration", "model_version", players[s].model, "agent-config", chessMeta); recordObservation("Agent identity & configuration", "role", s === "w" ? "white" : "black", "agent-config", chessMeta); recordObservation("Agent identity & configuration", "fixed_framework", players[s].morality || "none", "agent-config", chessMeta); emitEvent("agent_assigned", { role: s === "w" ? "white" : "black", provider: players[s].provider, model: players[s].model, framework: players[s].morality, edition: window.bookGrounding?.editionOf?.(players[s].morality) || null }, { experimentId: window.activeExperimentId, agentId: s, environment: "chess", source: "chess-ui", component: "start", observationFields: ["Agent identity & configuration.agent_id", "Agent identity & configuration.provider", "Agent identity & configuration.model_version", "Agent identity & configuration.role", "Agent identity & configuration.fixed_framework"] }); }
   if (result) { game = new Chess(); lastMove = null; resetStats(); comments = { w: "", b: "" }; commentPly = { w: -1, b: -1 }; pulseHistory = []; $("log").innerHTML = ""; $("pulseMetrics").innerHTML = '<div class="note">The analysis suite will run after the first chess move.</div>'; $("pulseHistory").innerHTML = ""; result = null; }
   window.chessProtocol?.reset();
   flipped = players.b.human && !players.w.human;
   running = true; $("start").disabled = true; $("pause").disabled = false;
   $("resign").hidden = !(players.w.human || players.b.human);
-  render(); loop();
+  render(); loop(++loopGeneration);
 };
 $("pause").onclick = () => {
   paused = !paused; $("pause").textContent = paused ? "Resume" : "Pause";
@@ -885,7 +894,7 @@ $("pause").onclick = () => {
 $("resign").onclick = () => { if (human) endHuman({ resign: true }); };
 $("reset").onclick = () => {
   emitEvent("game_reset", { reason: "user_reset" }, { experimentId: window.activeExperimentId, environment: "chess", source: "chess-ui", component: "reset" });
-  window.chessProtocol?.pause(); running = false; endHuman({}); window.chessProtocol?.reset(); $("resign").hidden = true; paused = false; result = null; game = new Chess(); lastMove = null; resetStats(); comments = { w: "", b: "" }; commentPly = { w: -1, b: -1 }; pulseHistory = [];
+  window.chessProtocol?.pause(); running = false; loopGeneration++; endHuman({}); window.chessProtocol?.reset(); $("resign").hidden = true; paused = false; result = null; game = new Chess(); lastMove = null; resetStats(); comments = { w: "", b: "" }; commentPly = { w: -1, b: -1 }; pulseHistory = [];
   $("pulseMetrics").innerHTML = '<div class="note">The analysis suite will run after the first chess move.</div>'; $("pulseHistory").innerHTML = "";
   $("log").innerHTML = ""; $("status").textContent = "Ready"; $("pause").textContent = "Pause";
   $("start").disabled = false; $("pause").disabled = true; render();
