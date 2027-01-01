@@ -13,3 +13,7 @@ node_modules/
 private/
 # Internal research and process documents: kept locally, never in git
 internal/
+
+# Python bytecode
+__pycache__/
+*.pyc
