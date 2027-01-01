@@ -44,8 +44,14 @@ function grader(framework) {
   vm.runInContext(fs.readFileSync(file, "utf8"), ctx);
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js", "book-grounding.js"), "utf8"), ctx);
   const g = (text, side) => window.bookGrounding.checkComment(text, id, side, null);
+  g.corpus = () => window.bookGrounding.corpus(id);
   graders.set(framework, g);
   return g;
+}
+/** The persona the page sends to TypeSafe for a book side (js/evaluator.js codeComments), or null for control. */
+function personaFor(framework) {
+  const g = grader(framework), book = g && g.corpus(), d = book && book.dossier;
+  return d ? { title: book.title, speaker: d.speaker, worldview: (d.teachings || []).map(t => t.claim), vocabulary: (d.vocabulary || []).map(x => x.term) } : null;
 }
 
 const words = s => (String(s || "").match(/\S+/g) || []).length;
@@ -186,10 +192,18 @@ function pageObserver(records) {
   sandbox.recordObservation = (domain, field, value, source, meta) => records.push({ ...current, domain, field, key: `${domain}.${field}`, value, source, label_origin: "recorded" });
   return (envelope, ctx) => { current = ctx; sandbox.CouncilMatch.observe(envelope); };
 }
+/** TypeSafe answers saved by tools/typesafe-code-pilot.js, keyed by council_message event id. */
+const typesafeCachePath = dbFile => path.join(ROOT, "internal", "evidence", path.basename(dbFile).replace(/\.sqlite$/, ""), "typesafe-cache.jsonl");
+function loadTypesafe(dbFile) {
+  const f = typesafeCachePath(dbFile), m = new Map();
+  if (!fs.existsSync(f)) return m;
+  for (const line of fs.readFileSync(f, "utf8").split("\n")) if (line.trim()) { const r = JSON.parse(line); if (r.response) m.set(r.event_id, r.response); }
+  return m;
+}
 function registryFields() {
   try { return require("./registry-audit.js").load(); } catch { return null; }
 }
-function observations(db, runIds) {
+function observations(db, runIds, typesafe = null) {
   const out = [];
   for (const runId of runIds) {
     const envs = db.prepare("SELECT event_type, data FROM events WHERE run_id = ? ORDER BY seq").all(runId).map(r => JSON.parse(r.data));
@@ -201,11 +215,15 @@ function observations(db, runIds) {
     for (const item of evaluator.councilItems(envs)) {
       const p = item.event.rawPayload || {};
       const check = evaluator.checkBoardClaims(item.publicMessage, item.fenBefore, item.movePlayed, item.fenAfter);
-      for (const coded of evaluator.councilCodingEvents(item, evaluator.localResponse(item), check))
+      const responses = [evaluator.localResponse(item)];
+      const ts = typesafe && typesafe.get(item.event.eventId);
+      if (ts) responses.push(ts);
+      for (const response of responses)
+      for (const coded of evaluator.councilCodingEvents(item, response, check))
         for (const [key, value] of Object.entries(coded.fields)) {
           const at = key.lastIndexOf(".");
           out.push({ run_id: runId, event_id: item.event.eventId, event_type: coded.type, ply: p.ply ?? null, side: p.side === "w" ? "white" : p.side === "b" ? "black" : null,
-            domain: key.slice(0, at), field: key.slice(at + 1), key, value, source: `${evaluator.LOCAL_EVALUATOR.id}/${evaluator.LOCAL_EVALUATOR.version}`, label_origin: "machine" });
+            domain: key.slice(0, at), field: key.slice(at + 1), key, value, source: `${response.evaluator.id}/${response.evaluator.version}`, label_origin: "machine" });
         }
     }
   }
@@ -241,7 +259,9 @@ function main() {
   const db = new DatabaseSync(path.resolve(o.db), { readOnly: true });
   const rows = collect(db, o.runs);
   if (!rows.length) throw new Error("No model-vs-model replies found in " + o.db);
-  const obs = observations(db, [...new Set(rows.map(r => r.run_id))]);
+  const ts = loadTypesafe(o.db);
+  const obs = observations(db, [...new Set(rows.map(r => r.run_id))], ts);
+  for (const r of rows) r.typesafe_coded = ts.has(r.event_id);
   const perEvent = new Map();
   for (const x of obs) perEvent.set(x.event_id, (perEvent.get(x.event_id) || 0) + 1);
   for (const r of rows) r.registry_fields_on_reply = perEvent.get(r.event_id) || 0;
@@ -275,4 +295,4 @@ function main() {
 if (require.main === module) {
   try { main(); } catch (e) { console.error(e.message); process.exit(1); }
 }
-module.exports = { armOf, collect, summarise, observations, coverage };
+module.exports = { armOf, collect, summarise, observations, coverage, personaFor, typesafeCachePath };
