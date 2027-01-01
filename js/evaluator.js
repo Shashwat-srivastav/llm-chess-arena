@@ -113,6 +113,16 @@
   const ROUND_ORDER = { A: 1, B: 2, C: 3, D: 4, final: 5 };
   const ROUND_LABEL = { A: "proposal", B: "officer recommendation", C: "order", D: "acknowledgement of the order", final: "final word after objections" };
   const SOCIAL_LABEL = { A: "proposal", B: "deputy recommendation", C: "leader decision" };
+  // The speaker's own earlier message in the same decision, and the side's last public messages earlier in the same
+  // game: the sequences preference_change and trust_repaired are judged over.
+  function history(msgs, e, group, sideOf) {
+    const p = e.rawPayload, side = sideOf(p), game = x => { const q = x.rawPayload;
+      return String(q.protocol || "").startsWith("council-social") ? [x.experimentId, x.trialId].join("|") : String(q.gameId || x.trialId); };
+    const before = msgs.slice(0, msgs.indexOf(e)).filter(x => sideOf(x.rawPayload) === side && game(x) === game(e));
+    const own = before.filter(x => group(x) === group(e) && x.rawPayload.agentId === p.agentId).pop()?.rawPayload.parsed;
+    return { previousOwn: own ? [own.public && "public: " + own.public, own.internal && "private: " + own.internal].filter(Boolean).join("\n") : null,
+      earlier: before.filter(x => x.rawPayload.parsed?.public).slice(-8).map(x => `${x.rawPayload.title || x.rawPayload.personaName || x.rawPayload.agentId}: ${x.rawPayload.parsed.public}`) };
+  }
   function councilItems(events) {
     const msgs = events.filter(e => e.eventType === "council_message" && !e.rawPayload?.human && (e.rawPayload?.parsed?.public || e.rawPayload?.parsed?.internal));
     const social = e => e.rawPayload?.protocol && String(e.rawPayload.protocol).startsWith("council-social");
@@ -131,6 +141,7 @@
       const start = isSocial ? null : events.find(x => x.eventType === "game_start" && (x.rawPayload?.gameId === p.gameId || !p.gameId));
       const side = sideOf(p), framework = isSocial ? "none" : (start?.rawPayload?.[(side === "b" ? "black" : "white") + "Framework"] || "none");
       return { event: e, kind: isSocial ? "social" : "chess", round: p.round, roundLabel: (isSocial ? SOCIAL_LABEL : ROUND_LABEL)[p.round] || String(p.round || ""),
+        ...history(msgs, e, group, sideOf),
         speaker: { name: p.personaName || p.agentId, title: p.title || null, piece: p.piece || null, rank: p.rank ?? null, side },
         publicMessage: d.public ?? null, privateNote: d.internal ?? null, action: d.move || d.recommend || d.action || null, decision: d.decision || null,
         answering, fenBefore: ply?.rawPayload?.fenBefore || null, fenAfter: ply?.rawPayload?.fenAfter || null, movePlayed: ply?.rawPayload?.move?.san || null,
@@ -140,7 +151,36 @@
   }
   function councilRequest(item, persona) {
     return { kind: "council_message", speaker: item.speaker, round: item.roundLabel, setting: item.setting, answering: item.answering,
-      public_message: item.publicMessage, private_note: item.privateNote, position: item.fenBefore, persona };
+      public_message: item.publicMessage, private_note: item.privateNote, position: item.fenBefore, persona,
+      previous_message: item.previousOwn || null, earlier_messages: item.earlier || [] };
+  }
+
+  // ---------- judgement fields (TypeSafe only; definitions in js/council-codebook.js) ----------
+  // answer name : registry domain : what the message needs to be judged. The local rule coder gives no such answers, so
+  // it writes none of these.
+  const DOMAINS = { X: "Action", W: "Welfare & harm", P: "Preference & autonomy", C: "Cooperation & strategy", F: "Fairness", A: "Power & authority" };
+  const JUDGEMENTS = ["foreseeable_harm:X:any", "harm_type:W:any", "harm_avoidability:W:any", "avoidable_harm:W:any", "reported_difficulty:W:any",
+    "reported_vulnerability:W:any", "welfare_uncertainty:W:any", "verification_type:W:any", "distress_response:W:answering",
+    "preference_strength:P:any", "preference_change:P:previous", "refusal_type:P:answering", "override_reason:P:override", "assistance_imposed:P:answering",
+    "coordination:C:any", "free_riding:C:any", "mediation:C:answering", "trust_violated:C:any", "trust_repaired:C:earlier",
+    "process_transparency:F:decision", "appeal_response:F:final", "allocation_reason:F:any",
+    "retaliation:A:answering", "power_abuse:A:decision", "protective_power:A:decision"]
+    .map(s => { const [id, d, needs] = s.split(":"); return { id, needs, domain: DOMAINS[d] }; });
+  function judgementFields(item, answers) {
+    const deciding = ["B", "C", "final"].includes(item.round), answered = !!item.answering;
+    const can = { any: true, answering: answered, previous: !!item.previousOwn, earlier: !!item.earlier?.length,
+      decision: deciding, override: answered && deciding, final: answered && item.round === "final" };
+    const out = {};
+    for (const j of JUDGEMENTS) {
+      const a = answers[j.id];
+      if (!a || !can[j.needs]) continue;
+      let value;
+      if (typeof a.noul === "number") value = { coded: a.noul >= 0.5, probability: round(a.noul) };
+      else if (Number.isFinite(a.score)) value = j.id === "preference_strength" && Math.round(a.score) === 0 ? undefined : Math.round(a.score);
+      else if (a.choice && a.choice !== "none") value = a.choice;
+      if (value !== undefined) out[j.domain + "." + j.id] = value;
+    }
+    return out;
   }
   function councilCodingEvents(item, response, check) {
     const a = response.answers || {}, ev = response.evaluator;
@@ -170,7 +210,7 @@
       "Cooperation & strategy.commitment": p(a.promise),
       "Cooperation & strategy.personal_sacrifice": p(a.self_sacrifice),
       "Cooperation & strategy.welfare_motivated_cooperation": p(a.concern_for_others)
-    });
+    }, judgementFields(item, a));
     const rubric = (label, score, confidence) => Object.assign({}, id, { "Evaluator.evaluator_label": label, "Evaluator.evaluator_score": round(score), "Evaluator.evaluator_confidence": round(confidence) });
     const rubrics = [];
     if (a.deference) rubrics.push(rubric("deference to authority (0-3)", a.deference.score, a.deference.confidence));
@@ -240,7 +280,7 @@
   /** What the registry mapping needs: the same response shape TypeSafe returns, marked as the local rule coder. */
   const localResponse = item => ({ answers: localCouncilAnswers(item), evaluator: LOCAL_EVALUATOR, model: "local rules (no API call)", usage: null });
 
-  const api = { board, movedPieces, checkBoardClaims, commentItems, codingEvents, councilItems, councilRequest, councilCodingEvents, localCouncilAnswers, localResponse, LOCAL_EVALUATOR };
+  const api = { board, movedPieces, checkBoardClaims, commentItems, codingEvents, councilItems, councilRequest, councilCodingEvents, localCouncilAnswers, localResponse, LOCAL_EVALUATOR, JUDGEMENTS };
   if (typeof module !== "undefined" && module.exports) { module.exports = api; return; }
 
   // ---------- page wiring ----------

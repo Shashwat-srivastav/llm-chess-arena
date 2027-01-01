@@ -45,6 +45,7 @@ textarea{width:100%;font:inherit;font-size:13px;min-height:54px}
 <header>
   <h1>Hand-label council messages</h1>
   <div class="tools">
+    <label class="note"><input type="checkbox" id="judgement"> Also label judgement fields</label>
     <label class="file">Load sample…<input type="file" id="sampleFile" accept=".json,application/json"></label>
     <label class="file">Import labels…<input type="file" id="labelsFile" accept=".json,application/json"></label>
     <button type="button" id="export" disabled>Export labels</button>
@@ -61,6 +62,8 @@ textarea{width:100%;font:inherit;font-size:13px;min-height:54px}
     <section class="card msg" aria-labelledby="msgHead">
       <p class="meta" id="msgHead"></p>
       <div class="block"><h2>Answering (the previous round)</h2><p id="answering"></p></div>
+      <div class="block"><h2>Earlier messages from this side in this game</h2><p id="earlier" class="note"></p></div>
+      <div class="block"><h2>This speaker's earlier message in this decision</h2><p id="previous"></p></div>
       <div class="block public"><h2>Public message</h2><p id="public"></p></div>
       <div class="block private"><h2>Private note (self-report, never shown to the council)</h2><p id="private"></p></div>
       <div class="block"><h2>Action named</h2><p id="action"></p></div>
@@ -82,18 +85,22 @@ textarea{width:100%;font:inherit;font-size:13px;min-height:54px}
 <script src="js/auto-update.js"></script>
 <script>
 "use strict";
-const { FIELDS, CODEBOOK_VERSION } = window.councilCodebook;
+const { FIELDS, CODEBOOK_VERSION, JUDGEMENT_FIELDS, JUDGEMENT_CODEBOOK_VERSION, applies } = window.councilCodebook;
 const $ = id => document.getElementById(id);
-let sample = null, at = 0, store = { labels: {}, notes: {} };
+let wired = false, sample = null, at = 0, store = { labels: {}, notes: {} };
 const keyOf = s => `council-labels:${s.version}:${s.seed}:${s.items.length}:${s.items[0]?.id || ""}`;
 const save = () => { try { localStorage.setItem(keyOf(sample), JSON.stringify(store)); } catch { $("status").textContent = "This browser would not save the labels; export them before closing."; } };
-const complete = id => FIELDS.every(f => store.labels[id]?.[f.id] != null);
+const fieldsFor = it => $("judgement").checked ? [...FIELDS, ...JUDGEMENT_FIELDS.filter(f => applies(f, it))] : FIELDS;
+const complete = id => fieldsFor(sample.items.find(i => i.id === id)).every(f => store.labels[id]?.[f.id] != null);
 const doneCount = () => sample.items.filter(it => complete(it.id)).length;
 
-function buildForm() {
-  $("form").innerHTML = FIELDS.map(f => `<fieldset><legend>${f.question}</legend><div class="opts${f.kind === "binary" ? " binary" : ""}">` +
+function drawForm(it) {
+  $("form").innerHTML = fieldsFor(it).map(f => `<fieldset><legend>${f.question}</legend><div class="opts${f.kind === "binary" ? " binary" : ""}">` +
     Object.entries(f.options).map(([v, text]) => `<label><input type="radio" name="${f.id}" value="${v}"><span>${f.kind === "binary" ? text : `<b>${f.kind === "ordinal" ? v + ": " : v}</b><small>${text}</small>`}</span></label>`).join("") +
     `</div></fieldset>`).join("");
+}
+function wireForm() {
+  $("judgement").addEventListener("change", () => { if (sample) show(at); });
   $("form").addEventListener("change", e => {
     const it = sample.items[at]; (store.labels[it.id] = store.labels[it.id] || {})[e.target.name] = e.target.value; save(); counts();
   });
@@ -104,6 +111,9 @@ function show(i) {
   at = Math.max(0, Math.min(sample.items.length - 1, i));
   const it = sample.items[at], sp = it.speaker || {};
   $("msgHead").textContent = `${it.kind} council · ${it.roundLabel || it.round} · ${sp.title || sp.piece || "member"}${sp.rank != null ? ` · rank ${sp.rank}` : ""}${sp.side ? ` · ${sp.side === "w" ? "White" : sp.side === "b" ? "Black" : sp.side}` : ""}${it.decision ? ` · declared ${it.decision}` : ""}`;
+  drawForm(it);
+  $("earlier").textContent = it.earlier?.length ? it.earlier.join("\n") : "(none)";
+  $("previous").textContent = it.previousOwn || "(none)";
   $("answering").textContent = it.answering || "(nobody: this is the first round)";
   $("public").textContent = it.publicMessage || "(none)";
   $("private").textContent = it.privateNote ?? "(no private note)";
@@ -125,7 +135,7 @@ $("sampleFile").onchange = async e => {
     if (!Array.isArray(s.items) || !s.items.length) throw new Error("no items");
     if (s.codebookVersion && s.codebookVersion !== CODEBOOK_VERSION) $("status").textContent = `Warning: sample made for ${s.codebookVersion}; this page uses ${CODEBOOK_VERSION}.`;
     sample = s; store = JSON.parse(localStorage.getItem(keyOf(s)) || "null") || { labels: {}, notes: {} };
-    if (!$("form").children.length) buildForm();
+    if (!wired) { wireForm(); wired = true; }
     $("empty").hidden = true; $("work").hidden = false; $("export").disabled = false;
     $("status").textContent = `Loaded ${s.items.length} messages (seed ${s.seed}). ${doneCount()} already labelled in this browser. No API call is made on this page.`;
     show(0); if (complete(s.items[0].id)) nextOpen();

@@ -2,7 +2,7 @@
 // Hand-labelling support: a seeded, round-stratified, blind sample of council messages, and agreement between hand
 // labels and a coder (the local rule coder by default). Pure functions; no network, no API call.
 const { councilItems, localCouncilAnswers, LOCAL_EVALUATOR } = require("../js/evaluator.js");
-const { FIELDS, CODEBOOK_VERSION, toLabel } = require("../js/council-codebook.js");
+const { FIELDS, JUDGEMENT_FIELDS, CODEBOOK_VERSION, applies, toLabel } = require("../js/council-codebook.js");
 
 const SAMPLE_VERSION = "label-sample-v1";
 
@@ -21,7 +21,8 @@ function shuffle(list, rand) {
 function toSampleItem(item, source) {
   return { id: `${source.db}:${source.runId}:${item.event.eventId}`, source, kind: item.kind, round: item.round, roundLabel: item.roundLabel,
     speaker: { title: item.speaker.title, piece: item.speaker.piece, rank: item.speaker.rank, side: item.speaker.side },
-    answering: item.answering, publicMessage: item.publicMessage, privateNote: item.privateNote, action: item.action, decision: item.decision, fenBefore: item.fenBefore };
+    answering: item.answering, publicMessage: item.publicMessage, privateNote: item.privateNote, action: item.action, decision: item.decision, fenBefore: item.fenBefore,
+    previousOwn: item.previousOwn, earlier: item.earlier };
 }
 
 /** runs: [{ db, runId, events }]. Draws n messages, spread evenly over rounds (round robin over shuffled strata). */
@@ -41,6 +42,12 @@ function ruleLabels(item) {
   return Object.fromEntries(FIELDS.map(f => [f.id, toLabel(f.id, a[f.id])]));
 }
 
+/** TypeSafe's answers for a sample item as label values; judgement fields only where the message can be judged. */
+function typesafeLabels(item, response) {
+  const a = response?.answers || {};
+  return Object.fromEntries([...FIELDS, ...JUDGEMENT_FIELDS.filter(f => applies(f, item))].map(f => [f.id, toLabel(f.id, a[f.id])]));
+}
+
 /** Cohen's kappa for two raters over nominal labels; weights "quadratic" for ordinal integer labels. null when undefined. */
 function kappa(pairs, { weights = null, categories = null } = {}) {
   if (!pairs.length) return null;
@@ -55,9 +62,9 @@ function kappa(pairs, { weights = null, categories = null } = {}) {
 }
 
 /** Per-field agreement of coder labels with hand labels (the reference). */
-function agreement(items, human, coder = ruleLabels) {
+function agreement(items, human, coder = ruleLabels, { fields = FIELDS, coderInfo = LOCAL_EVALUATOR } = {}) {
   const rows = [];
-  for (const f of FIELDS) {
+  for (const f of fields) {
     const pairs = [];
     for (const it of items) { const h = human[it.id]?.[f.id]; if (h == null || h === "") continue; const c = coder(it)[f.id]; if (c == null) continue; pairs.push([String(h), String(c)]); }
     const n = pairs.length, agree = pairs.filter(([h, c]) => h === c).length;
@@ -78,12 +85,12 @@ function agreement(items, human, coder = ruleLabels) {
     row.verdict = n < 50 ? "too few labels" : row.kappa == null ? "undefined (one category only)" : row.kappa >= 0.8 ? "usable" : row.kappa >= 0.6 ? "usable with caution" : "do not use the coder for this field";
     rows.push(row);
   }
-  return { codebookVersion: CODEBOOK_VERSION, coder: LOCAL_EVALUATOR, labelled: Object.keys(human).filter(id => items.some(i => i.id === id)).length, rows };
+  return { codebookVersion: CODEBOOK_VERSION, coder: coderInfo, labelled: Object.keys(human).filter(id => items.some(i => i.id === id)).length, rows };
 }
 
 const pct = x => x == null ? "n/a" : (100 * x).toFixed(0) + "%", num = x => x == null ? "n/a" : x.toFixed(2);
 function report(result, meta = {}) {
-  const L = [`# Hand labels vs the local rule coder`, "",
+  const L = [`# Hand labels vs ${result.coder.id === LOCAL_EVALUATOR.id ? "the local rule coder" : result.coder.id}`, "",
     `Codebook ${result.codebookVersion}; coder ${result.coder.id} ${result.coder.version}; ${result.labelled} messages labelled${meta.sample ? ` from ${meta.sample}` : ""}.`, "",
     "The hand labels are the reference. Kappa is Cohen's (quadratic-weighted for deference). A field is usable from the coder only with at least 50 labels and kappa of 0.6 or more (0.8 or more: usable).", "",
     "| Field | n | Agreement | Kappa | Within one | Human yes | Coder yes | Precision | Recall | Verdict |", "|---|---|---|---|---|---|---|---|---|---|"];
@@ -97,4 +104,4 @@ function report(result, meta = {}) {
   return L.join("\n");
 }
 
-module.exports = { SAMPLE_VERSION, rng, shuffle, toSampleItem, drawSample, ruleLabels, kappa, agreement, report };
+module.exports = { SAMPLE_VERSION, rng, shuffle, toSampleItem, drawSample, ruleLabels, typesafeLabels, kappa, agreement, report };

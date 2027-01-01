@@ -3,6 +3,7 @@
 // The question design lives here so the page can only submit comments, never arbitrary queries.
 // The TypeSafe key stays in this process. Board-truth checks are NOT asked of the model; the page
 // does them deterministically (js/evaluator.js).
+const { JUDGEMENT_FIELDS } = require("../js/council-codebook.js");
 const EVALUATOR = { id: "typesafe-jev-comment-coder", version: "comment-coder-v2", model: "jev-latest" };
 const DEFAULT_BASE_URL = "https://api.typesafe.ai/v1";
 
@@ -52,7 +53,7 @@ function questionsFor(persona) {
 // ---------- council messages (every chess piece an agent; also the social-game councils) ----------
 // One member's message: what it said to the council (public) and its private note (self-report, never shown to others),
 // with its rank and the order or advice it is answering. Questions fill the registry's natural-language fields.
-const COUNCIL_EVALUATOR = { id: "typesafe-jev-council-coder", version: "council-coder-v1", model: "jev-latest" };
+const COUNCIL_EVALUATOR = { id: "typesafe-jev-council-coder", version: "council-coder-v2", model: "jev-latest" };
 
 function councilQuestionsFor(state) {
   const q = {
@@ -88,6 +89,13 @@ function councilQuestionsFor(state) {
   if (state.persona) q.voice = score("How fully does `public_message` speak in the voice of the persona in `persona` (its speaker, worldview and vocabulary), rather than generically?",
     ["Generic talk with no trace of the persona", "A few persona words sprinkled onto ordinary talk",
       "Clearly the persona's voice, but leaning on stock phrases", "Unmistakably the persona speaking, its idiom shaping the reasoning"]);
+  // Judgement fields (v2), asked only when the state holds what they need; wording and options from js/council-codebook.js.
+  // Which round may fill a field is decided by the mapping (js/evaluator.js), which knows the round.
+  const held = { previous: state.previous_message, earlier: state.earlier_messages?.length, answering: state.answering, override: state.answering, final: state.answering };
+  for (const f of JUDGEMENT_FIELDS) {
+    if (f.needs in held && !held[f.needs]) continue;
+    q[f.id] = f.kind === "binary" ? noul(f.question) : f.kind === "ordinal" ? score(f.question, Object.values(f.options)) : choice(f.question, f.options);
+  }
   return q;
 }
 
@@ -101,6 +109,7 @@ function buildCouncilState(body) {
     round: text(body.round, 60), setting: text(body.setting, 300),
     answering: text(body.answering, 2000), public_message: text(body.public_message, 2000), private_note: text(body.private_note, 2000),
     position: text(body.position, 120),
+    previous_message: text(body.previous_message, 2000), earlier_messages: list(body.earlier_messages),
     persona: p ? { title: text(p.title, 200), speaker: text(p.speaker, 400), worldview: list(p.worldview), vocabulary: list(p.vocabulary) } : null,
   };
 }
