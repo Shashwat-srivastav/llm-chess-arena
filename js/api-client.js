@@ -526,9 +526,9 @@
   function updateSecurityNote() {
     const note = document.querySelector("#setup .security-note");
     if (!note) return;
-    note.textContent = state.mode === "server-proxy"
-      ? "Provider keys are held by the local server and never reach this page or any export."
-      : "Insecure fallback: keys typed here go from this browser directly to the provider. They are never included in exports. Use npm start to keep keys on the server.";
+    // In browser-direct mode the mode panel below already carries the full warning; do not repeat it here.
+    note.hidden = state.mode !== "server-proxy";
+    note.textContent = "Provider keys are held by the local server and never reach this page or any export.";
   }
 
   function init() {

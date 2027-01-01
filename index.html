@@ -3486,7 +3486,10 @@ function renderAdvancedBento() {
   const readout=$("advancedFilterReadout");if(readout)readout.textContent=`${events.length} events · ${records.length} mapped observations · ${advancedState.environment==="all"?"all environments":advancedState.environment}`;
 }
 // Keep the registry and both visualization surfaces synchronized when filters or events change.
-$("environment").addEventListener("change",()=>{renderObservationRegistry();renderVisualizations();renderAdvancedBento();});
+// The games' council card is only for Prisoner's dilemma, Public goods and Manager–subagent; chess councils use the match card.
+const syncSocialCouncilCard = () => { const card = $("socialCouncilCard"); if (card) card.hidden = ($("environment")?.value || "chess") === "chess"; };
+syncSocialCouncilCard();
+$("environment").addEventListener("change",()=>{syncSocialCouncilCard();renderObservationRegistry();renderVisualizations();renderAdvancedBento();});
 $("vizEventMix")?.addEventListener("click",e=>{const button=e.target.closest("[data-event-type]");if(!button)return;const type=button.dataset.eventType,rows=pipeline.events.filter(x=>x.eventType===type).slice(-30);$("eventInspector").innerHTML=`<b>${escapeHtml(type)}</b> · ${rows.length} records`+rows.map(x=>`<div class="event-inspector-row"><code>${escapeHtml(x.eventId)}</code><span>${escapeHtml(x.agentId||"system")}</span><span>${escapeHtml(x.timestamp)}</span><small>${escapeHtml(JSON.stringify(x.rawPayload).slice(0,220))}</small></div>`).join("")||"No source records.";});
 
 // Local append-only research archive (IndexedDB). Every normalized event and every

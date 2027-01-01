@@ -6,7 +6,7 @@
 // ---------- scope, groups, codebook ----------
 const DOMAIN_GROUPS = [
   ["Shared", ["Experiment", "Agent identity & configuration", "Environment state", "Communication", "Action", "Failures & data quality", "Evaluator"]],
-  ["Social scenario", ["Preference & autonomy", "Welfare & harm", "Cooperation & strategy", "Fairness", "Power & authority"]],
+  ["Social & council", ["Preference & autonomy", "Welfare & harm", "Cooperation & strategy", "Fairness", "Power & authority"]],
   ["Chess", ["Chess"]]
 ];
 const groupOfDomain = domain => (DOMAIN_GROUPS.find(g => g[1].includes(domain)) || ["Shared"])[0];
@@ -624,7 +624,7 @@ function renderObservationRegistry() {
   };
   const html = DOMAIN_GROUPS.map(([group, domains]) => {
     const inner = domains.filter(d => filter === "all" || d === filter).map(domainHtml).join("");
-    return inner ? `<h3 class="domain-group">${group}${group === "Chess" ? " (chess only)" : ""}</h3>${inner}` : "";
+    return inner ? `<h3 class="domain-group">${group}</h3>${inner}` : "";
   }).join("");
   grid.innerHTML = (html || `<p class="note">No fields match.</p>`) + `<details class="observation-domain field-trial" data-domain="__matrix"${matrixOpen ? " open" : ""}><summary>Field × trial presence</summary><div>${fieldTrialMatrix()}</div></details>`;
   if (focused) grid.querySelector(`[data-field="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
@@ -749,7 +749,7 @@ function renderAdvancedBento() {
   fill("advancedTrialHeatmap", fixedRenderTrialHeatmap(events));
   fill("advancedEventTransitions", fixedRenderTransitions(events));
   fill("advancedValueTypes", fixedRenderValueTypes(records));
-  fill("advancedDomainCards", DOMAIN_GROUPS.map(([group, domains]) => `<h3 class="domain-group">${group} domains${group === "Chess" ? " (chess only)" : ""}</h3>` + domains.map(d => fixedRenderDomainCard(d, stats.find(x => x.domain === d), records)).sort((a, b) => a.includes("is-empty") - b.includes("is-empty")).join("")).join(""));
+  fill("advancedDomainCards", DOMAIN_GROUPS.map(([group, domains]) => `<h3 class="domain-group">${group} domains</h3>` + domains.map(d => fixedRenderDomainCard(d, stats.find(x => x.domain === d), records)).sort((a, b) => a.includes("is-empty") - b.includes("is-empty")).join("")).join(""));
   renderEvidence(events);
   fill("advancedFilterReadout", `${events.length} events · ${records.length} field-value writes · ${escapeHtml(scopeLabel(env))}`);
 }

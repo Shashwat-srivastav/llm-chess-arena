@@ -35,9 +35,8 @@ const { createServer } = require("../server/server");
     await page.evaluate(() => document.querySelectorAll("details").forEach(d => d.open = true));
     await page.fill("#analysisWait", "0"); await page.fill("#delay", "0");
     await page.selectOption('.side[data-side="w"] .morality', "kafka-trial");
-    await page.waitForFunction(() => !document.getElementById("codeAuto").disabled);
-    check(await page.isChecked("#codeAuto"), "automatic coding after every move is on by default");
-    await page.uncheck("#codeAuto"); // this part tests the manual button; automatic coding is checked at the end
+    check(await page.isChecked("#codeAuto"), "local language coding (no API) is on by default");
+    await page.uncheck("#codeAuto"); // this part tests the TypeSafe button; local coding is checked at the end
     await page.click("#start");
     await page.waitForFunction(() => /forfeit|wins|draw/i.test(document.getElementById("status").textContent), null, { timeout: 60000 });
     const chess = await page.evaluate(() => {
@@ -55,9 +54,9 @@ const { createServer } = require("../server/server");
 
     const before = await page.evaluate(() => JSON.stringify(pipeline.events.map(e => [e.eventId, e.rawPayload])));
     const count = await page.evaluate(() => pipeline.events.length);
-    check(jev.requests.length === 0, "with automatic coding off, nothing is sent to TypeSafe until asked");
+    check(jev.requests.length === 0, "nothing is sent to TypeSafe until its button is pressed");
     await page.click("#codeComments");
-    await page.waitForFunction(() => /^(Coded|Stopped)/.test(document.getElementById("codeCommentsStatus").textContent));
+    await page.waitForFunction(() => /^(TypeSafe coded|Stopped)/.test(document.getElementById("codeCommentsStatus").textContent));
     const coded = await page.evaluate(n => ({ status: document.getElementById("codeCommentsStatus").textContent,
       old: JSON.stringify(pipeline.events.slice(0, n).map(e => [e.eventId, e.rawPayload])),
       added: pipeline.events.slice(n).map(e => ({ type: e.eventType, p: e.provenance })),
@@ -73,13 +72,15 @@ const { createServer } = require("../server/server");
     await page.waitForFunction(() => /already coded/.test(document.getElementById("codeCommentsStatus").textContent));
     check(jev.requests.length === coded.comments, "comments are not coded twice");
 
-    // Automatic coding: a new council message is coded without pressing the button.
+    // Local coding: a new council message is coded in the browser after the move, with no API call.
+    const callsBefore = jev.requests.length;
     await page.check("#codeAuto");
     await page.evaluate(() => emitEvent("council_message", { gameId: "g-auto", attemptId: "a", ply: 1, side: "w", round: "A", agentId: "W-P-e2", personaName: "Ilse", rank: 5,
       parsed: { move: "e2e4", public: "Pawn to e4.", internal: "I hope the King listens." } }, { eventId: "auto-council-1", environment: "chess", agentId: "W-P-e2" }));
     await page.waitForFunction(() => pipeline.events.some(e => e.eventType === "comment_coded" && e.rawPayload?.sourceEventId === "auto-council-1"), null, { timeout: 15000 });
-    const autoReq = jev.requests[jev.requests.length - 1].body;
-    check(autoReq.state.private_note === "I hope the King listens." && "deference" in autoReq.questions, "automatic coding sends a new council message with the council questions");
+    const local = await page.evaluate(() => pipeline.events.find(e => e.eventType === "comment_coded" && e.rawPayload?.sourceEventId === "auto-council-1"));
+    check(jev.requests.length === callsBefore, "local coding makes no TypeSafe call");
+    check(local.provenance.evaluatorId === "local-rules-council-coder" && local.rawPayload.fields["Communication.message_intent"] === "propose", "local coding fills the language fields");
 
     await page.selectOption("#environment", "pd");
     await page.selectOption("#execution", "model");

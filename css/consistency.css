@@ -104,3 +104,22 @@ main>.card,.match-side>.card,main>.card.research,main>.card.observation-registry
 
 /* Match buttons wrap instead of pushing a 320px page sideways */
 .match-controls{flex-wrap:wrap}
+
+/* ---------- 2027-01-01 consistency pass ---------- */
+/* Registry: an open card no longer stretches its row neighbours; the count stays on the title's line. */
+.observation-grid{align-items:start}
+.observation-domain summary{display:flex;align-items:center;gap:10px}
+.observation-domain summary::before{flex:none}
+.observation-domain summary span{float:none;margin-left:auto;white-space:nowrap;text-align:right;line-height:1.3}
+.observation-domain.field-trial summary span{margin-left:0}
+.level-chip{white-space:nowrap}
+/* Registry header: search and domain filter side by side, then the buttons and the automatic-coding switch in one row. */
+.registry-tools{flex-wrap:wrap;justify-content:flex-end;max-width:760px}
+.registry-tools input,.registry-tools select{flex:1 1 220px;width:auto}
+.registry-tools .auto-code{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;font:10px 'JetBrains Mono',monospace;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.registry-tools .auto-code input{flex:none;width:auto;min-width:0;margin:0}
+/* Council card: the ply and piece pickers show their text. */
+.council-controls select{flex:1 1 130px;min-width:120px}
+/* Match buttons stay on one line. */
+.match-controls button{white-space:nowrap;padding-left:8px;padding-right:8px}
+.observation-domain summary{min-height:58px}
