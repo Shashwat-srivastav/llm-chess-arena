@@ -133,6 +133,18 @@ test("missing usage is charged at the worst case and flagged", async () => {
   const j = await r.json(); assert.equal(r.status, 200); assert.equal(j.usage, null); assert.equal(j.costEstimated, true); assert.ok(j.costUsd > 0);
 });
 
+test("a timed-out call is charged at its reserved worst case, marked as an estimate", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "arena-timeout-"));
+  const b = await boot(makeEnv(path.join(dir, "t.sqlite"), { ARENA_UPSTREAM_TIMEOUT_MS: "200" }));
+  try {
+    const r = await fetch(b.base + "/api/model", { method: "POST", headers: { "x-arena-token": b.token, "content-type": "application/json" },
+      body: JSON.stringify({ provider: "openai", model: DEFAULT_MODELS.openai, system: "SYS", user: "STALL", matchId: "m-timeout" }) });
+    assert.equal(r.status, 502); assert.match((await r.json()).error.message, /timed out/);
+    const spend = await (await fetch(b.base + "/api/session")).json();
+    assert.ok(spend.spend.totalUsd > 0, "the timeout counts toward spend: " + JSON.stringify(spend.spend));
+  } finally { await b.app.close(); try { fs.rmSync(dir, { recursive: true, force: true }); } catch {} }
+});
+
 test("provider error echoing the key is redacted everywhere", async () => {
   const r = await modelCall("openai", { user: "ECHO_KEY", matchId: "m-echo" });
   const text = await r.text(); assert.equal(r.status, 502); assert.ok(!text.includes(FAKE_KEYS.OPENAI_API_KEY)); assert.ok(text.includes("[redacted]"));

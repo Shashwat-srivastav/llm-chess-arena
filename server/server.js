@@ -195,7 +195,14 @@ function createServer(options = {}) {
     return meta;
   }
 
+  // Model calls in progress. The auto-restart watcher (server/start.js) waits for 0, so a restart never drops a billed call.
+  let inFlight = 0;
+  const tellWatcher = () => { try { process.send?.({ type: "busy", modelCalls: inFlight, councilGames: council.runningCount() }); } catch { /* no watcher */ } };
   async function handleModel(req, res) {
+    inFlight++; tellWatcher();
+    try { return await modelCall(req, res); } finally { inFlight--; tellWatcher(); }
+  }
+  async function modelCall(req, res) {
     const body = await readJson(req, 1_000_000);
     const { model, system, user } = body;
     if (typeof system !== "string" || typeof user !== "string") throw new HttpError(400, "BadRequest", "system and user must be strings");
@@ -233,8 +240,11 @@ function createServer(options = {}) {
         r = await fetch(request.url, { method: "POST", headers: request.headers, body: JSON.stringify(request.body), redirect: "error", signal: AbortSignal.timeout(cfg.timeoutMs) });
         rawText = await r.text();
       } catch (e) {
-        const msg = e.name === "TimeoutError" ? "Upstream timed out" : "Upstream request failed: " + redact(e.cause?.code || e.message);
-        db.recordModelCall(Object.assign(record, { status: "network_error", error: msg, latencyMs: Date.now() - started, costUsd: 0 }));
+        const timedOut = e.name === "TimeoutError";
+        const msg = timedOut ? "Upstream timed out" : "Upstream request failed: " + redact(e.cause?.code || e.message);
+        // A timed-out request may still be processed and billed by the provider: charge the reserved worst case, marked
+        // as an estimate, so the spend ceiling errs on the safe side. A connection that never opened costs nothing.
+        db.recordModelCall(Object.assign(record, { status: "network_error", error: msg, latencyMs: Date.now() - started, costUsd: timedOut ? worst : 0, costEstimated: timedOut }));
         throw new HttpError(502, "ProviderError", msg, { callId });
       }
       if (rawText.length > 2_000_000) {

@@ -15,10 +15,17 @@ const FILES = new Set(["js/provider-adapters.js", "js/book-grounding.js", "js/fi
 const IGNORE = /(\.sqlite(-wal|-shm)?|\.log|~)$/;
 
 let child = null, restarting = false, timer = null, stopping = false, lastReason = "";
+// What the server reports as running (server.js tellWatcher). A restart waits until no model call or council game is
+// running, so a billed call is never cut off; after MAX_WAIT_MS it restarts anyway and says so.
+let busy = { modelCalls: 0, councilGames: 0 }, waiting = false, waitTimer = null;
+const MAX_WAIT_MS = 10 * 60 * 1000;
+const idle = () => !busy.modelCalls && !busy.councilGames;
 const say = m => console.log(`[arena] ${m}`);
 
 function launch() {
-  child = spawn(process.execPath, ARGS, { cwd: ROOT, stdio: "inherit", env: process.env });
+  child = spawn(process.execPath, ARGS, { cwd: ROOT, stdio: ["inherit", "inherit", "inherit", "ipc"], env: process.env });
+  busy = { modelCalls: 0, councilGames: 0 };
+  child.on("message", m => { if (m && m.type === "busy") { busy = m; if (waiting && idle()) { waiting = false; restartNow(); } } });
   child.on("exit", (code, signal) => {
     child = null;
     if (stopping) return process.exit(0);
@@ -30,10 +37,20 @@ function restart(reason) {
   lastReason = reason;
   clearTimeout(timer);
   timer = setTimeout(() => {
-    say(`${lastReason} changed: the server restarts. Open pages reconnect by themselves.`);
     if (!child) return launch();
-    restarting = true; child.kill();
+    if (idle()) return restartNow();
+    if (waiting) return;
+    waiting = true;
+    say(`${lastReason} changed: the server restarts when its ${busy.modelCalls} model call(s) and ${busy.councilGames} council game(s) finish.`);
+    clearTimeout(waitTimer);
+    waitTimer = setTimeout(() => { if (waiting) { waiting = false; say("Still busy after 10 minutes: restarting anyway."); restartNow(); } }, MAX_WAIT_MS);
   }, 400);
+}
+function restartNow() {
+  clearTimeout(waitTimer);
+  say(`${lastReason} changed: the server restarts. Open pages reconnect by themselves.`);
+  if (!child) return launch();
+  restarting = true; child.kill();
 }
 
 for (const dir of DIRS) {

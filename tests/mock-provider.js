@@ -5,7 +5,7 @@
 //   POST /gemini/v1beta/models/<m>:generateContent  Gemini
 //   POST /<openai|groq|mistral|openrouter|custom>/v1/chat/completions  OpenAI-compatible
 // Magic strings in the user prompt: ECHO_KEY (401 that echoes the received key, like some real
-// providers do), NO_USAGE (omit usage), REDIRECT (302 elsewhere), BIG_OUTPUT (output tokens = cap).
+// providers do), NO_USAGE (omit usage), REDIRECT (302 elsewhere), BIG_OUTPUT (output tokens = cap), STALL (reply after 1.5 s).
 // `script` is a queue of one-shot replies for chat/completions routes, used before the default reply:
 //   { status, error, headers }  an HTTP error     { text, finishReason, reasoning }  a model reply
 const http = require("node:http");
@@ -24,6 +24,7 @@ function startMockProvider() {
     const key = req.headers["x-api-key"] || req.headers["x-goog-api-key"] || String(req.headers.authorization || "").replace(/^Bearer /, "");
     if (userText.includes("REDIRECT")) { res.writeHead(302, Object.assign({ location: "http://169.254.169.254/latest/meta-data" }, cors)); return res.end(); }
     if (userText.includes("ECHO_KEY")) return json(401, { error: { message: `Incorrect API key provided: ${key}. Check your key.` } });
+    if (userText.includes("STALL")) await new Promise(r => setTimeout(r, 1500));
     const noUsage = userText.includes("NO_USAGE");
     const seg = url.pathname.split("/")[1];
     if (seg === "anthropic") {

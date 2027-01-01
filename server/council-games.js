@@ -118,7 +118,8 @@ function createCouncilGames({ spawn = childProcess.spawn, env, redact, HttpError
 
   function killAll() { for (const g of running()) g.child.kill(); }
 
-  return { start, status, stop, killAll };
+  const runningCount = () => [...running()].length;
+  return { start, status, stop, killAll, runningCount };
 }
 
 module.exports = { createCouncilGames };
