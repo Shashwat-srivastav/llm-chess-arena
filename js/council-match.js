@@ -365,6 +365,11 @@
         : "Council game stopped before the end: " + (st?.lastLines?.slice(-2).join(" · ") || "the runner gave no reason") + ". Press Resume to continue from the last finished move.";
     }
     s.askedPly = null;
+    if (s.tournament) {
+      think(""); transcript(s.runId); renderCard(); render(); spend(s);
+      $("status").textContent = message;
+      return s.tournament.resolve(s.end ? { end: s.end } : s.pausing ? { stopped: true } : { error: message });
+    }
     if (typeof human !== "undefined" && human && typeof endHuman === "function") endHuman({});
     if (s.end) $("resign").hidden = true;
     release();
@@ -383,6 +388,7 @@
     const s = session;
     if (!s) return;
     session = null;
+    s.tournament?.resolve({ stopped: true }); // a tournament waiting on this game goes on to pause
     s.watcher?.stop();
     if (!s.done) {
       release();
@@ -398,37 +404,42 @@
   const stop = runId => api(`/api/council/stop/${encodeURIComponent(runId)}`, { method: "POST" })
     .catch(e => { $("status").textContent = "Could not stop the council game on the server: " + e.message; });
 
-  async function start() {
-    if (running) return;
-    if (window.chessProtocol?.isBusy()) return $("status").textContent = "A tournament is running; pause or reset it first";
-    const list = pageProblems();
-    if (list.length) return $("status").textContent = list[0].text;
+  /** t (tournament games only): {sides, body, resume, onRunId, shouldStop, resolve}. */
+  async function start(t = null) {
+    if (!t) {
+      if (running) return;
+      if (window.chessProtocol?.isBusy()) return $("status").textContent = "A tournament is running; pause or reset it first";
+      const list = pageProblems();
+      if (list.length) return $("status").textContent = list[0].text;
+    }
     leave();
-    const chosen = sides();
-    const body = startBody(chosen, +$("maxmoves").value, [...($("tourOpenings")?.selectedOptions || [])].map(o => o.value));
+    const chosen = t ? t.sides : sides();
+    const body = t ? t.body : startBody(chosen, +$("maxmoves").value, [...($("tourOpenings")?.selectedOptions || [])].map(o => o.value));
     const s = session = { sides: chosen, body, seen: [], lastSeq: 0, runId: null, plies: 0, model: C.buildModel([]), pick: "", shown: null, signature: null, stick: true,
-      spoke: {}, objection: {}, runner: null, end: null, done: false };
+      spoke: {}, objection: {}, runner: null, end: null, done: false, tournament: t };
     running = true; $("start").disabled = true;
     window.councilGameActive = true; // makes Power & authority applicable in the Observation Registry
     $("status").textContent = "Starting the council game…";
     let reply;
-    try { reply = await C.startGame(api, body); }
+    try { reply = await C.startGame(api, t?.resume ? { ...body, resume: t.resume } : body); }
     catch (e) {
-      if (session !== s) return;
+      if (session !== s) return t?.resolve({ error: e.message });
       session = null;
+      if (t) return t.resolve({ error: "Could not start the council game: " + e.message });
       release();
       return $("status").textContent = "Could not start the council game: " + e.message;
     }
-    if (session !== s) return stop(reply.runId); // Reset was pressed while starting
+    if (session !== s) { t?.resolve({ stopped: true }); return stop(reply.runId); } // Reset was pressed while starting
     s.runId = reply.runId;
+    t?.onRunId(reply.runId);
 
     const opening = window.chessProtocol?.OPENINGS.find(o => o.id === body.opening);
     game = body.opening === "start" || !opening ? new Chess() : new Chess(opening.fen);
     players = { w: { ...chosen.w }, b: { ...chosen.b } };
     lastMove = null; result = null; paused = false; flipped = false; resetStats(); comments = { w: "", b: "" }; commentPly = { w: -1, b: -1 }; pulseHistory = [];
-    window.chessProtocol?.reset();
+    if (!t) window.chessProtocol?.reset();
     $("log").innerHTML = ""; $("resign").hidden = !(chosen.w.human || chosen.b.human);
-    $("pause").disabled = false; $("pause").textContent = "Pause"; $("pause").title = PAUSE_NOTE;
+    if (!t) { $("pause").disabled = false; $("pause").textContent = "Pause"; $("pause").title = PAUSE_NOTE; }
     transcript(s.runId);
     render(); renderCard(); think(thinkingNow(s)); showStatus(s);
     follow(s);
@@ -437,7 +448,11 @@
   function follow(s) {
     s.watcher = C.watch({ api, runId: s.runId, live: true, from: s.lastSeq, prior: s.seen,
       onEvents: (fresh, seen) => onEvents(s, fresh, seen),
-      onStatus: st => { if (session === s && !s.done) { s.runner = st; if (!s.end) showStatus(s); spend(s); } },
+      onStatus: st => {
+        if (session !== s || s.done) return;
+        s.runner = st; if (!s.end) showStatus(s); spend(s);
+        if (s.tournament?.shouldStop() && !s.pausing) { s.pausing = true; stop(s.runId); } // the tournament was paused
+      },
       onError: e => { if (session === s && !s.done) $("status").textContent = "Could not read the council game: " + e.message + " (retrying)"; },
       onDone: () => finish(s) });
   }
@@ -469,7 +484,7 @@
 
   // The page's own buttons keep their behaviour for every other kind of match.
   const startOwn = $("start").onclick, resetOwn = $("reset").onclick, pauseOwn = $("pause").onclick;
-  $("pause").onclick = e => (session ? pauseOrResume(session) : pauseOwn(e));
+  $("pause").onclick = e => (session && !session.tournament && !session.end ? pauseOrResume(session) : pauseOwn(e));
   $("start").onclick = e => {
     const { w, b } = sides();
     if ($("environment").value === "chess" && (w.council || b.council)) return start();
@@ -494,5 +509,11 @@
     if (e.target.classList.contains("speakers")) document.querySelectorAll("#setup .speakers").forEach(x => { x.value = e.target.value; });
   });
 
-  window.councilMatch = { problems: pageProblems, active: () => !!session && !session.done };
+  /** One tournament game with a council side, played by the server runner. Resolves {end} | {stopped} | {error}. */
+  const playTournamentGame = ({ sides: chosen, maxMoves, opening, seed, resume, onRunId = () => {}, shouldStop = () => false }) =>
+    new Promise(resolve => {
+      const body = { ...startBody(chosen, maxMoves, [opening]), ...(seed ? { seed: String(seed).replace(/[^A-Za-z0-9._:-]/g, "-").replace(/^[^A-Za-z0-9]+/, "").slice(0, 80) || undefined } : {}) };
+      start({ sides: chosen, body, resume, onRunId, shouldStop, resolve });
+    });
+  window.councilMatch = { problems: pageProblems, active: () => !!session && !session.done, playTournamentGame };
 })(typeof window === "undefined" ? globalThis : window);

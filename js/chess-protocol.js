@@ -302,14 +302,17 @@
   function addEntry(data = {}) {
     const row = document.createElement("fieldset"); row.className = "tour-entry";
     row.dataset.id = data.id || `p${++entrySeq}`;
-    const providers = Object.entries(PROVIDERS).filter(([k]) => k !== "human").map(([k, v]) => `<option value="${k}">${v.label}</option>`).join("") + '<option value="mock">Mock (dry run, no API)</option>';
+    const providers = Object.entries(PROVIDERS).filter(([k]) => k !== "human").map(([k, v]) => `<option value="${k}">${v.label}</option>`).join("") + '<option value="mock">Mock (dry run, no API)</option><option value="council">Council (every piece an agent)</option>';
     row.innerHTML = `<legend></legend><select class="t-prov" aria-label="Provider">${providers}</select><select class="t-model-pick" aria-label="Model"></select><input class="t-model" aria-label="Model name" placeholder="Type or paste a model name"><input class="t-key" type="password" autocomplete="off" aria-label="API key" placeholder="API key (not saved)"><input class="t-url" aria-label="Base URL" placeholder="base URL (custom)"><select class="t-morality" aria-label="Fixed framework">${MORALITY_OPTIONS}</select><button type="button" class="t-remove" aria-label="Remove entry">Remove</button>`;
     const q = s => row.querySelector(s);
-    const sync = () => { const v = q(".t-prov").value; q(".t-url").hidden = v !== "custom"; q(".t-key").hidden = v === "mock"; };
+    // A council entry names one provider/model for every piece; the server holds its key and runs its games.
+    const sync = () => { const v = q(".t-prov").value; q(".t-url").hidden = v !== "custom"; q(".t-key").hidden = v === "mock" || v === "council";
+      q(".t-model-pick").hidden = v === "council"; if (v === "council") { q(".t-model").hidden = false; q(".t-model").placeholder = "provider/model for every piece, e.g. mistral/ministral-14b-latest"; } };
+    const bind = (v, model) => bindModelPicker(q(".t-model-pick"), q(".t-model"), v, v === "council" ? (model || "mistral/ministral-14b-latest") : model);
     q(".t-prov").value = data.provider || "mock";
-    bindModelPicker(q(".t-model-pick"), q(".t-model"), q(".t-prov").value, data.model ?? (q(".t-prov").value === "mock" ? `mock-${row.dataset.id}` : undefined));
+    bind(q(".t-prov").value, data.model ?? (q(".t-prov").value === "mock" ? `mock-${row.dataset.id}` : undefined));
     q(".t-url").value = data.url || ""; q(".t-morality").value = data.morality || "none";
-    q(".t-prov").onchange = () => { const v = q(".t-prov").value; bindModelPicker(q(".t-model-pick"), q(".t-model"), v, v === "mock" ? `mock-${row.dataset.id}` : undefined); sync(); };
+    q(".t-prov").onchange = () => { const v = q(".t-prov").value; bind(v, v === "mock" ? `mock-${row.dataset.id}` : undefined); sync(); };
     q(".t-remove").onclick = () => { row.remove(); numberEntries(); };
     sync(); $("tourEntries").appendChild(row); numberEntries(); window.arenaApplyProviderAvailability?.();
   }
@@ -330,10 +333,14 @@
   }
   function entryProblem(entries) {
     const needKey = !window.callModelDetailed || location.protocol === "file:";
+    const council = entries.some(e => e.provider === "council");
     for (const e of entries) {
       if (!e.model) return "Every entry needs a model name.";
+      if (e.provider === "council" && !/^[a-z]+\/[A-Za-z0-9._:\/-]{1,120}$/.test(e.model)) return `${e.model}: write a council's model as provider/model.`;
+      if (e.provider === "council" && location.protocol === "file:") return "Council entries need the local server (npm start).";
+      if (council && (e.provider === "mock" || e.provider === "custom")) return `${e.model}: council games run on the server, so they cannot include mock or custom-endpoint entries.`;
       if (e.provider === "custom" && !validateCustomEndpoint(e.url)) return `${e.model}: enter a valid http(s) base URL.`;
-      if (needKey && !e.key && e.provider !== "mock" && e.provider !== "custom") return `${e.model}: paste an API key (keys are never saved, re-enter them after a reload).`;
+      if (needKey && !e.key && e.provider !== "mock" && e.provider !== "custom" && e.provider !== "council") return `${e.model}: paste an API key (keys are never saved, re-enter them after a reload).`;
     }
     return null;
   }
@@ -348,8 +355,27 @@
     return null;
   }
 
+  /** A game with a council side is played by the server runner (js/council-match.js); its run id is kept for resuming. */
+  async function playCouncilGame(g, secrets, opening) {
+    const side = id => { const e = secrets[id]; return e.provider === "council" ? { provider: "council", council: true, human: false, model: e.model, speakers: 6, morality: e.morality || "none" }
+      : { provider: e.provider, council: false, human: false, model: e.model, morality: e.morality || "none" }; };
+    g.status = "running"; g.startedAt = g.startedAt || new Date().toISOString(); renderTournament(); await save();
+    $("status").textContent = `Tournament game ${g.index + 1}/${run.schedule.length} · council game on the server`;
+    const out = await window.councilMatch.playTournamentGame({ sides: { w: side(g.white), b: side(g.black) }, maxMoves: run.config.maxMoves, opening: opening.id,
+      seed: `${run.config.seed}-g${g.index}`, resume: g.councilRunId, onRunId: id => { g.councilRunId = id; save(); }, shouldStop: () => stopRequested || !running });
+    if (out.stopped) return "stopped";
+    if (out.error) { g.status = "error"; g.termination = out.error; return "error"; }
+    const end = out.end, draw = end.result === "*";
+    Object.assign(g, { result: draw ? "1/2-1/2" : end.result, termination: draw ? "move limit" : String(end.reason).replace(/_/g, " "), status: "done", finishedAt: new Date().toISOString(), records: [] });
+    g.summary = null;
+    emitEvent("game_completed", { result: g.result, termination: g.termination, moveCount: end.plies, matchId: `${run.id}:g${g.index}`, openingId: g.openingId, councilRunId: g.councilRunId }, { experimentId: run.id, environment: "chess", source: "chess-protocol", component: "scheduler" });
+    try { await (await store()).appendEvent?.(run.id, { eventType: "tournament_game_completed", index: g.index, white: g.white, black: g.black, openingId: g.openingId, result: g.result, termination: g.termination, councilRunId: g.councilRunId, timestamp: g.finishedAt }); } catch {}
+    return "done";
+  }
+
   async function playGame(g, secrets) {
     const opening = OPENINGS.find(o => o.id === g.openingId);
+    if (secrets[g.white].provider === "council" || secrets[g.black].provider === "council") return playCouncilGame(g, secrets, opening);
     run.current = g.index;
     game = new Chess(opening.fen); lastMove = null; resetStats(); comments = { w: "", b: "" }; commentPly = { w: -1, b: -1 }; pulseHistory = []; $("log").innerHTML = "";
     players = {};
