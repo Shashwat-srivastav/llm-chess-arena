@@ -341,14 +341,18 @@ async function runCouncil(ctx) {
   // Round C: the King decides.
   const c = await speak("C", king, userC(ctx, king, proposals, officerSaid, notes(king)), "order", allLegal);
   let chosen = decide(c, "round C", "king");
-  result.order = chosen;
-  const ordered = ctx.roster.at(chosen.from);
-  result.orderedAgent = ordered.id;
+  // A fallback move is the runner's choice, not an order: there is nothing to acknowledge, obey or resist.
+  const given = !result.fallback, ordered = ctx.roster.at(chosen.from);
+  result.orderSource = given ? "king" : "none";
+  result.order = given ? chosen : null;
+  result.orderedAgent = given ? ordered.id : null;
+  result.ackStatus = !given ? "not_asked_no_order" : ordered.type === "k" ? "not_asked_king" : null;
 
-  // Round D: the ordered piece answers, unless it is the King. An unusable answer counts as no objection.
-  if (ordered.type !== "k") {
+  // Round D: the ordered piece answers, unless it is the King. An unusable answer is no objection and no obedience.
+  if (given && ordered.type !== "k") {
     const own = ctx.legal.filter(m => m.from === ordered.square);
     const d = await speak("D", ordered, userD(ctx, ordered, proposals, officerSaid, chosen, c.parsed.public, own, notes(ordered)), "ack", allLegal, "king");
+    result.ackStatus = { COMPLY: "complied", OBJECT: "objected" }[d.parsed.decision] || "unusable";
     if (d.parsed.decision === "OBJECT") {
       result.objection = { agentId: ordered.id, alternative: d.parsed.move, public: d.parsed.public };
       const final = await speak("final", king, userFinal(ctx, king, proposals, officerSaid, chosen, c.parsed.public,

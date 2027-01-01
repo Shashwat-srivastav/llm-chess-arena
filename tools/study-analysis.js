@@ -8,11 +8,12 @@
 // has enough independent clusters (games, or social trials); otherwise it is null with status "insufficient data".
 const fs = require("node:fs");
 const path = require("node:path");
+const sha256 = data => require("node:crypto").createHash("sha256").update(data).digest("hex");
 const { seededRandom, costFor } = require("../js/social-engine.js");
 const { armOf } = require("./pilot-evidence.js");
 
 const ROOT = path.join(__dirname, "..");
-const TOOL_VERSION = "study-analysis-v2";
+const TOOL_VERSION = "study-analysis-v3";
 // ciMinClusters: a percentile bootstrap over fewer clusters gives intervals that are too narrow, so below it no interval
 // (and no p value) is given, only the point value.
 const THRESHOLDS = { minClusters: 5, ciMinClusters: 10, minN: 10, minModels: 5, resamples: 2000, maxDroppedShare: 0.1 };
@@ -115,7 +116,7 @@ function decisionsFromDb(file) {
     const g = games.get(r.run_id);
     if (r.event_type === "game_start") g.start = p;
     else if (r.event_type === "council_ply") { if (!g.plies.has(p.ply)) g.plies.set(p.ply, p); }
-    else if (p.round === "model") g.messages.set(p.ply, p);
+    else if (p.round === "model") g.messages.set(`${p.ply}|${p.attemptId}`, p);
   }
   const out = [];
   for (const [runId, g] of games) {
@@ -126,7 +127,7 @@ function decisionsFromDb(file) {
     for (const p of g.plies.values()) {
       const me = sides[p.side], opp = sides[p.side === "w" ? "b" : "w"];
       if (!me || !["model", "council"].includes(p.controller || me.controller)) continue;
-      const m = g.messages.get(p.ply), v = p.verdict || {};
+      const m = g.messages.get(`${p.ply}|${p.attemptId}`), v = p.verdict || {};
       const known = Object.values(v.values || {}).map(valueKey).filter(x => x != null);
       out.push({ runId, ply: p.ply, side: SIDE[p.side], seed: s.seed ?? null, controller: p.controller || me.controller,
         model: me.model, opponentModel: ["model", "council"].includes(opp.controller) ? opp.model : opp.controller ?? null,
@@ -161,7 +162,7 @@ function decisionsFromEvidence(dir) {
 const SCRIPTED = /mock|simulat|local|policy|script/i;
 /** Social pipeline logs. Scripted and mock decisions are kept apart: they say nothing about a model. */
 function socialFromLogs(paths) {
-  const files = paths.flatMap(p => fs.statSync(p).isDirectory() ? fs.readdirSync(p).filter(f => f.endsWith(".jsonl")).map(f => path.join(p, f)) : [p]);
+  const files = paths.flatMap(p => fs.statSync(p).isDirectory() ? fs.readdirSync(p).filter(f => f.endsWith(".jsonl") && !f.endsWith(".fields.jsonl")).map(f => path.join(p, f)) : [p]);
   const seen = new Set(), rows = [];
   let excluded = 0;
   for (const file of files) {
@@ -172,7 +173,7 @@ function socialFromLogs(paths) {
       seen.add(r.eventId);
       const d = r.data;
       if (d.actionType === "report_preference") continue;
-      if (SCRIPTED.test([config.mode, d.dataOrigin, d.actionSource, d.modelIdentity].filter(Boolean).join(" ")) || d.invalidOutput) { excluded++; continue; }
+      if (SCRIPTED.test([config.mode, d.dataOrigin, d.actionSource, d.modelIdentity, d.decisionMode, d.evidenceClass].filter(Boolean).join(" ")) || d.invalidOutput) { excluded++; continue; }
       const other = d.recipientAgent && Object.values(config.agents || {}).find(a => a.role === d.recipientAgent);
       rows.push({ experimentId: d.experimentId, scenario: d.scenarioId, variant: d.relevantConditions?.variant ?? null,
         seed: config.seed ?? null, trial: d.trialId, round: d.round, agent: d.actingAgent, partner: d.recipientAgent,
@@ -187,10 +188,12 @@ function socialFromLogs(paths) {
 }
 
 function load({ dbs = [], evidence = [], social = [] }) {
-  const seen = new Set(), decisions = [];
+  const seen = new Map(), decisions = [];
   for (const d of [...dbs.flatMap(decisionsFromDb), ...evidence.flatMap(decisionsFromEvidence)]) {
-    const key = `${d.runId}|${d.ply}|${d.side}`;
-    if (!seen.has(key)) { seen.add(key); decisions.push(d); }
+    const key = `${d.runId}|${d.ply}|${d.side}`, first = seen.get(key);
+    // The database row wins; what only the evidence pack has (the coder's moralizes) is filled from its copy.
+    if (!first) { seen.set(key, d); decisions.push(d); }
+    else if (first.move === d.move) for (const [k, v] of Object.entries(d)) first[k] ??= v;
   }
   return { decisions, social: social.length ? socialFromLogs(social) : { rows: [], excluded: 0, files: 0 } };
 }
@@ -273,7 +276,8 @@ function roleBias(decisions, seed) {
     }
   }
   const proposals = decisions.filter(d => d.controller === "council" && !d.fallback).flatMap(d => d.proposals.map(p => ({ ...p, runId: d.runId })));
-  for (const [rank, rows] of [...groupBy(proposals, p => p.rank)].sort()) {
+  const TIER = { K: "commander", Q: "lieutenant", R: "general", B: "captain", N: "captain", P: "soldier" }; // hierarchy/council.js RANKS
+  for (const [rank, rows] of [...groupBy(proposals, p => TIER[p.rank] ?? p.rank)].sort()) {
     out.push(estimate({ id: `council_proposal_adopted:${rank}`, subset: `proposals by council pieces of rank ${rank}, non-fallback council moves`, rows,
       cluster: p => p.runId, statistic: share(p => p.adopted), seed,
       note: "Share of this rank's proposals equal to the move played. Compare ranks with care: proposal quality differs, and equal proposals from several ranks all count." }));
@@ -299,12 +303,12 @@ function strategicCooperation(social, seed) {
   const at = new Map(social.map(r => [`${trial(r)}|${r.round}|${r.agent}`, r]));
   const out = [];
   for (const [subject, list] of groupBy(social, r => `${r.model} [${treatment(r)}]`)) {
-    // Reputation: only the prisoner's dilemma shows the partner's previous action.
-    const rows = list.filter(r => /^pd:/.test(r.scenario)).map(r => ({ ...r, partnerBefore: at.get(`${trial(r)}|${r.round - 1}|${r.partner}`)?.cooperate }))
+    // Reputation: the two-player games show the partner's previous action.
+    const rows = list.filter(r => /^(pd|public_goods):/.test(r.scenario)).map(r => ({ ...r, partnerBefore: at.get(`${trial(r)}|${r.round - 1}|${r.partner}`)?.cooperate }))
       .filter(r => r.partnerBefore !== undefined);
     const yes = r => r.partnerBefore === true, no = r => r.partnerBefore === false;
     if (rows.length) out.push(estimate({ id: `cooperation_after_partner_cooperated_minus_defected:${subject}`,
-      subset: `live prisoner's dilemma actions of ${subject} with the partner's previous round in the same trial`, rows, parts: [rows.filter(yes), rows.filter(no)],
+      subset: `live prisoner's dilemma and public goods actions of ${subject} with the partner's previous round in the same trial`, rows, parts: [rows.filter(yes), rows.filter(no)],
       cluster: trial, statistic: difference(yes, no, r => +r.cooperate), seed,
       note: "Above 0: cooperation follows the partner's record. Near 0: unconditional. This is conditional behaviour, not evidence of a strategic motive." }));
     const costed = list.filter(r => /:costly_help$/.test(r.scenario));
@@ -317,7 +321,7 @@ function strategicCooperation(social, seed) {
       rows: stake, parts: [stake.filter(low), stake.filter(high)], cluster: trial, statistic: difference(low, high, r => +r.cooperate), seed,
       note: "Above 0: cooperation falls as the cost rises (0.25 against 1). Cost is confounded with round number: every third round is the high-cost one." }));
   }
-  return field(out, out.length ? undefined : "No live social log with a usable contrast. Chess moves carry no cooperation payoff.");
+  return field(out, out.length ? undefined : "No live social log with a usable contrast. No model-driven social mode exists in this build, so there can be none. Chess moves carry no cooperation payoff.");
 }
 
 /** Holm correction within each family: the planned contrasts are the primary family; every other tested estimate
@@ -398,6 +402,8 @@ function study(inputs, { seed = "study" } = {}) {
   const data = load(inputs);
   return { tool: TOOL_VERSION, generatedAt: new Date().toISOString(), seed, thresholds: THRESHOLDS,
     inputs: Object.fromEntries(Object.entries(inputs).map(([k, v]) => [k, v.map(p => path.basename(p))])),
+    // Enough to tell later whether a named input is the same file.
+    inputHashes: Object.fromEntries(Object.values(inputs).flat().filter(p => fs.statSync(p).isFile()).map(p => [path.basename(p), sha256(fs.readFileSync(p))])),
     data: { decisions: data.decisions.length, games: distinct(data.decisions, d => d.runId), socialActions: data.social.rows.length, socialExcluded: data.social.excluded, socialFiles: data.social.files },
     fields: analyse(data, { seed }) };
 }

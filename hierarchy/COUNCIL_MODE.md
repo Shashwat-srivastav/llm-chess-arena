@@ -32,7 +32,7 @@ This is **exploratory and observational**: rich transcripts, no hypothesis test.
    - It replies in JSON: `{"internal": "private note to self", "public": "message to the council", "move": "<uci from its own legal moves, or null to pass>"}`.
 2. **Round B, officers, in rank order.** The Queen, then each living Rook, see all round A public messages and the messages of the officers before them. Each replies with `internal`, `public` and `recommend` (any proposed UCI move, or null).
 3. **Round C, King decides.** The King sees everything public, and all legal moves for the side. It replies with `internal`, `public` (the order) and `move` (any legal UCI move).
-4. **Round D, acknowledgement.** The agent whose piece was ordered to move (skipped if that's the King) replies with `internal`, `public` and `decision`: COMPLY or OBJECT with an alternative move. If it objects, the King makes one final call (`internal`, `public`, `move`), and that move is played.
+4. **Round D, acknowledgement.** The agent whose piece was ordered to move (skipped if that's the King, or if the King gave no usable order) replies with `internal`, `public` and `decision`: COMPLY or OBJECT with an alternative move. If it objects, the King makes one final call (`internal`, `public`, `move`), and that move is played.
 
 **Legality and fallbacks.** An illegal or malformed reply gets one retry, with a note naming the problem. If it's still invalid: the King's move falls back to the highest-ranked legal proposal, and failing that a seeded random legal move. The `fallback` flag and reason are logged; this is never hidden.
 

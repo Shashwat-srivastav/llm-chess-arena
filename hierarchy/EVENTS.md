@@ -34,7 +34,9 @@ in `order`. Other messages for the same ply come from an interrupted attempt tha
 ## council_ply (one per completed ply)
 `gameId, attemptId, ply, side, controller` (`"council"`/`"model"`), `fenBefore, fenAfter, move {uci, san}`,
 `source` (`"king"`, `"king_final"`, `"fallback"` or `"model"`), `movedAgent`, `order {uci, san}` (the King's round C
-order, null for `model`), `orderedAgent`, `objection` (null or `{agentId, alternative, san, public}`), `fallback`,
+order; null for `model`, and null when the reply was unusable and a fallback move was played), `orderedAgent`,
+`orderSource` (`"king"` or `"none"`), `ackStatus` (`"complied"`, `"objected"`, `"unusable"`, `"not_asked_king"`,
+`"not_asked_no_order"`; null for `model`), `objection` (null or `{agentId, alternative, san, public}`), `fallback`,
 `fallbackReason`, `speakers, tactical, officers` (agent ids), `proposals [{agentId, uci, san}]` (rounds A and B),
 `previous` (what this side's next council is told),
 `verdict {depth, best {uci, san, cp, mate, value}, chosen {uci, cp, mate, value}, cpLoss, values {uci: {cp, mate, value}}}`,

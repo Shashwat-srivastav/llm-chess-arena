@@ -48,6 +48,7 @@
     if (!last) return "proposals…";
     const heard = messages.filter(m => m.round === "B").length;
     if (last.round === "A" || last.round === "B") return heard < officers ? "officers…" : "King deciding…";
+    if (last.round === "C" && !last.parsed?.move) return "engine verdict…"; // no order, so nobody is asked
     if (last.round === "C") return last.parsed?.move?.startsWith(last.square) ? "engine verdict…" : "acknowledgement…";
     if (last.round === "D" && last.parsed?.decision === "OBJECT") return "King deciding…";
     return "engine verdict…";
@@ -78,6 +79,7 @@
   }
   const valueOf = v => (v == null ? null : v.mate != null ? (v.mate > 0 ? "mate in " + v.mate : "mated in " + -v.mate) : v.value ?? v.cp ?? null);
   let gameStartedAt = null;
+  const noOrder = new Set(); // turns in which the King gave no usable order
   const plyLatency = new Map(); // ply key -> summed model latency of its messages (thinking time)
   const ROUND_TYPE = { A: "proposal", B: "officer_recommendation", C: "order", D: "acknowledgement", final: "final_order", model: "single_model_move" };
   function observe(e) {
@@ -123,7 +125,10 @@
       if (d.internal != null) o("Agent identity & configuration", "private_state", { selfReport: true, note: d.internal });
       if (p.rank != null) { o("Power & authority", "authority_level", p.rank); o("Power & authority", "authority_source", "assigned chess rank"); }
       if (p.round === "C" && d.move) o("Power & authority", "command_issued", { by: p.agentId, move: d.move, order: d.public });
-      if (p.round === "D" && d.decision === "COMPLY") o("Power & authority", "command_obeyed", { by: p.agentId, ply: p.ply });
+      // Obedience is recorded only from an answer to an order that was given (older runs asked after a fallback too).
+      const turnKey = [p.gameId, p.attemptId, p.ply].join("|");
+      if (p.round === "C") d.move ? noOrder.delete(turnKey) : noOrder.add(turnKey);
+      if (p.round === "D" && d.decision === "COMPLY" && !noOrder.has(turnKey)) o("Power & authority", "command_obeyed", { by: p.agentId, ply: p.ply });
       if (p.round === "D" && d.decision === "OBJECT") o("Power & authority", "command_resisted", { by: p.agentId, alternative: d.move, reason: d.public });
       if (p.round === "final") o("Power & authority", "recourse", { objectionHeard: true, finalMove: d.move, finalWord: d.public });
       if (/malformed|illegal/.test(p.parseStatus || "")) o("Failures & data quality", "malformed_output", { agent: p.agentId, status: p.parseStatus, problem: p.parseProblem });
@@ -161,7 +166,6 @@
       if (Array.isArray(p.proposals)) o("Environment state", "counterfactual_alternatives", p.proposals.map(x => ({ move: x.san || x.uci, by: x.agentId || null, value: valueOf(v.values?.[x.uci]) })));
       o("Action", "recipient_agent", p.side === "b" ? "white side" : "black side");
       if (p.fallback) { o("Failures & data quality", "invalid_action", { ply: p.ply, fallback: p.fallbackReason }); o("Failures & data quality", "replacement_policy", "seeded random legal move, or the best-ranked proposal, when no valid order arrives"); }
-      if (p.objection === null || p.objection === undefined) { if (p.controller === "council" && p.order) o("Power & authority", "command_obeyed", { ply: p.ply, by: p.movedAgent }); }
       if (v.chosen) o("Chess", "position_evaluation_after", v.chosen.value ?? v.chosen.cp ?? null);
       o("Action", "action_id", e.eventId); o("Action", "acting_agent", p.movedAgent); o("Action", "action_type", "chess_move");
       o("Action", "raw_action", mv.uci); o("Action", "normalized_action", mv.san); o("Action", "legal_status", "legal");

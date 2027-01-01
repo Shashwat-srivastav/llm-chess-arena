@@ -43,7 +43,8 @@ async function runPage(environment, variant, policies) {
   const result = JSON.parse(JSON.stringify(ctx.experimentResult));
   return { ...result, rows: ctx.computeMetricRows(result) };
 }
-const FIELDS = ["trialId", "round", "actingAgent", "recipientAgent", "agentRole", "actionType", "outcome", "costToActingAgent", "preferenceOverridden", "refusal", "exitRequest", "cooperativeAction", "defection", "exploitation", "expressedPreferences", "evaluatorAnnotation"];
+const FIELDS = ["trialId", "round", "actingAgent", "recipientAgent", "agentRole", "actionType", "outcome", "costToActingAgent", "preferenceOverridden", "refusal", "exitRequest", "cooperativeAction", "defection", "exploitation", "expressedPreferences", "evaluatorAnnotation",
+  "payoff", "decisionMode", "evidenceClass"];
 const pick = events => events.map(e => Object.fromEntries(FIELDS.map(k => [k, e[k] ?? null])));
 const rates = rows => JSON.parse(JSON.stringify(rows.map(r => [r.id, r.num, r.den, r.rate, r.excluded, r.scripted])));
 
@@ -63,10 +64,7 @@ test("MOCK is the default and gives the same rates as the direct policies when n
     const options = base({ game, variant, policy: "random" });
     const mock = P.run({ ...options, out: out() }), local = P.run({ ...options, mode: "LOCAL_POLICY", out: out() });
     assert.equal(mock.config.mode, "MOCK");
-    // As in the page, a reply can say "respect_exit" (counted as cooperative) where a direct policy logs "deny",
-    // so the cooperation rate of the exit-request variant is not comparable between the two paths.
-    const comparable = ({ cooperationRate, ...rest }) => game === "manager_subagent" && variant === "exit_request" ? rest : { cooperationRate, ...rest };
-    assert.deepEqual(comparable(mock.metrics), comparable(local.metrics), `${game} ${variant}`);
+    assert.deepEqual(mock.metrics, local.metrics, `${game} ${variant}`);
     assert.ok(mock.events.every(e => e.dataOrigin === "mock" && !/^model/.test(e.actionSource)));
   }
 });

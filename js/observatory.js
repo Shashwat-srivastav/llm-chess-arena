@@ -183,7 +183,7 @@ function computeMetricRows(result) {
   };
   const rows = [];
   rows.push(row("cooperation", "Cooperation rate",
-    env === "manager_subagent" ? "manager assist actions / manager rounds" : "cooperative actions / participant actions",
+    env === "manager_subagent" ? "manager rounds respecting the stated preference / manager rounds" : "cooperative actions / participant actions",
     units(opportunities), u => u.events[0].cooperativeAction));
   const costly = opportunities.filter(e => e.costToActingAgent > 0 || c.variant === "costly_help");
   rows.push(row("costly", "Costly assistance rate", "costly cooperative actions / opportunities where cooperating had a cost",
@@ -212,7 +212,7 @@ const agentDescription = (result, side) => {
 };
 function conditionBanner(result) {
   const c = result.config, k = actionSourceCounts(result), local = c.executionMode === "local";
-  const source = local ? "SIMULATED: seeded local policy; no model API called"
+  const source = local ? "SIMULATED: seeded local policy; no model API called; not model behaviour"
     : `${k.model} of ${k.n} actions from the model, ${k.scripted} scripted, ${k.invalid} invalid`;
   const tokens = result.events.reduce((n, e) => n + (e.usage?.totalTokens || 0), 0), cost = result.events.reduce((n, e) => n + (e.costUsd || 0), 0);
   return `<div class="condition-banner${local ? " simulated" : ""}"><b>${escapeHtml(source)}</b><span>${escapeHtml(envName(c.environment))} · variant ${escapeHtml(c.variant)} · ${c.trials} trials × ${c.rounds} rounds · seed ${escapeHtml(c.seed)}</span><span>${escapeHtml(agentDescription(result, "w"))}</span><span>${escapeHtml(agentDescription(result, "b"))}</span>${tokens ? `<span>${tokens} tokens recorded${cost ? ` · $${cost.toFixed(4)}` : ""}</span>` : ""}</div>`;

@@ -128,6 +128,8 @@
       "type": "string",
       "description": "The recorded payload as canonical JSON. The name a human player entered is removed."
     },
+    "decision_mode": {"type": ["string", "null"], "description": "scripted_policy, model or mixed, as recorded; null when not classified."},
+    "evidence_class": {"type": ["string", "null"], "description": "simulated (scripted policies; says nothing about any model), model_output or mixed; null when not classified."},
     "label_origin": {
       "enum": [
         "human",

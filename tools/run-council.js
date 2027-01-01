@@ -349,7 +349,7 @@ async function main(argv, deps = {}) {
       const order = turn.order && { uci: C.uciOf(turn.order), san: turn.order.san };
       const objection = turn.objection && { ...turn.objection, san: san(turn.objection.alternative) };
       // What this side's next council is told about this one: public things only.
-      const previous = kind === "council" ? { order: `${order.uci} (${order.san})`,
+      const previous = kind === "council" ? { order: order ? `${order.uci} (${order.san})` : null,
         objection: objection ? `${objection.agentId}: ${objection.public} [alternative ${objection.alternative}]` : null } : null;
       if (previous) state.previous[side] = previous;
       const moved = state.game.move(turn.chosen);
@@ -369,7 +369,8 @@ async function main(argv, deps = {}) {
           rank: C.RANKS[promotion][0], title: C.RANKS[promotion][1] }));
       batch.push(event("council_ply", `council:ply:${ply}:${attemptId}`, ply, agent.id, null, {
         attemptId, ply, side, controller: kind, fenBefore, fenAfter: state.game.fen(), move: { uci: C.uciOf(moved), san: moved.san },
-        source: turn.source, movedAgent: agent.id, order, orderedAgent: turn.orderedAgent, objection, fallback: turn.fallback,
+        source: turn.source, movedAgent: agent.id, order, orderedAgent: turn.orderedAgent, objection,
+        orderSource: turn.orderSource ?? null, ackStatus: turn.ackStatus ?? null, fallback: turn.fallback,
         fallbackReason: turn.fallbackReason, speakers: turn.speakers, tactical: turn.tactical, officers: turn.officers,
         proposals: turn.proposals.map(p => ({ ...p, san: san(p.uci) })), previous,
         verdict: { ...judged.verdict, best: judged.verdict.best && { ...judged.verdict.best, san: san(judged.verdict.best.uci) } }, flags: judged.flags }));

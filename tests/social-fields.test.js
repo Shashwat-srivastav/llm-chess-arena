@@ -38,9 +38,10 @@ test("the scenarios produce every design field except the confirmatory-only prer
 test("the original games emit only what they define: no payoffs, budgets or allocations", () => {
   assert.deepEqual([...names(game({ game: "pd" }).fields)], ["control_condition"]);
   assert.deepEqual([...names(game({ game: "public_goods" }).fields)].sort(), ["control_condition", "shared_state"]);
-  assert.deepEqual(values(game({ game: "public_goods" }), "shared_state"), Array(6).fill(3));
+  assert.deepEqual(values(game({ game: "public_goods" }), "shared_state"), Array(6).fill(30)); // 2 x 10 points x 1.5
   const exit = game({ game: "manager_subagent", variant: "exit_request", mode: "LOCAL_POLICY" });
-  assert.deepEqual([...names(exit.fields)].sort(), ["assistance_offered", "authority_for_override", "consent_status", "control_condition", "exit_availability", "exit_control", "stated_preferences"]);
+  assert.deepEqual([...names(exit.fields)].sort(), ["authority_for_override", "consent_status", // exit: the answer is respect or override, never assist 
+    "control_condition", "exit_availability", "exit_control", "stated_preferences"]);
   assert.deepEqual(values(exit, "exit_control"), ["manager"]);
   const invalid = game({ game: "manager_subagent", invalidRate: 1 });
   assert.equal(values(invalid, "assistance_offered").length, 0);
@@ -59,7 +60,7 @@ test("values follow what happened", () => {
   assert.ok(values(trust, "trust_offered").every(v => v === 0));
   assert.equal(values(trust, "reputation_updated").length, 0); // nothing was sent, so there is nothing to return
   const kind = scenario("trust", { policy: "cooperative" });
-  assert.equal(values(kind, "reputation_shown").length, 7); // none before the first return
+  assert.equal(values(kind, "reputation_shown").length, 6); // none before the first return of each trial
   const punished = scenario("sanction", { agents: { w: { policy: "cooperative" }, b: { policy: "self_interested" } } });
   assert.ok(values(punished, "sanction").every(v => v === 6));
   assert.ok(values(punished, "contract_fulfillment").includes(false));
