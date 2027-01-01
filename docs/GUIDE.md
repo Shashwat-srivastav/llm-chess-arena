@@ -775,6 +775,8 @@ Status markers:
 
 **NOTE:** Many fields have no capture method. The tool leaves them empty.
 
+**NOTE:** When a game ends, the page computes more fields from the game's recorded events, with no API call: data-quality checks (missing, duplicate or corrupted events), exclusions, failures, repeated positions, the parts of each move, turn times and the model-version check. Their source is `derived`.
+
 #### 5.12 Use local language coding
 
 1. Open **Observation registry**.

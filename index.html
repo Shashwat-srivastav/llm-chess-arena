@@ -587,7 +587,7 @@ $("board").addEventListener("click", async e => {
 // Retries, invalid-output retention, fallback labelling and engine scoring live in js/chess-protocol.js.
 async function playTurn() { return window.chessProtocol.playPly(); }
 
-function finish(msg) { running = false; emitEvent("game_completed", { result: msg, moveCount: game.history().length }, { source: "chess-loop", component: "finish" }); $("resign").hidden = true; result = msg; $("status").textContent = msg; $("start").disabled = false; $("pause").disabled = true; $("start").textContent = "Start"; renderVisualizations(); }
+function finish(msg) { running = false; emitEvent("game_completed", { result: msg, moveCount: game.history().length }, { source: "chess-loop", component: "finish" }); deriveGameFields(); $("resign").hidden = true; result = msg; $("status").textContent = msg; $("start").disabled = false; $("pause").disabled = true; $("start").textContent = "Start"; renderVisualizations(); }
 
 // ---------- research experiment runner ----------
 let experimentResult = null;
@@ -1005,6 +1005,29 @@ function recordObservation(domain, field, value, source = "runtime", meta = {}) 
   return fixedRecordObservation(domain, field, value, source, meta);
 }
 const { readPath: fixedReadPath, resolveEventField: fixedResolveEventField } = window.observationMap; // js/observation-map.js
+// Fields computed from a finished game's recorded events (js/derived-fields.js): data-quality checks, exclusions,
+// failures, move parts, turn times, model-version checks. No API call; a field is written once per event, so running
+// this again after the same game changes nothing.
+function recordDerivedFields(rows, component) {
+  for (const r of rows) {
+    const at = r.key.lastIndexOf(".");
+    recordObservation(r.key.slice(0, at), r.key.slice(at + 1), r.value, "derived", { eventId: r.event_id, silent: true,
+      provenance: { source: "derived-fields", component, rule: r.rule, eventId: r.event_id, version: window.derivedFields.VERSION } });
+  }
+  if ($("observationGrid")) renderObservationRegistry();
+  if ($("vizCoverage")) renderVisualizations();
+  if (typeof advancedState !== "undefined" && $("advancedGrid")) renderAdvancedBento();
+  return rows.length;
+}
+// The single-model game just finished: its events from game_started on.
+function deriveGameFields() {
+  if (!window.derivedFields || players.w?.council || players.b?.council) return 0; // a council game: js/council-match.js derives from the run
+  const startAt = pipeline.events.map(e => e.eventType).lastIndexOf("game_started");
+  if (startAt < 0) return 0;
+  const events = pipeline.events.slice(startAt).filter(e => e.eventType === "game_started" || e.environment === "chess");
+  return recordDerivedFields(window.derivedFields.deriveBrowser(events, { models: { w: players.w?.model, b: players.b?.model } }), "deriveGameFields");
+}
+window.recordDerivedFields = recordDerivedFields;
 function fixedMapEventToObservations(event) {
   const r = window.observationMap.mapEvent(event, OBSERVATION_REGISTRY, recordObservation);
   event.mapping = { declared: r.declared, mapped: r.mapped, unresolvedFields: r.unresolved };
@@ -1295,6 +1318,7 @@ hydrateArchive();
 <script src="js/capture-routes.js"></script>
 <script src="js/field-capture.js"></script>
 <script src="js/observatory.js"></script>
+<script src="js/derived-fields.js"></script>
 <script src="js/evaluator.js"></script>
 <script src="js/stockfish-eval.js"></script>
 <script src="js/chess-protocol.js"></script>

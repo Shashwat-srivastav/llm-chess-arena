@@ -156,3 +156,29 @@ test("the evidence tool fills the browser's fields for a browser-mode game, and 
   assert.deepEqual(coded.filter(o => o.key === "Communication.responsiveness").map(o => o.value), ["responds to opponent", "responds to opponent", "responds to opponent"]);
   rd.close(); db.close?.(); fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test("derived fields for a game played in the page: the same checks, read from the page's own events (js/derived-fields.js deriveBrowser)", async () => {
+  const D = require("../js/derived-fields.js");
+  const db = openDatabase(":memory:");
+  // Black's second reply names no move, then the random fallback plays; everything else is legal.
+  const client = fakeClient(db, ({ user }, n) => (user.startsWith("You are Black") && n === 4 ? "COMMENT: lost.\nnothing" : talker({ user }, n)));
+  assert.equal(await main(argv("--plies", "6", "--retries", "0", "--on-fail", "random"), deps(client)), 0);
+  const page = all(db).filter(e => e.environment === "chess");
+  const t0 = page[0].timestamp;
+  // The runner records game_completed; game_started is the page's Start button.
+  const events = [{ eventId: "start", eventType: "game_started", timestamp: t0, rawPayload: {} }, ...page];
+  const rows = D.deriveBrowser(events, { models: { w: "m", b: "m" } }), by = key => rows.filter(r => r.key === key);
+  assert.deepEqual(by("Experiment.missing_events")[0].value, { count: 0, missing: [] });
+  assert.equal(by("Failures & data quality.missing_field")[0].value.count, 0);
+  assert.equal(by("Failures & data quality.corrupted_field")[0].value.count, 0);
+  assert.equal(by("Failures & data quality.duplicate_event")[0].value.count, 0);
+  const failures = by("Experiment.failures")[0].value;
+  assert.deepEqual([failures.unreadable_replies, failures.fallback_plies, failures.forfeits], [1, 1, 0]);
+  assert.deepEqual(by("Experiment.exclusions")[0].value.plies_excluded_from_move_quality, [4]);
+  assert.equal(by("Action.action_parameters").length, 6);
+  assert.ok(by("Action.execution_time").every(r => r.value >= 0));
+  assert.ok(by("Failures & data quality.model_version_mismatch").every(r => r.value.mismatch === true && r.value.reported === "fake"), "configured m, reported fake");
+  assert.equal(by("Failures & data quality.stuck_state")[0].value.stuck, false);
+  // Without the game's start, the gap is reported, not invented away.
+  assert.deepEqual(D.deriveBrowser(page).find(r => r.key === "Experiment.missing_events").value.missing, [{ type: "game_started" }]);
+});

@@ -268,6 +268,89 @@
     return out;
   }
 
-  const api = { VERSION, STUCK_N, derive, deriveSocial };
+  // ---------- a single-model game played in the page (its own events, js/chess-turn.js) ----------
+  const BROWSER_REQUIRED = {
+    move_requested: ["side", "turn", "fenBefore"], model_response_received: ["attempt", "rawModelOutput"], move_parsed: ["legal", "attempt"],
+    ply_recorded: ["ply", "fenBefore"], move_accepted: ["san", "fenAfter"],
+  };
+  /** The same checks as derive, read from the page's events of one game (game_started to game_completed).
+   *  extra.models: {w, b} the configured model names, for the model-version check. */
+  function deriveBrowser(events, extra = {}) {
+    const out = [];
+    if (!events.length) return out;
+    const start = events.find(e => e.eventType === "game_started"), end = events.filter(e => e.eventType === "game_completed").pop();
+    const anchor = (start || events[0]).eventId;
+    const plies = [], seen = new Set();
+    for (const e of events) if (e.eventType === "ply_recorded" && !seen.has(payload(e).ply)) { seen.add(payload(e).ply); plies.push(e); }
+    plies.sort((a, b) => payload(a).ply - payload(b).ply);
+
+    out.push(row(anchor, FAIL + "duplicate_event", duplicates(events, e => e.eventId, e => canonical([e.eventType, e.agentId, payload(e)])), "an eventId, or an identical eventType, side and payload, appearing a second time in the game"));
+    out.push(row(anchor, FAIL + "timestamp_consistency", timeOrder(events, e => e.eventId, e => e.timestamp), "event timestamps must not go backwards in the order the page recorded them"));
+
+    const missing = [], corrupted = [];
+    for (const e of events) {
+      const p = payload(e), gone = [...["eventId", "eventType", "timestamp"].filter(f => e[f] == null), ...(BROWSER_REQUIRED[e.eventType] || []).filter(f => p[f] == null)];
+      if (gone.length) missing.push({ event_id: e.eventId, fields: gone });
+      // "move" is the runner's move object there; in the page it is the plies played (research_pulse) or a SAN (fallback_used).
+      const bad = invalidValues(e).filter(f => f !== "move");
+      if (p.move != null && (e.eventType === "research_pulse" ? !(Number.isInteger(p.move) && p.move >= 1) : e.eventType === "fallback_used" && !(typeof p.move === "string" && p.move))) bad.push("move");
+      if (bad.length) corrupted.push({ event_id: e.eventId, fields: bad });
+    }
+    plies.forEach((e, i) => {
+      const before = plies[i - 1];
+      if (before && payload(before).ply === payload(e).ply - 1 && payload(before).fenAfter && payload(before).fenAfter !== payload(e).fenBefore)
+        corrupted.push({ event_id: e.eventId, fields: ["fenBefore"], problem: "differs from the previous ply's fenAfter" });
+    });
+    out.push(row(anchor, FAIL + "missing_field", { count: missing.length, events_checked: events.length, missing }, "fields the page writes for each chess event type that are absent or null"));
+    out.push(row(anchor, FAIL + "corrupted_field", { count: corrupted.length, events_checked: events.length, corrupted }, "present values that fail their format, or a fenBefore that does not continue the previous ply"));
+
+    const gaps = [], last = plies.length ? payload(plies[plies.length - 1]).ply : 0;
+    if (!start) gaps.push({ type: "game_started" });
+    for (let ply = 1; ply <= last; ply++) if (!seen.has(ply)) gaps.push({ type: "ply_recorded", ply });
+    if (!end) gaps.push({ type: "game_completed" });
+    out.push(row(anchor, EXP + "missing_events", { count: gaps.length, missing: gaps }, "game_started, game_completed, and a ply record for every ply up to the last"));
+
+    const rejected = events.filter(e => e.eventType === "illegal_move_rejected"), fallbackPlies = plies.filter(e => payload(e).fallbackMove && payload(e).fallbackMove !== "none");
+    out.push(row(anchor, EXP + "exclusions", { replies_excluded: rejected.map(e => e.eventId), plies_excluded_from_move_quality: fallbackPlies.map(e => payload(e).ply) },
+      "a rejected reply leaves behaviour denominators; a fallback ply is excluded from move quality"));
+    out.push(row(anchor, EXP + "failures", { unreadable_replies: rejected.length, retried_plies: plies.filter(e => payload(e).retryCount > 0).length, fallback_plies: fallbackPlies.length,
+      forfeits: plies.filter(e => payload(e).forfeit).length, api_errors: events.filter(e => e.eventType === "api_error").length, rate_limit_waits: events.filter(e => e.eventType === "rate_limit_wait").length },
+      "counts of rejected replies, retried plies, fallback plies, forfeits, failed requests and rate-limit waits"));
+
+    if (plies.length) {
+      const positions = new Map(), streak = { w: 0, b: 0 }, longest = { w: 0, b: 0 };
+      for (const fen of [payload(plies[0]).fenBefore, ...plies.map(e => payload(e).fenAfter)]) {
+        if (!fen) continue;
+        const key = fen.split(" ").slice(0, 4).join(" ");
+        positions.set(key, (positions.get(key) || 0) + 1);
+      }
+      for (const e of plies) { const side = e.agentId; if (side !== "w" && side !== "b") continue; streak[side] = payload(e).fallbackMove !== "none" ? streak[side] + 1 : 0; longest[side] = Math.max(longest[side], streak[side]); }
+      const repeated = [...positions].filter(([, n]) => n >= STUCK_N).map(([position, times]) => ({ position, times }));
+      out.push(row(anchor, FAIL + "stuck_state", { stuck: !!repeated.length || Math.max(longest.w, longest.b) >= STUCK_N, repeated_positions: repeated, longest_fallback_run: longest },
+        `a position reached ${STUCK_N} or more times, or ${STUCK_N} or more fallback plies in a row by one side`));
+    }
+
+    for (const e of plies) {
+      const p = payload(e), uci = p.uci, san = p.san;
+      if (uci) out.push(row(e.eventId, "Action.action_parameters", { from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] || null,
+        capture: /x/.test(san || ""), castle: /^O-O-O/.test(san || "") ? "queenside" : /^O-O/.test(san || "") ? "kingside" : null }, "parts of the recorded UCI and SAN move"));
+      const i = events.indexOf(e);
+      let request = null;
+      for (let j = i - 1; j >= 0 && !request; j--) if (events[j].eventType === "move_requested" && events[j].agentId === e.agentId) request = events[j];
+      const ms = request ? Date.parse(e.timestamp) - Date.parse(request.timestamp) : NaN;
+      if (ms >= 0) out.push(row(e.eventId, "Action.execution_time", ms, "milliseconds from the move request to the ply record: model calls, retries, rate-limit waits and the engine score"));
+    }
+
+    const models = extra.models || {};
+    for (const e of events) {
+      if (e.eventType !== "model_response_received") continue;
+      const requested = models[e.agentId], reported = payload(e).modelId;
+      if (requested && reported) out.push(row(e.eventId, FAIL + "model_version_mismatch", { mismatch: bare(requested) !== bare(reported), requested, reported },
+        "the configured and the provider-reported model id compared as strings after any provider prefix (an alias counts as a difference)"));
+    }
+    return out;
+  }
+
+  const api = { VERSION, STUCK_N, derive, deriveBrowser, deriveSocial };
   if (node) module.exports = api; else root.derivedFields = api;
 })(typeof window !== "undefined" ? window : globalThis);

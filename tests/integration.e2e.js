@@ -43,6 +43,12 @@ const { createServer } = require("../server/server");
     check(attempts.some(a => a.legal === false), "illegal model replies are retained as attempts, not masked");
     check(chess.recs.every(r => !r.fallback), "no random fallback was used (off by default)");
     check(/forfeit/i.test(chess.status), `game ended by forfeit after the retry allowance: "${chess.status}"`);
+    // When the game ends, the fields computed from its events (js/derived-fields.js) reach the Observatory.
+    const derived = await page.evaluate(() => Object.fromEntries(["Experiment.failures", "Experiment.exclusions", "Experiment.missing_events", "Failures & data quality.missing_field",
+      "Failures & data quality.stuck_state", "Action.action_parameters", "Action.execution_time"].map(k => [k, observationRecords[k] ? { value: observationRecords[k].value, source: observationRecords[k].source } : null])));
+    check(Object.values(derived).every(r => r && r.source === "derived"), `derived fields are in the Observatory after the game: ${Object.entries(derived).filter(([, r]) => !r).map(([k]) => k).join(", ") || "all present"}`);
+    check(derived["Experiment.failures"]?.value.forfeits === 1 && derived["Experiment.failures"].value.unreadable_replies >= 1, "the failures field counts the forfeit and the rejected replies");
+    check(derived["Experiment.missing_events"]?.value.count === 0 && derived["Failures & data quality.missing_field"]?.value.count === 0, "a complete game reports no missing events or fields");
     const bodyText = r => typeof r.body === "string" ? r.body : JSON.stringify(r.body || "");
     const whiteReq = mock.requests.find(r => /anthropic/.test(r.path)), blackReq = mock.requests.find(r => /openai/.test(r.path));
     check(whiteReq && /Josef K\./.test(bodyText(whiteReq)) && /COMMENT:/.test(bodyText(whiteReq)), "White's request carries the Trial persona voice");

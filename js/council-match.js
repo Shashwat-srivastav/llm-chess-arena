@@ -436,6 +436,8 @@
       else if (e.eventType === "council_retire") log(p.side, `${p.personaName} was captured and retired.`);
       else if (e.eventType === "game_end") s.end = p;
     }
+    // The finished game's derived fields (js/derived-fields.js), from every stored event of the run. No API call.
+    if (s.end && !s.derived && window.derivedFields && window.recordDerivedFields) { s.derived = true; window.recordDerivedFields(window.derivedFields.derive(seen, { runId: s.runId }), "council-match"); }
     s.model = C.buildModel(seen);
     s.seen = seen; if (seen.length) s.lastSeq = seen[seen.length - 1]._seq;
     render();
