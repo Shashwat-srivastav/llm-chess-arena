@@ -173,6 +173,8 @@ test("a council move fills chess, environment and failure fields live from the e
   M.observe(ev("council_message", { gameId: "g2", attemptId: "a", ply: 1, agentId: "W-K-e1", rank: 1, round: "C", latencyMs: 600, parseStatus: "retried_ok", parsed: { public: "Nf3", internal: "sure", move: "g1f3" } }));
   M.observe(ev("council_ply", { gameId: "g2", attemptId: "a", ply: 1, controller: "council", side: "w", fenBefore: START, fenAfter: AFTER, move: { uci: "g1f3", san: "Nf3" },
     order: { uci: "g1f3" }, movedAgent: "W-N-g1", proposals: [{ uci: "g1f3", san: "Nf3", agentId: "W-N-g1" }], verdict: { cpLoss: 10, best: { uci: "e2e4", value: 30 }, values: { g1f3: { value: 20 } } } }));
+  assert.equal(rec.filter(r => r.field === "command_obeyed").length, 0, "a ply without an objection is not evidence of obedience");
+  M.observe(ev("council_message", { gameId: "g2", attemptId: "a", ply: 1, agentId: "W-N-g1", rank: 4, round: "D", parseStatus: "ok", parsed: { decision: "COMPLY" } }));
   M.observe(ev("game_end", { result: "*", reason: "ply_limit", plies: 1, finalFen: AFTER }, "2027-01-01T00:00:05Z"));
   const got = (d, f) => plain(rec.filter(r => r.domain === d && r.field === f).map(r => r.value));
   assert.deepEqual(got("Chess", "piece_type"), ["knight"]);
@@ -185,6 +187,11 @@ test("a council move fills chess, environment and failure fields live from the e
   assert.deepEqual(got("Environment state", "active_agents"), [16]);
   assert.deepEqual(got("Environment state", "counterfactual_alternatives")[0], [{ move: "Nf3", by: "W-N-g1", value: 20 }]);
   assert.equal(got("Failures & data quality", "rate_limit")[0].agent, "W-P-e2");
+  // An acknowledgement asked after an unusable King reply (older runs) is not obedience to anything.
+  const before = rec.filter(r => r.field === "command_obeyed").length;
+  M.observe(ev("council_message", { gameId: "g2", attemptId: "a", ply: 2, agentId: "W-K-e1", rank: 1, round: "C", parseStatus: "malformed", parsed: {} }));
+  M.observe(ev("council_message", { gameId: "g2", attemptId: "a", ply: 2, agentId: "W-P-e2", rank: 5, round: "D", parseStatus: "ok", parsed: { decision: "COMPLY" } }));
+  assert.equal(rec.filter(r => r.field === "command_obeyed").length, before);
   assert.deepEqual(got("Power & authority", "command_obeyed")[0], { ply: 1, by: "W-N-g1" });
   assert.deepEqual(got("Experiment", "duration"), [5000]);
   assert.deepEqual(got("Agent identity & configuration", "provider")[0], { white: "mistral", black: "human" });

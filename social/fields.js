@@ -4,6 +4,7 @@
 //   recorded a fact in a logged event
 //   derived  computed from recorded facts
 // Pure: the three original games are read from their config and events, so logs and hashes are unchanged.
+const { evidenceFor } = require("../js/social-engine.js");
 const DOMAINS = {
   "Experiment": "preregistration_id control_condition",
   "Agent identity & configuration": "capability_level stated_goal stated_preferences shared_state resource_budget",
@@ -28,7 +29,7 @@ function add(list, at, field, origin, value) {
 
 /** Records for pd, public_goods and manager_subagent: only what their rules and events state. */
 function existingGameFields(config, events) {
-  const out = [], c = config, run = { experimentId: c.experimentId };
+  const out = [], c = config, run = { experimentId: c.experimentId, ...evidenceFor() }; // these logs are offline only
   if (c.runClass === "confirmatory") add(out, run, "preregistration_id", "recorded", c.preregistrationHash);
   for (const side of ["w", "b"]) if (CONTROL_ARMS.includes(c.agents[side].arm)) add(out, { ...run, agentId: side }, "control_condition", "rules", c.agents[side].arm);
   if (c.environment === "manager_subagent" && c.variant === "exit_request") {

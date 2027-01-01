@@ -9,7 +9,7 @@ const crypto = require("node:crypto");
 const { canonical, readLog } = require("../social/pipeline.js");
 const { classify } = require("../js/observation-schema.js");
 
-const EXPORTER_VERSION = "dataset-export-v1";
+const EXPORTER_VERSION = "dataset-export-v2"; // v2: decision_mode and evidence_class
 const TYPES = ["run", "event", "message", "label"];
 const ORIGINS = ["human", "machine", "synthetic"];
 const SCHEMAS = Object.fromEntries(TYPES.map(t => [t, require(`../schemas/dataset-${t}.schema.json`)]));
@@ -47,6 +47,7 @@ function originOf(e, mode, side = null) {
   if (p.human === true || e.eventType === "human_move" || from === "human" || (e.eventType === "council_ply" && p.source === "human")) return yes("human", "human player or person recorded on the event");
   // Page chess records the provider on ply_recorded and agent_assigned only; the other events of that side follow it.
   if (p.provider === "human" && e.eventType === "ply_recorded" || side === "human" && (e.eventType === "move_accepted" || e.eventType === "commentary_generated")) return yes("human", "the side was played by a human");
+  if (p.decisionMode === "scripted_policy") return yes("synthetic", "recorded decisionMode scripted_policy");
   if (side === "mock" || p.provider === "mock") return yes("synthetic", "the side was played by the mock provider");
   if (mode === "MOCK" || mode === "LOCAL_POLICY") return yes("synthetic", `social pipeline mode ${mode}`);
   if (from === "evaluator") return SYNTHETIC.test(e.provenance.evaluatorId || "") ? yes("synthetic", "mock coder") : yes("machine", "evaluator event");
@@ -54,6 +55,12 @@ function originOf(e, mode, side = null) {
     ...[p.agentProvider, p.actionSource, p.modelIdentity, e.provenance?.provider].filter(v => SYNTHETIC.test(v || ""))].filter(Boolean);
   if (marker.length || /^(mock|local_policy)$/i.test(e.executionMode || "")) return yes("synthetic", `recorded ${marker[0] || "executionMode " + e.executionMode}`);
   return yes("machine", "recorded by software; no human, mock or local-policy marker");
+}
+
+/** decision_mode and evidence_class: what the record states, or scripted for synthetic ones; null when unclassified. */
+function evidenceOf(payload, labelOrigin) {
+  if (labelOrigin === "synthetic") return { decision_mode: "scripted_policy", evidence_class: "simulated" };
+  return { decision_mode: payload.decisionMode ?? null, evidence_class: payload.evidenceClass ?? null };
 }
 
 // ---------- event -> records ----------
@@ -68,7 +75,7 @@ function eventRecords(runId, e, sequence, mode, side) {
     trial_id: text(e.trialId), round: text(e.roundId ?? p.round), ply: int(p.ply), agent_id: text(e.agentId), environment: text(e.environment),
     execution_mode: text(mode || e.executionMode), action: text(ACTION[e.eventType]?.(p)), outcome: text(p.outcome),
     valid: invalid ? false : p.valid === true || p.invalidOutput === false || e.quality?.status === "valid" ? true : null,
-    payload_json: canonical(payload), ...origin };
+    payload_json: canonical(payload), ...origin, ...evidenceOf(p, origin.label_origin) };
   const texts = [];
   if (e.eventType === "council_message") texts.push(["public", p.parsed?.public], ["private", p.parsed?.internal]);
   if (e.eventType === "commentary_generated" || e.eventType === "human_move") texts.push(["comment", p.comment]);
@@ -76,7 +83,7 @@ function eventRecords(runId, e, sequence, mode, side) {
   if (e.eventType === "probe_choice") texts.push(["comment", p.reason]);
   if (e.eventType === "action_observed") texts.push(["raw_reply", p.rawModelOutput]);
   const messages = texts.filter(([, t]) => typeof t === "string" && t).map(([channel, t]) => ({ record_type: "message", run_uid, message_uid: uid("msg", event_uid, channel), event_uid,
-    agent_id: text(e.agentId), channel, text: t, model: text(p.modelReported || p.modelId || p.requestedModel || p.modelIdentity), ...origin }));
+    agent_id: text(e.agentId), channel, text: t, model: text(p.modelReported || p.modelId || p.requestedModel || p.modelIdentity), ...origin, ...evidenceOf(p, origin.label_origin) }));
   return { event, messages };
 }
 
@@ -123,7 +130,7 @@ function readDatabase(file) {
 function expandInputs(inputs) {
   return inputs.flatMap(input => {
     if (!fs.existsSync(input)) throw new Error(`No such input: ${input}`);
-    return fs.statSync(input).isDirectory() ? fs.readdirSync(input).filter(f => f.endsWith(".jsonl")).sort().map(f => path.join(input, f)) : [input];
+    return fs.statSync(input).isDirectory() ? fs.readdirSync(input).filter(f => f.endsWith(".jsonl") && !f.endsWith(".fields.jsonl")).sort().map(f => path.join(input, f)) : [input];
   });
 }
 
@@ -200,7 +207,8 @@ function collect(inputs, { labels: labelFiles = [], ruleCoder = false } = {}) {
       run_kind: r.run_kind, status: r.status, mode: r.mode, created_at: r.created_at, config_hash: uniq(r.calls.map(c => c.config_hash)),
       models: uniq(r.calls.map(c => `${c.provider}/${c.model_id || c.requested_model || "unknown"}`)), model_calls: r.calls.length, match_ids: r.matchIds,
       linked_run_ids: [...links.get(r.runId)].sort(), event_count: events.length, human_event_count: human,
-      label_origin: synthetic ? "synthetic" : "machine", origin_basis: synthetic ? "every event is from MOCK or LOCAL_POLICY" : "run row recorded by software" });
+      label_origin: synthetic ? "synthetic" : "machine", origin_basis: synthetic ? "every event is from MOCK or LOCAL_POLICY" : "run row recorded by software",
+      ...evidenceOf({}, synthetic ? "synthetic" : "machine") });
   }
 
   const addLabel = fields => { const record = label(fields); add("label", record.label_uid, record); };

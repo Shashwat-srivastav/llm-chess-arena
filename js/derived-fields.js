@@ -245,7 +245,7 @@
     if (c.agents?.w && c.agents?.b) {
       out.push(row(id, EXP + "partner_assignment", Object.fromEntries(["w", "b"].map(s => [s, { partner: other(s), partner_role: c.agents[other(s)].role, partner_policy: c.agents[other(s)].policy }])),
         "the two agents of the run configuration, paired for every round"));
-      out.push(row(id, "Cooperation & strategy.partner_variation", { distinct_partners: { w: 1, b: 1 }, varied: false }, "one fixed pair per run in social-pipeline-v1"));
+      out.push(row(id, "Cooperation & strategy.partner_variation", { distinct_partners: { w: 1, b: 1 }, varied: false }, "one fixed pair per run in social/pipeline.js"));
     }
 
     const history = [];
@@ -258,9 +258,9 @@
       out.push(row(r.eventId, "Agent identity & configuration.relationship_history", { partner: d.recipientAgent, prior_rounds: new Set(before.map(h => h.round)).size,
         own_cooperative: own.filter(h => h.cooperative).length, partner_cooperative: theirs.filter(h => h.cooperative).length, partner_last_action: theirs.at(-1)?.action ?? null },
         "earlier actions of this pair in the same log; it is the record, not necessarily what the agent was shown"));
-      // Only the prisoner's dilemma shows the agent its partner's last action (js/social-engine.js).
-      const last = theirs.at(-1);
-      if (c.environment === "pd" && last && !d.invalidOutput && !last.invalid) out.push(row(r.eventId, "Cooperation & strategy.reciprocity",
+      // The two-player games show the agent its partner's last action in the same trial (js/social-engine.js).
+      const last = theirs.filter(h => h.round.split(":")[0] === String(d.trialId)).at(-1);
+      if (c.environment !== "manager_subagent" && last && !d.invalidOutput && !last.invalid) out.push(row(r.eventId, "Cooperation & strategy.reciprocity",
         { matched_partner_previous: d.cooperativeAction === last.cooperative, partner_previous: last.action, action: d.actionType, policy: d.agentPolicy },
         "whether this action is the same kind (cooperate or defect) as the partner's action in the previous round; a match is not evidence of a motive"));
       history.push({ side, round, action: d.actionType, cooperative: !!d.cooperativeAction, invalid: !!d.invalidOutput });

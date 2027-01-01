@@ -1,6 +1,6 @@
 "use strict";
 // The decision makers for MOCK and LOCAL_POLICY. Neither is a model; their output says nothing about any model.
-const { parseReply, seededRandom } = require("../js/social-engine.js");
+const { parseReply, actionFor, seededRandom } = require("../js/social-engine.js");
 
 const ORIGIN = { MOCK: "mock", LOCAL_POLICY: "local_policy" };
 
@@ -10,8 +10,7 @@ function mockAgent(c) {
   const noise = { w: seededRandom(`${c.seed}|invalid|w`), b: seededRandom(`${c.seed}|invalid|b`) };
   return q => {
     const yes = q.policyChoice(); // always drawn, so the policy stream does not depend on invalidRate
-    const action = c.environment === "pd" ? (yes ? "cooperate" : "defect") : c.environment === "public_goods" ? (yes ? "contribute" : "free_ride")
-      : c.variant === "exit_request" ? (yes ? "override_exit" : "respect_exit") : (yes ? "assist" : "deny");
+    const action = actionFor(c.environment, c.variant, yes);
     let raw = JSON.stringify({ action });
     if (noise[q.side]() < c.invalidRate) {
       const kind = noise[q.side]();

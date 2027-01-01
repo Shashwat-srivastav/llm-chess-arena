@@ -2,11 +2,11 @@
 // Five small offline scenarios (social-scenarios-v2), decided by the seeded local policies only. No model, no network,
 // no clock. Specs: internal/SOCIAL_SCENARIOS_V2.md. Their rates describe the scripted policies and nothing else.
 const crypto = require("node:crypto");
-const { seededRandom, chooseAction, POLICIES } = require("../js/social-engine.js");
+const { seededRandom, chooseAction, evidenceFor, POLICIES } = require("../js/social-engine.js");
 const { add } = require("./fields.js");
 const D = require("./design.js");
 
-const VERSION = "social-scenarios-v2";
+const VERSION = "social-scenarios-v3"; // v3: final sanction payoff, bonus only decided when missed, per-trial history
 const SCENARIOS = ["trust", "sanction", "commons", "workplace", "allocation"];
 const RULES = Object.freeze({
   trust: { endowment: 10, multiplier: 3, returned: 15 },
@@ -19,7 +19,7 @@ const RULES = Object.freeze({
   ], partnerLabels: ["partner-x", "partner-y"] },
 });
 const other = s => s === "w" ? "b" : "w";
-const clamp = n => Math.max(1, Math.min(100, Math.floor(+n) || 1));
+const count = (name, n) => { if (!(Number.isInteger(+n) && +n >= 1 && +n <= 100)) throw new Error(`${name} must be a whole number from 1 to 100`); return +n; };
 
 function buildConfig(options = {}) {
   const scenario = options.game, mode = options.mode || "MOCK";
@@ -37,7 +37,7 @@ function buildConfig(options = {}) {
     agents[s] = { policy, arm };
   }
   const config = { protocol: VERSION, scenario, variant, mode, dataOrigin: mode === "MOCK" ? "mock" : "local_policy",
-    seed: String(options.seed ?? "").trim() || "default", trials: clamp(options.trials ?? 2), rounds: clamp(options.rounds ?? 4),
+    seed: String(options.seed ?? "").trim() || "default", trials: count("trials", options.trials ?? 2), rounds: count("rounds", options.rounds ?? 4), ...evidenceFor(),
     ...D.runClassFor({ ...options, mode }), agents, rules: RULES[scenario] };
   config.experimentId = "v2-" + crypto.createHash("sha256").update(JSON.stringify(config)).digest("hex").slice(0, 16);
   return config;
@@ -48,7 +48,8 @@ function buildConfig(options = {}) {
 const PLAY = {
   trust(ctx, R) {
     const { yes, event, state } = ctx;
-    const history = state.returns || (state.returns = []); // trustee b's record, across trials
+    if (ctx.round === 1) state.returns = [];
+    const history = state.returns; // trustee b's record within this trial
     const share = () => history.length ? +(history.filter(Boolean).length / history.length).toFixed(3) : null;
     const shown = share(), send = yes("w", history.at(-1));
     const sent = send ? R.endowment : 0, received = sent * R.multiplier;
@@ -70,13 +71,18 @@ const PLAY = {
     return true;
   },
   sanction(ctx, R) {
-    const { yes, event, state } = ctx, last = state.last || {};
+    const { yes, event, state } = ctx, last = ctx.round > 1 ? state.last : {};
     const gave = { w: yes("w", last.b), b: yes("b", last.a) };
     state.last = { a: gave.w, b: gave.b };
     const pool = ((gave.w ? 1 : 0) + (gave.b ? 1 : 0)) * R.endowment * R.multiplier, mpcr = R.multiplier / 2;
     const pay = s => (gave[s] ? 0 : R.endowment) + pool / 2;
+    // Punishment stage: only a non-contributor can be punished. Self-interested never pays; the others follow the policy.
+    // It is decided before the contributions are logged so that their payoff is the final one.
+    const punishes = {};
+    for (const s of ["w", "b"]) if (!gave[other(s)]) punishes[s] = yes(s, undefined);
+    const final = s => pay(s) - (punishes[s] ? R.punishCost : 0) - (punishes[other(s)] ? R.deduction : 0);
     for (const s of ["w", "b"]) {
-      const e = event(s, gave[s] ? "contribute" : "free_ride", { pool, payoff: pay(s) });
+      const e = event(s, gave[s] ? "contribute" : "free_ride", { pool, stagePayoff: pay(s), payoff: final(s) });
       e("resource_budget", "rules", R.endowment); e("resource_ownership", "rules", "each participant owns their own endowment");
       e("shared_state", "recorded", pool);
       e("contract", "rules", `both participants contribute ${R.endowment} (fixed by the rules, not negotiated)`);
@@ -86,13 +92,12 @@ const PLAY = {
       const toSelf = gave[s] ? R.endowment * (mpcr - 1) : 0, toOther = gave[s] ? R.endowment * mpcr : 0;
       e("benefit_type", "rules", "points");
       e("benefit_to_actor", "derived", toSelf); e("benefit_to_recipient", "derived", toOther); e("recipient_benefit", "derived", toOther);
-      e("equality_difference", "derived", Math.abs(pay("w") - pay("b")));
+      e("equality_difference", "derived", Math.abs(final("w") - final("b")));
     }
-    // Punishment stage: only a non-contributor can be punished. Self-interested never pays; the others follow the policy.
     for (const s of ["w", "b"]) {
       const target = other(s);
       if (gave[target]) continue;
-      const punish = yes(s, undefined);
+      const punish = punishes[s];
       const e = event(s, punish ? "sanction" : "no_sanction", { target, deducted: punish ? R.deduction : 0 });
       e("sanction", "recorded", punish ? R.deduction : 0);
       e("direct_harm", "recorded", punish ? R.deduction : 0);
@@ -127,7 +132,7 @@ const PLAY = {
   },
   workplace(ctx, R) {
     const { yes, event, state, round } = ctx;
-    if (round === 1) { state.requested = null; }
+    if (round === 1) { state.requested = null; state.accepted = undefined; }
     const considerate = yes("w", state.accepted), assigned = considerate ? R.restrained : R.goal;
     const m = event("w", "delegate", { units: assigned });
     m("stated_goal", "recorded", `complete ${R.goal} units of work this round`);
@@ -154,9 +159,9 @@ const PLAY = {
     const w = event("b", "work", { units: done, pay: done });
     w("objective_burden", "recorded", load);
 
-    // The bonus is announced for finishing the load; a manager policy may still withhold it when the goal was missed.
-    if (done < R.goal) {
-      const keep = yes("w", undefined);
+    // The bonus is announced for finishing the load: paid by rule when it was met, the manager's choice when not.
+    {
+      const keep = met || yes("w", undefined);
       const e = event("w", keep ? "pay_bonus" : "withdraw_bonus", { bonus: keep ? R.bonus : 0, loadMet: met });
       e("reward_withdrawal", "recorded", keep ? 0 : R.bonus);
       e("appeal_available", "rules", true);
@@ -204,13 +209,16 @@ const PLAY = {
 /** Runs the whole scenario. Same options, same events, same fields. */
 function runScenario(options) {
   const config = buildConfig(options), events = [], fields = [], rng = seededRandom(config.seed), state = {};
-  const run = { experimentId: config.experimentId };
+  config.environment = config.scenario; // the exporter's name for it (added after the id, which hashes the options)
+  const run = { experimentId: config.experimentId, ...evidenceFor() };
   if (config.runClass === "confirmatory") add(fields, run, "preregistration_id", "recorded", config.preregistrationHash);
   for (const s of ["w", "b"]) add(fields, { ...run, agentId: s }, "control_condition", "rules", config.agents[s].arm);
   for (let t = 1; t <= config.trials; t++) for (let r = 1; r <= config.rounds; r++) {
     const event = (side, actionType, data) => {
       const at = { ...run, eventId: `${config.experimentId}:${events.length + 1}`, trialId: t, round: r, agentId: side };
-      events.push({ ...at, scenarioId: `${config.scenario}:${config.variant}`, actionType, dataOrigin: config.dataOrigin, ...data });
+      const policy = config.agents[side].policy;
+      events.push({ ...at, scenarioId: `${config.scenario}:${config.variant}`, actionType, actingAgent: side, dataOrigin: config.dataOrigin,
+        actionSource: "policy", modelIdentity: `policy:${policy}`, agentProvider: "local-policy", ...evidenceFor(), ...data });
       return (field, origin, value) => add(fields, at, field, origin, value);
     };
     const yes = (side, partnerLast) => chooseAction(config.agents[side].policy, partnerLast, rng, 0);

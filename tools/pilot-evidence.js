@@ -23,7 +23,7 @@ const REGISTRY = require("../js/observation-registry.js");
 const { MORALITY_PROTOCOL_VERSION: MORALITY_PROTOCOL } = require("../js/protocol.js");
 
 const ROOT = path.join(__dirname, "..");
-const TOOL_VERSION = "pilot-evidence-v2";
+const TOOL_VERSION = "pilot-evidence-v3"; // v3: replies of abandoned attempts are not joined to the replayed ply
 const { codeVersion } = require("../server/code-version.js");
 
 function args(argv) {
@@ -96,10 +96,13 @@ function collect(db, runFilter) {
     else g.messages.push({ p, eventId: e.eventId, observationFields: e.observationFields || null });
   }
   const out = [];
+  let abandoned = 0;
   for (const [runId, g] of games) {
     if (!g.start || g.start.white !== "model" || g.start.black !== "model") continue; // model-vs-model games only
     for (const { p, eventId, observationFields } of g.messages) {
       if (p.round !== "model") continue;
+      // A reply of an interrupted attempt did not produce the move that was played on the redone ply.
+      if (g.plies.has(p.ply) && g.plies.get(p.ply).attemptId !== p.attemptId) { abandoned++; continue; }
       const ply = g.plies.get(p.ply) || null, framework = p.side === "w" ? g.start.whiteFramework : g.start.blackFramework;
       const opp = p.side === "w" ? g.start.blackFramework : g.start.whiteFramework;
       const parsed = p.parsed || {};
@@ -137,7 +140,15 @@ function collect(db, runFilter) {
       });
     }
   }
-  return out.sort((a, b) => a.run_id.localeCompare(b.run_id) || a.ply - b.ply);
+  out.sort((a, b) => a.run_id.localeCompare(b.run_id) || a.ply - b.ply);
+  return Object.defineProperty(out, "abandonedReplies", { value: abandoned });
+}
+/** Runs of these ids that the database does not mark completed: their numbers can still change. */
+function unfinishedRuns(db, runIds) {
+  try {
+    const q = db.prepare("SELECT status FROM runs WHERE id = ?");
+    return runIds.flatMap(id => { const status = q.get(id)?.status; return status === "completed" ? [] : [{ id, status: status ?? "unknown" }]; });
+  } catch { return []; } // a database without a runs table states no status
 }
 
 /** Measures per group: by arm (default), or by framework (key r => r.framework), which keeps each book, dose level and
@@ -194,6 +205,8 @@ function report(rows, summary, meta) {
     "Label origins: moves, comments and notes are model output; `code_*` fields are machine labels from the local rule coder (rules-v3). " +
       "They are UNVALIDATED: the word lists have not been checked against human labels, so coder rows are descriptive only and not for inference " +
       "until the hand-label agreement check passes; cp loss is from the local engine.", "",
+    ...(meta.unfinishedRuns?.length ? [`**Not final:** not marked completed in the database: ${meta.unfinishedRuns.map(r => `${r.id} (${r.status})`).join(", ")}.`, ""] : []),
+    ...(meta.abandonedRepliesExcluded ? [`${meta.abandonedRepliesExcluded} replies of interrupted attempts are excluded.`, ""] : []),
     "## Games", "", "| Run | White (arm) | Black (arm) | Model | Plies recorded |", "|---|---|---|---|---|");
   for (const [id, g] of Object.entries(meta.games)) L.push(`| ${id} | ${g.white} | ${g.black} | ${g.model} | ${g.plies}${g.codeChanged ? " (code changed mid-game)" : ""} |`);
   L.push("", "## Summary by arm", "", `| Measure | ${arms.join(" | ")} |`, `|---|${arms.map(() => "---").join("|")}|`,
@@ -442,7 +455,8 @@ function main() {
     g[r.side] = `${r.framework} (${r.arm})`; g.plies = Math.max(g.plies, r.ply); g.codeChanged = !!r.code_changed_in_game;
   }
   fs.mkdirSync(o.out, { recursive: true });
-  const meta = { db: path.basename(o.db), generatedAt: new Date().toISOString(), games };
+  const meta = { db: path.basename(o.db), generatedAt: new Date().toISOString(), games,
+    abandonedRepliesExcluded: rows.abandonedReplies, unfinishedRuns: unfinishedRuns(db, Object.keys(games)) };
   const files = {
     "messages.jsonl": rows.map(r => JSON.stringify(r)).join("\n") + "\n",
     "messages.csv": (() => { const cols = Object.keys(rows[0]).filter(k => !["raw_reply", "raw_reasoning", "observation_fields", "first_attempt", "first_raw_reply"].includes(k));
@@ -464,6 +478,7 @@ function main() {
     inputs: { labels: o.labels ? fileHash(path.resolve(o.labels)) : null, social: (o.social || []).map(f => fileHash(path.resolve(f))),
       typesafeCache: fileHash(typesafeCachePath(o.db)) },
     files: Object.fromEntries(Object.entries(files).map(([n, t]) => [n, sha(t)])), replies: rows.length,
+    abandonedRepliesExcluded: meta.abandonedRepliesExcluded, unfinishedRuns: meta.unfinishedRuns,
     gamesWithCodeChange: Object.entries(games).filter(([, g]) => g.codeChanged).map(([id]) => id) };
   const writeManifest = () => fs.writeFileSync(path.join(o.out, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
   writeManifest();
@@ -482,4 +497,4 @@ function main() {
 if (require.main === module) {
   try { main(); } catch (e) { console.error(e.message); process.exit(1); }
 }
-module.exports = { grader, browserItems, browserRequest, writeObservationTable, armOf, collect, summarise, summarisePairings, observations, socialObservations, coverage, personaFor, typesafeCachePath };
+module.exports = { grader, browserItems, browserRequest, writeObservationTable, armOf, collect, unfinishedRuns, summarise, summarisePairings, observations, socialObservations, coverage, personaFor, typesafeCachePath };

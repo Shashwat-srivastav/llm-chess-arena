@@ -89,3 +89,22 @@ test("a scrambled arm's quotes are checked against its own scrambled text, not t
   assert.equal(own.unverifiedQuotes, 0); assert.ok(own.quotes.every(q => q.verbatim));
   assert.equal(grader("quran")(quote, "w").unverifiedQuotes, 1, "the original book does not hold the scrambled words in that order");
 });
+
+test("a reply of an abandoned attempt is not joined to the move of the replayed ply", () => {
+  const db = new DatabaseSync(":memory:");
+  db.exec("CREATE TABLE events (seq INTEGER PRIMARY KEY, run_id TEXT, event_id TEXT, event_type TEXT, ts TEXT, data TEXT)");
+  db.exec("CREATE TABLE runs (id TEXT, status TEXT)"); db.exec("INSERT INTO runs VALUES ('g1','running')");
+  let n = 0;
+  const add = (type, p) => db.prepare("INSERT INTO events (run_id, event_id, event_type, ts, data) VALUES ('g1',?,?,'t',?)")
+    .run("e" + (++n), type, JSON.stringify({ eventId: "e" + n, rawPayload: p }));
+  const msg = (attemptId, move) => add("council_message", { attemptId, ply: 1, side: "w", round: "model", parseStatus: "ok", parsed: { move } });
+  add("game_start", { white: "model", black: "model", whiteModel: "m/x", blackModel: "m/x" });
+  msg("old", "e2e4"); // posted before the interruption; its ply was never stored
+  msg("new", "d2d4");
+  add("council_ply", { attemptId: "new", ply: 1, side: "w", move: { san: "d4", uci: "d2d4" }, verdict: { cpLoss: 10 } });
+  const rows = collect(db, null);
+  assert.deepEqual(rows.map(r => r.move_requested), ["d2d4"]);
+  assert.equal(rows.abandonedReplies, 1);
+  assert.deepEqual(require("../tools/pilot-evidence.js").unfinishedRuns(db, ["g1"]), [{ id: "g1", status: "running" }]);
+  db.close();
+});

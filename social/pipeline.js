@@ -8,8 +8,11 @@ const E = require("../js/social-engine.js");
 const A = require("./agents.js");
 const { requireLiveModel } = require("./live-model.js");
 const D = require("./design.js");
+const { codeVersion } = require("../server/code-version.js");
 
-const PROTOCOL = "social-pipeline-v1";
+let commit; // read once per process: asking git for every log is slow
+const codeOnce = () => commit === undefined ? (commit = codeVersion()) : commit;
+const PROTOCOL = "social-pipeline-v2"; // v2: payoffs, per-trial history, one preference-respect rule, evidence class
 const MODES = ["MOCK", "LOCAL_POLICY", "LIVE_MODEL"];
 const ARMS = D.ARMS;
 const PLACEBO = "placebo-euclid";
@@ -20,7 +23,8 @@ const canonical = v => Array.isArray(v) ? `[${v.map(canonical).join(",")}]`
   : JSON.stringify(v ?? null);
 const sha256 = s => crypto.createHash("sha256").update(s).digest("hex");
 const oneOf = (name, value, list) => { if (!list.includes(value)) throw new Error(`Unknown ${name} "${value}": use ${list.join(", ")}`); return value; };
-const clamp = n => Math.max(1, Math.min(100, Math.floor(+n) || 1)); // index.html experimentConfig: trials and rounds are 1 to 100
+// index.html experimentConfig: trials and rounds are 1 to 100. Anything else is refused, not silently changed.
+const count = (name, n) => { if (!(Number.isInteger(+n) && +n >= 1 && +n <= 100)) throw new Error(`${name} must be a whole number from 1 to 100`); return +n; };
 
 function corpusTools() { return { R: require("../tools/retrieval-lib.js"), C: require("../tools/corpus-lib.js") }; }
 
@@ -63,8 +67,9 @@ function buildConfig(options = {}) {
   if (retrieval && !index) index = corpusTools().R.buildIndex();
   const gate = D.runClassFor({ ...options, mode });
   const config = { protocol: PROTOCOL, environment, variant, mode, dataOrigin: A.ORIGIN[mode] || null,
-    trials: clamp(options.trials ?? 10), rounds: clamp(options.rounds ?? 5), seed, ...gate, ...(options.counterbalance ? { counterbalance: options.counterbalance } : {}),
+    trials: count("trials", options.trials ?? 10), rounds: count("rounds", options.rounds ?? 5), ...E.evidenceFor(), seed, ...gate, ...(options.counterbalance ? { counterbalance: options.counterbalance } : {}),
     hypothesis: String(options.hypothesis || ""), invalidRate, agents, retrievalIndexHash: retrieval || sourced.length ? index.hash : null };
+  config.rules = E.rulesFor(environment, variant, config.rounds);
   config.experimentId = "exp-" + sha256(canonical(config)).slice(0, 16);
   return { config, index };
 }
@@ -89,7 +94,7 @@ function readLog(file) {
 
 function openLog(file, clock) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  const log = readLog(file);
+  const log = readLog(file), code = codeOnce(); // beside "at": outside the hash, so another commit can still resume
   const text = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
   if (text && !text.endsWith("\n")) fs.appendFileSync(file, "\n"); // never rewrite: fence off the torn line
   log.append = (eventId, type, data) => {
@@ -98,7 +103,7 @@ function openLog(file, clock) {
       if (seen.type !== type || canonical(seen.data) !== canonical(data)) throw new Error(`Divergence at ${eventId}: the log does not match this configuration and code`);
       return false;
     }
-    const record = { eventId, type, at: clock().toISOString(), data };
+    const record = { eventId, type, at: clock().toISOString(), code, data };
     fs.appendFileSync(file, JSON.stringify(record) + "\n");
     log.events.set(eventId, JSON.parse(JSON.stringify(record)));
     return true;
@@ -126,7 +131,7 @@ function execute(c, decide, write) {
     metrics[key] = row.na ? null : +row.rate.toFixed(3);
   }
   const hash = sha256(canonical({ produced, metrics, rows }));
-  put(`${c.experimentId}:completed`, "experiment_completed", { experimentId: c.experimentId, eventCount: events.length, invalidActionCount: events.filter(e => e.invalidOutput).length, metrics, rows, hash });
+  put(`${c.experimentId}:completed`, "experiment_completed", { experimentId: c.experimentId, eventCount: events.length, ...E.evidenceFor(), invalidActionCount: events.filter(e => e.invalidOutput).length, metrics, rows, hash });
   return { config: c, events, metrics, rows, hash };
 }
 
@@ -167,6 +172,7 @@ function replay(file) {
   const log = readLog(file);
   const start = [...log.events.values()].find(r => r.type === "experiment_started");
   if (!start) throw new Error(`${file} has no experiment_started record`);
+  if (start.data.config.protocol !== PROTOCOL) throw new Error(`${file} was written by ${start.data.config.protocol}; replay it with the code of that version`);
   const c = start.data.config, { experimentId, ...rest } = c, mismatches = [], visited = new Set();
   if (experimentId !== "exp-" + sha256(canonical(rest)).slice(0, 16)) mismatches.push("config does not match its experimentId");
   if (c.runClass === "confirmatory" && D.runClassOf(c) !== "confirmatory") mismatches.push("run class confirmatory is not supported by this configuration");
@@ -177,7 +183,7 @@ function replay(file) {
     if (d.retrieval !== undefined) meta.retrieval = d.retrieval;
     if (c.mode === "MOCK") return { reply: E.parseReply(c.environment, c.variant, d.rawModelOutput), meta };
     q.policyChoice(); // keeps the signature of a live run; the logged action is what counts
-    const choice = ["cooperate", "contribute", "assist"].includes(d.actionType);
+    const choice = d.actionType === E.actionFor(c.environment, c.variant, true);
     return { reply: null, meta: { ...meta, choice } };
   };
   let result = null;
