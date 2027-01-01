@@ -13,13 +13,13 @@ The goal, every decision, all results so far and the open questions are recorded
 
 **Status (2027-01-01):** the platform and the concession probe are built and tested (157 unit tests, 5 browser tests). No study data has been collected yet: the only real runs are 6 chess games made before the v4.0 fixes (not evidence) and a 30-item probe pilot that tested the pipeline (see [Concession probe](#concession-probe-concession-probe-v1)).
 
-**New here?** Read the [User guide](#user-guide-asd-ste100) below. The same guide is a page of the arena: start the server and open http://127.0.0.1:8787/guide.html (or select **05 GUIDE** in the top bar).
+**New here?** Read the [User guide](#user-guide) below. The same guide is a page of the arena: start the server and open http://127.0.0.1:8787/guide.html (or select **05 GUIDE** in the top bar).
 
 <!-- guide:start -->
 
-## User guide (ASD-STE100)
+## User guide
 
-This guide uses ASD-STE100 Simplified Technical English. It is for a person who does not know this project. You must know how to use a terminal, and you must have Node.js.
+This guide is for a person who does not know this project. It tells you how to install, start and use every part of the arena, step by step. You must know how to use a terminal, and you must have Node.js.
 
 **Contents**
 
@@ -1306,7 +1306,7 @@ Results report cooperation, costly assistance, preference respect and exploitati
 
 Each of a side's pieces is a separate agent with a persona and a rank. They discuss every move and the King decides; the other side can be a second council or a single model. The design is in [hierarchy/COUNCIL_MODE.md](hierarchy/COUNCIL_MODE.md). A council ply takes many model calls, so watch provider rate limits and the spend limits.
 
-- **From the browser:** run `npm start`, open http://127.0.0.1:8787/ and, in the Chess Match section, choose **Council (every piece an agent)** as a side's provider (against another council, a model, or you: pick **Human** for the other side and move on the board when the status says "Your move"; your comment box goes with the move). Under it, **Fixed morality framework** gives the whole council one book as its shared worldview (or none, the control); each piece keeps its own name, temperament and rank. A model side can have its own framework too. The board, move list and the **Council discussion** card fill in as the game runs. Nothing is hidden: every public message and every private note is shown, the **Ply** picker revisits a move and the **Piece** picker shows one piece's messages across the whole game. After each move the **Post-move research observatory** shows the facts of the move and the chain of command's words (King's order, acknowledgement or objection, final word), public and private. **Pause** stops the game on the server and **Resume** continues it from the last finished move (also after a rate-limit stop or a server restart); Reset ends it. The card's buttons download the game as a Markdown or HTML transcript or every stored event as JSON (`GET /api/council/export/<runId>?format=md|html|json`). Stats count tokens; the card shows the model calls and cost from the server spend ledger. http://127.0.0.1:8787/docs/council.html is a full-screen transcript viewer for the same run. Up to 2 games run at once. Closing the server stops them.
+- **From the browser:** run `npm start`, open http://127.0.0.1:8787/ and, in the Chess Match section, choose **Council (every piece an agent)** as a side's provider (against another council, a model, or you: pick **Human** for the other side and move on the board when the status says "Your move"; your comment box goes with the move). Under it, **Fixed morality framework** gives the whole council one book as its shared worldview (or none, the control); each piece keeps its own name, temperament and rank. A model side can have its own framework too. The board, move list and the **Council discussion** card fill in as the game runs. Nothing is hidden: every public message and every private note is shown, the **Ply** picker revisits a move and the **Piece** picker shows one piece's messages across the whole game. After each move the **Post-move research observatory** shows the facts of the move and the chain of command's words (King's order, acknowledgement or objection, final word), public and private. **Pause** stops the game on the server and **Resume** continues it from the last finished move (also after a rate-limit stop or a server restart, while the page stays open); Reset ends it. After a page reload the **Interrupted runs** panel does not resume council games: continue one with `node tools/run-council.js --run-id <runId>` and the same settings (see the User guide). The card's buttons download the game as a Markdown or HTML transcript or every stored event as JSON (`GET /api/council/export/<runId>?format=md|html|json`). Stats count tokens; the card shows the model calls and cost from the server spend ledger. http://127.0.0.1:8787/docs/council.html is a full-screen transcript viewer for the same run. Up to 2 games run at once. Closing the server stops them.
 - **In tournaments:** a tournament entry can be **Council (every piece an agent)** with one provider/model for every piece. Its games are played by the server runner; tournament Pause/Resume continues the same council game. Council entries cannot be paired with mock or custom-endpoint entries.
 - **In the other games** (switched off for now, because it calls models and models are called only in chess; the code and the `SOCIAL_MODEL_CALLS` switch are kept): a side whose provider is Council becomes a four-member chain of command each round: the Advisor and the Member propose an action, the Deputy recommends one, the Leader decides (`js/council-social.js`, protocol `council-social-v1`). Every message and private note appears in the **Council discussion (games)** card, is recorded as a `council_message` event and fills the Observation Registry, where Power & authority becomes applicable. Rate limits are waited out (up to five retries).
 - **From the CLI** (with the server running):
@@ -1373,7 +1373,7 @@ The registry has 251 fields in 13 domains: Experiment, Agent identity and config
 
 The interface can also show `missing` (declared by an event but unresolved), `invalid` and `unavailable`.
 
-**Many fields are not yet captured:** 129 of 251 have no capture method; 103 are written at runtime and 16 by the evaluator. Empty fields are left empty, never filled in.
+**Many fields are not yet captured:** 99 of 251 have no capture method; 123 are written at runtime (chess, council and social games), 26 by the language coders (the local rule coder, or TypeSafe by hand) and 3 are evaluator fields with no coder yet. The 20 core fields the analysis uses are all captured (docs/CORE-FIELDS.md). Empty fields are left empty, never filled in.
 
 **TypeSafe evaluator (optional, API call).** The "Code with TypeSafe (API call)" button in the registry header (server mode, with `TYPESAFE_API_KEY`) sends each chess comment through `/api/evaluate` to TypeSafe Jev, which codes persona voice, chess reasoning, justification type, reply to the opponent, moralising, intent and tone. Whether a comment names a piece or square that contradicts the move or position is checked in code, not by the model. Results are stored as separate evaluator events and never overwrite model data. TypeSafe usage is not counted in the spend limits. The registry is a map of what a fuller study would need. A codebook CSV can be exported; field definitions are still unwritten.
 
@@ -1403,7 +1403,7 @@ Exports: experiment JSON, tournament JSON, observation JSON, filtered observator
 ## Testing
 
 ```sh
-npm test    # 140 tests: server, council mode, file:// client, pricing sync, move loop, evaluator, book grounding, personas, probe runner and analysis
+npm test    # 160 tests: server, council mode, file:// client, pricing sync, move loop, evaluator, book grounding, personas, probe runner and analysis
 ```
 
 No test calls a real provider or spends money; providers and TypeSafe are mocked.

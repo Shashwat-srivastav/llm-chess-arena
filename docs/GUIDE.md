@@ -1,6 +1,6 @@
-## User guide (ASD-STE100)
+## User guide
 
-This guide uses ASD-STE100 Simplified Technical English. It is for a person who does not know this project. You must know how to use a terminal, and you must have Node.js.
+This guide is for a person who does not know this project. It tells you how to install, start and use every part of the arena, step by step. You must know how to use a terminal, and you must have Node.js.
 
 **Contents**
 

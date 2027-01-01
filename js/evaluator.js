@@ -1,4 +1,4 @@
-// Optional "Code comments" evaluator. Explicitly triggered; codes each chess comment in the session with
+// Language coders: the local rule coder (no API call, after every move) and the optional TypeSafe evaluator (its button); TypeSafe codes each chess comment in the session with
 // TypeSafe Jev (through the local server, which holds the key) plus a deterministic board-truth check.
 // Results are NEW events with provenance {source:"evaluator"}; model events are never modified.
 // Loads in the page after js/observatory.js; the pure functions are also require()-able in Node tests.
