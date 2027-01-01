@@ -32,7 +32,7 @@ components keep their own licences:
   vendor/stockfish/NOTICE.txt. Distributing a copy that includes it carries
   GPL-3.0 obligations for that component, including offering its source.
 
-- chess.js, embedded in index.html, is licensed under the BSD 2-Clause
+- chess.js (js/chess.js) is licensed under the BSD 2-Clause
   License; its notice is kept in the file next to the code.
 
 Book texts (js/corpus/)
