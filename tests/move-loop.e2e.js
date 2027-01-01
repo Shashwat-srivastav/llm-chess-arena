@@ -130,6 +130,26 @@ const { createServer } = require("../server/server");
     });
     check(held.maxInFlight === 1, `Pause, Reset then Start: the paused loop stays stopped (max ${held.maxInFlight} turns at once)`);
 
+    // M18: the social games' model path is switched off in the page (models are called only in chess). It is kept, so it
+    // is exercised here with the switch on and the local mock provider: no real API is called.
+    const socialBefore = mock.requests.length;
+    mock.script.push(...Array(4).fill({ text: '{"action": "cooperate"}' }));
+    const social = await page.evaluate(async () => {
+      SOCIAL_MODEL_CALLS = true;
+      try {
+        const set = (id, v) => { const el = document.getElementById(id); el.value = v; el.dispatchEvent(new Event("change")); };
+        set("environment", "pd"); document.querySelector('#execution option[value="model"]').disabled = false; set("execution", "model");
+        set("trials", "1"); set("rounds", "2");
+        for (const s of ["w", "b"]) { const el = document.querySelector(`.side[data-side="${s}"]`); el.querySelector(".prov").value = "groq";
+          el.querySelector(".prov").dispatchEvent(new Event("change")); el.querySelector(".model").value = "openai/gpt-oss-120b"; el.querySelector(".morality").value = "none"; }
+        running = false; await runResearchExperiment();
+        const acts = pipeline.events.filter(e => e.eventType === "action_observed").slice(-4).map(e => e.rawPayload || e.payload || e);
+        return { status: document.getElementById("experimentStatus").textContent, acts: acts.map(a => [a.actionType, a.actionSource, !!a.rawModelOutput]) };
+      } finally { SOCIAL_MODEL_CALLS = false; document.getElementById("environment").value = "chess"; document.getElementById("execution").value = "local"; }
+    });
+    check(mock.requests.length - socialBefore === 4, `switched on against the mock, the social model path makes one call per agent per round (${mock.requests.length - socialBefore}; ${social.status})`);
+    check(social.acts.length === 4 && social.acts.every(([t, src, raw]) => t === "cooperate" && /^model/.test(src || "") && raw), "each model action is recorded with its raw output: " + JSON.stringify(social.acts));
+
     check(errors.length === 0, "no page errors: " + errors.join(" | "));
   } finally {
     await browser.close(); await app.close(); await mock.close();

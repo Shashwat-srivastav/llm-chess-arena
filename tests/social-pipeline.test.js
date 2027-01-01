@@ -37,7 +37,7 @@ async function runPage(environment, variant, policies) {
   ctx.window = ctx;
   vm.createContext(ctx);
   vm.runInContext(cut(html, "function addResearchEvent", "// fixed-framework-v4.0")
-    + cut(html, "const modelEventMeta", "// The server proxy") + cut(html, "const SOCIAL_MODEL_CALLS", "async function runResearchExperiment")
+    + cut(html, "const modelEventMeta", "// The server proxy") + cut(html, "let SOCIAL_MODEL_CALLS", "async function runResearchExperiment")
     + cut(obs, "const DETERMINISTIC_POLICIES", "function actionSourceCounts"), ctx);
   await ctx.executeResearchExperiment();
   const result = JSON.parse(JSON.stringify(ctx.experimentResult));

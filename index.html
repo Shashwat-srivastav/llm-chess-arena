@@ -703,8 +703,9 @@ async function councilAction(c, side, context) {
   return { action: out.action, raw: out.raw, call: out.call, invalid: out.invalid, invalidReason: out.invalidReason };
 }
 // Model API calls are made only in chess, by the agents playing the match. The social games run offline on seeded
-// policies: model execution and council sides are refused here. The model code is kept, so this is one switch.
-const SOCIAL_MODEL_CALLS = false;
+// policies: model execution and council sides are refused here. The model code is kept, so this is one switch. It is
+// off in the page; only tests/move-loop.e2e.js turns it on, against the local mock provider, to keep the kept code working.
+let SOCIAL_MODEL_CALLS = false;
 async function executeResearchExperiment() {
   if (running) return;
   if (!SOCIAL_MODEL_CALLS && $("environment").value !== "chess") {
