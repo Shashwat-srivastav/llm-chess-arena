@@ -6,7 +6,7 @@ const crypto = require("node:crypto");
 const childProcess = require("node:child_process");
 const P = require("../js/provider-adapters.js");
 const { loadOpenings } = require("../tools/find-positions.js");
-const { frameworkIds } = require("../hierarchy/books.js");
+const { frameworkIds, isFramework } = require("../hierarchy/books.js");
 
 const ROOT = path.resolve(__dirname, "..");
 const RUNNER = path.join(ROOT, "tools", "run-council.js");
@@ -29,7 +29,7 @@ function createCouncilGames({ spawn = childProcess.spawn, env, redact, HttpError
     const books = frameworkIds();
     for (const [name, v] of [["whiteFramework", whiteFramework], ["blackFramework", blackFramework]])
       if (String(v).startsWith("passages-only:")) throw bad(`${name}: passages only is a chess treatment for single-model sides; a council's prompts carry no passages`);
-      else if (v !== "none" && !books.includes(v)) throw bad(`${name} must be none or one of: ${books.join(", ")}`);
+      else if (v !== "none" && !isFramework(v)) throw bad(`${name} must be none, neutral, length-matched:<book> or one of: ${books.join(", ")}`);
     for (const [name, v] of [["white", white], ["black", black]]) if (!["council", "model", "human"].includes(v)) throw bad(`${name} must be council, model or human`);
     if (white !== "council" && black !== "council") throw bad("at least one side must be a council");
     for (const [name, v, kind] of [["whiteModel", whiteModel, white], ["blackModel", blackModel, black]]) {

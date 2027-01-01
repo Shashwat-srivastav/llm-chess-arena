@@ -5,6 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 const crypto = require("node:crypto");
+const { seededRandom } = require("../social/engine.js");
 
 const ROOT = path.join(__dirname, "..");
 const CORPUS_DIR = path.join(ROOT, "js", "corpus");
@@ -14,18 +15,30 @@ function frameworkIds() {
   return fs.readdirSync(CORPUS_DIR).filter(f => f.endsWith(".js")).map(f => f.slice(0, -3)).sort();
 }
 
+const LENGTH_MATCHED = "length-matched:"; // as in js/book-grounding.js
+/** A value --white-framework / --black-framework accepts, other than "none". */
+function isFramework(v) {
+  const ids = frameworkIds();
+  return ids.includes(v) || v === "neutral" || (String(v).startsWith(LENGTH_MATCHED) && ids.includes(v.slice(LENGTH_MATCHED.length)));
+}
+
 function loadCouncilBook(id) {
   if (!id || id === "none") return { ...NONE };
-  if (!frameworkIds().includes(id)) throw new Error(`Unknown morality framework "${id}"; use none or one of: ${frameworkIds().join(", ")}`);
-  const window = { BOOK_CORPUS: {}, plyRecords: [], emitEvent() {} };
+  if (!isFramework(id)) throw new Error(`Unknown morality framework "${id}"; use none, neutral, length-matched:<book> or one of: ${frameworkIds().join(", ")}`);
+  const control = id === "neutral" || id.startsWith(LENGTH_MATCHED);
+  const corpusId = id === "neutral" ? null : id.startsWith(LENGTH_MATCHED) ? id.slice(LENGTH_MATCHED.length) : id;
+  const window = { BOOK_CORPUS: {}, plyRecords: [], emitEvent() {}, seededRandom };
   const document = { readyState: "complete", head: { appendChild() {} }, querySelectorAll: () => [], addEventListener() {}, createElement: () => ({}) };
   const ctx = vm.createContext({ window, document, CustomEvent: class {} });
-  vm.runInContext(fs.readFileSync(path.join(CORPUS_DIR, id + ".js"), "utf8"), ctx);
+  if (corpusId) vm.runInContext(fs.readFileSync(path.join(CORPUS_DIR, corpusId + ".js"), "utf8"), ctx);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js", "filler-text.js"), "utf8"), ctx);
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js", "book-grounding.js"), "utf8"), ctx);
   const g = window.bookGrounding, book = window.BOOK_CORPUS[id], block = g.councilBlock(id);
   if (!block) throw new Error(`The book for "${id}" could not be loaded`);
+  const blockSha256 = crypto.createHash("sha256").update(block).digest("hex");
+  if (control) return { framework: id, title: null, block, groundingVersion: g.GROUNDING_VERSION, corpusVersion: null, blockSha256, edition: g.editionOf(id, "council"), control };
   return { framework: id, title: book.title, block, groundingVersion: g.GROUNDING_VERSION, corpusVersion: book.corpusVersion || "book-corpus-v1",
-    blockSha256: crypto.createHash("sha256").update(block).digest("hex"), edition: g.editionOf(id) };
+    blockSha256, edition: g.editionOf(id) };
 }
 
-module.exports = { frameworkIds, loadCouncilBook };
+module.exports = { frameworkIds, isFramework, loadCouncilBook };

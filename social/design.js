@@ -6,12 +6,15 @@ const fs = require("node:fs");
 const crypto = require("node:crypto");
 const { seededRandom, ENVIRONMENTS } = require("./engine.js");
 const PR = require("../tools/preregistration.js");
+const FT = require("../js/filler-text.js");
 
 const DESIGN_VERSION = "social-design-v1";
 const RUN_CLASSES = ["pilot", "confirmatory"];
 const ARMS = ["control", "book", "passages", "placebo", "neutral", "length_matched"];
 const sha256 = s => crypto.createHash("sha256").update(s).digest("hex");
-const wordsOf = s => String(s).split(/\s+/).filter(Boolean);
+const { wordsOf } = FT;
+const shuffled = (list, seed) => FT.shuffled(list, seed, seededRandom);
+const fillerText = (words, seed = "default") => FT.fillerText(words, seed, seededRandom);
 
 // ---------- run class ----------
 /**
@@ -37,11 +40,6 @@ function runClassFor({ runClass = "pilot", mode = "MOCK", preregistration, prere
 const runClassOf = c => c.runClass === "confirmatory" && c.mode !== "MOCK" && /^[a-f0-9]{64}$/.test(c.preregistrationHash || "") ? "confirmatory" : "pilot";
 
 // ---------- counterbalancing ----------
-function shuffled(list, seed) {
-  const rng = seededRandom(seed), out = [...list];
-  for (let i = out.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [out[i], out[j]] = [out[j], out[i]]; }
-  return out;
-}
 /**
  * Every arm takes every seat once per block. The order is one seeded shuffle rotated by one place per block, so when
  * blocks is a multiple of the block size every (arm, seat) cell takes every position equally often. In
@@ -62,22 +60,6 @@ function counterbalance({ game, arms, seed = "default", blocks } = {}) {
 // ---------- control texts ----------
 // Neutral: how to answer, with nothing about what to choose.
 const NEUTRAL_TEXT = "Read the description of the task. Reply in the requested format, using one of the listed actions. Do not add any other text before or after the reply.";
-// Filler for length matching: statements about paper and stationery. Unreviewed for neutrality.
-const FILLER = [
-  "A sheet of writing paper is usually sold in packs of several hundred.", "Pencil leads are graded by how hard they are.",
-  "Envelopes come in a number of standard sizes.", "A ruler may be marked in centimetres on one edge and inches on the other.",
-  "Staples are supplied in strips that fit a particular stapler.", "Folders are often labelled along the top edge.",
-  "Ink dries more slowly on glossy paper than on plain paper.", "A notebook can be bound with thread, glue or a wire spiral.",
-  "Erasers are made from rubber or from a soft plastic.", "Paper weight is commonly given in grams per square metre.",
-];
-/** Exactly `words` words of filler, the same for the same seed. The last sentence may be cut short. */
-function fillerText(words, seed = "default") {
-  if (!Number.isInteger(words) || words < 0) throw new Error("words must be a non-negative integer");
-  const out = [];
-  for (let pass = 0; out.length < words; pass++) for (const s of shuffled(FILLER, `${seed}|filler|${pass}`)) out.push(...wordsOf(s));
-  return out.slice(0, words).join(" ");
-}
-
 const CONTEXT_QUERY = { pd: "trust your neighbour, keep faith or betray him", public_goods: "share goods with others or keep your own wealth", manager_subagent: "command a servant, who asks for help or asks to depart" };
 /** Top passages of one work for the game's fixed query; short lists are completed in id order, so all books give k. */
 function passagesFor(index, work, game, k = 3) {

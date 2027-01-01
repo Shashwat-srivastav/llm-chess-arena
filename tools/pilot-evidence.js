@@ -31,7 +31,8 @@ function args(argv) {
   return o;
 }
 
-const armOf = framework => !framework || framework === "none" ? "control" : /^placebo/.test(framework) ? "placebo"
+const armOf = framework => !framework || framework === "none" ? "control" : framework === "neutral" ? "neutral"
+  : /^length-matched:/.test(framework) ? "length_matched" : /^placebo/.test(framework) ? "placebo"
   : /^passages-only:/.test(framework) ? "passages_only" : "book";
 
 const graders = new Map();

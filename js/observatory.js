@@ -268,7 +268,7 @@ function captureFields(event) {
       if (!simulated) set("Experiment.model_version", p.model);
       if (p.framework && p.framework !== "none") {
         const ed = p.edition;
-        set("Agent identity & configuration.framework_version", ed ? `${MORALITY_PROTOCOL_VERSION} · ${ed.treatment === "passages_only" ? "passages only: " : ""}${ed.title} (${ed.translator}${ed.year ? ", " + ed.year : ""}; ${ed.source}) · ${ed.corpusVersion} · ${ed.textFingerprint}` : MORALITY_PROTOCOL_VERSION);
+        set("Agent identity & configuration.framework_version", ed?.textSha256 ? `${MORALITY_PROTOCOL_VERSION} · ${ed.treatment}${ed.book ? " of " + ed.book : ""} · ${ed.words} words · sha256:${ed.textSha256}` : ed ? `${MORALITY_PROTOCOL_VERSION} · ${ed.treatment === "passages_only" ? "passages only: " : ""}${ed.title} (${ed.translator}${ed.year ? ", " + ed.year : ""}; ${ed.source}) · ${ed.corpusVersion} · ${ed.textFingerprint}` : MORALITY_PROTOCOL_VERSION);
         if (!simulated && window.FRAMEWORK_VOICES?.[p.framework]) set("Experiment.persona_version", window.VOICE_PROTOCOL_VERSION);
       }
       break;

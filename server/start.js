@@ -11,7 +11,7 @@ const { spawn } = require("node:child_process");
 const ROOT = path.join(__dirname, "..");
 const ARGS = ["--experimental-sqlite", "--no-warnings=ExperimentalWarning", path.join(__dirname, "server.js")];
 const DIRS = ["server", "hierarchy", "tools", "js/corpus"];
-const FILES = new Set(["js/provider-adapters.js", "js/book-grounding.js", ".env"]);
+const FILES = new Set(["js/provider-adapters.js", "js/book-grounding.js", "js/filler-text.js", "social/engine.js", ".env"]);
 const IGNORE = /(\.sqlite(-wal|-shm)?|\.log|~)$/;
 
 let child = null, restarting = false, timer = null, stopping = false, lastReason = "";

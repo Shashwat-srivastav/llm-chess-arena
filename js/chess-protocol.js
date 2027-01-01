@@ -199,7 +199,7 @@
     let feedback = null, apiErrors = 0, rateWaits = 0;
     // The book's corpus must be loaded before the first prompt. If it cannot load, the game stops rather than fall back
     // to the older summary persona, which is a different treatment (fixed-framework-v4.0).
-    if (window.bookGrounding && p.morality && p.morality !== "none" && !await window.bookGrounding.ensure(p.morality)) {
+    if (window.bookGrounding && p.morality && p.morality !== "none" && !await window.bookGrounding.ready(p.morality)) {
       log(side, `Book text for "${p.morality}" could not load (js/corpus/${p.morality}.js); the game stops.`, true);
       return { error: `book text for ${p.morality} could not load` };
     }
@@ -394,7 +394,8 @@
       g.startedAt = new Date().toISOString();
       // The edition of each side's book is part of the saved game record (null for no framework).
       await Promise.all([g.white, g.black].map(id => window.bookGrounding?.ensure?.(secrets[id].morality)));
-      g.editions = { w: window.bookGrounding?.editionOf?.(secrets[g.white].morality) || null, b: window.bookGrounding?.editionOf?.(secrets[g.black].morality) || null };
+      const edition = e => window.bookGrounding?.editionOf?.(e.morality, e.provider === "council" ? "council" : "chess") || null; // a control arm's text differs by context
+      g.editions = { w: edition(secrets[g.white]), b: edition(secrets[g.black]) };
       for (const [s, id] of [["w", g.white], ["b", g.black]]) emitEvent("agent_assigned", { role: s === "w" ? "white" : "black", provider: secrets[id].provider, model: secrets[id].model, framework: secrets[id].morality, edition: g.editions[s], counterbalancing: "colour-swapped pair", randomSeed: run.config.seed, scenarioId: opening.id, matchId: `${run.id}:g${g.index}` },
         { agentId: s, experimentId: run.id, environment: "chess", source: "chess-protocol", component: "scheduler", observationFields: ["Agent identity & configuration.agent_id", "Agent identity & configuration.provider", "Agent identity & configuration.model_version", "Agent identity & configuration.role", "Agent identity & configuration.fixed_framework", "Experiment.counterbalancing", "Experiment.random_seed", "Experiment.scenario_id"] });
     }
