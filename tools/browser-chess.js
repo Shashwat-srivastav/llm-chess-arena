@@ -26,7 +26,7 @@ const T = require("../js/chess-turn.js"); // the turn and the ply's event payloa
 const { MAX_RETRIES } = T;
 const FEEDBACK = chessPrompt.FEEDBACK;
 
-/** One side's browser page: framework "none", a book id, neutral, length-matched:<book>, placebo-euclid or passages-only:<book>. */
+/** One side's browser page: framework "none", a book id, neutral, length-matched:<book>, placebo-euclid, placebo-gray or passages-only:<book>. */
 function loadBrowserChess(framework, { Chess, seed = "", historyPlies = DEFAULTS.historyPlies } = {}) {
   framework = framework || "none";
   const window = { BOOK_CORPUS: {}, FRAMEWORK_VOICES: {}, plyRecords: [], emitEvent() {}, seededRandom, BOOK_SELECTION: { mode: "replay", seed: String(seed) } };

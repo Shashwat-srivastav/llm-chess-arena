@@ -12,7 +12,7 @@
   const CORE_FIELDS = [
     // Design: what each side was, so arms can be compared and runs repeated.
     F("Agent identity & configuration.fixed_framework", "design", "side", "config",
-      "The arm a side played under: none (bare control), placebo-euclid (placebo book), a book id (full book persona: speaker, voice, dossier and passages), or passages-only:<book> (the same passages with no persona). For a council, the book every piece shares.",
+      "The arm a side played under: none (bare control), placebo-euclid or placebo-gray (placebo books), a book id (full book persona: speaker, voice, dossier and passages), or passages-only:<book> (the same passages with no persona). For a council, the book every piece shares.",
       "Never missing: none is a value.", OK),
     F("Agent identity & configuration.model_version", "design", "side", "config",
       "The model id requested for the side. The id the provider actually returned is stored with every call in the model-call log; a mismatch is a data-quality flag.",

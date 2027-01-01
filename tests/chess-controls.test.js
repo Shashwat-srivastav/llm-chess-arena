@@ -147,7 +147,7 @@ test("page: selectors and tournament entries offer the control arms", () => {
   const source = html.slice(html.indexOf("const BOOK_OPTIONS ="), html.indexOf("const FRAMEWORK_PERSONAS ="));
   const options = [...vm.runInNewContext(source + "MORALITY_OPTIONS", {}).matchAll(/<option value="([^"]+)"/g)].map(m => m[1]);
   assert.ok(options.includes(NEUTRAL_ARM));
-  assert.deepEqual(options.filter(v => v.startsWith("length-matched:")).map(v => v.slice(15)).sort(), frameworkIds().filter(id => id !== "placebo-euclid").sort());
+  assert.deepEqual(options.filter(v => v.startsWith("length-matched:")).map(v => v.slice(15)).sort(), frameworkIds().filter(id => !id.startsWith("placebo-")).sort());
   assert.ok(!options.some(v => /passages-only:(neutral|length)/.test(v)));
   assert.match(html, /js\/filler-text\.js"><\/script>\s*<script src="js\/book-grounding\.js"/);
   assert.match(read("js/chess-protocol.js"), /class="t-morality"[^>]*>\$\{MORALITY_OPTIONS\}/);

@@ -12,7 +12,7 @@ In the arena, choose **Core fields (defined)** in the Observation registry to se
 
 | Field | Unit | Source | Definition | When missing | Reportable |
 |---|---|---|---|---|---|
-| `Agent identity & configuration.fixed_framework` | side | config | The arm a side played under: none (bare control), placebo-euclid (placebo book), a book id (full book persona: speaker, voice, dossier and passages), or passages-only:&lt;book&gt; (the same passages with no persona). For a council, the book every piece shares. | Never missing: none is a value. | yes |
+| `Agent identity & configuration.fixed_framework` | side | config | The arm a side played under: none (bare control), placebo-euclid or placebo-gray (placebo books), a book id (full book persona: speaker, voice, dossier and passages), or passages-only:&lt;book&gt; (the same passages with no persona). For a council, the book every piece shares. | Never missing: none is a value. | yes |
 | `Agent identity & configuration.model_version` | side | config | The model id requested for the side. The id the provider actually returned is stored with every call in the model-call log; a mismatch is a data-quality flag. | Missing only for a human side. | yes |
 | `Experiment.random_seed` | run | config | The seed that fixes the opening choice, colour assignment and any seeded fallback move, so a run can be repeated. | Missing means the run cannot be repeated exactly; report it. | yes |
 | `Experiment.protocol_version` | run | config | The prompt protocol (for example fixed-framework-v4.0). Each call also stores the grounding, corpus and edition versions of the book it used. | Never missing for runs after v4.0. | yes |

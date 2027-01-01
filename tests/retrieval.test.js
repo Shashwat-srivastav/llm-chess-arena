@@ -14,8 +14,8 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), "retrieval-"));
 test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 test("every passage has a unique stable id", () => {
-  assert.strictEqual(index.docs.length, 1057);
-  assert.strictEqual(new Set(index.docs.map(d => d.id)).size, 1057);
+  assert.strictEqual(index.docs.length, 1153);
+  assert.strictEqual(new Set(index.docs.map(d => d.id)).size, 1153);
   assert.ok(index.docs.some(d => d.id === "bible:p01"));
 });
 

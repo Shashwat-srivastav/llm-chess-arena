@@ -12,10 +12,10 @@ const books = loadCorpus();
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "corpus-reports-"));
 test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
-test("the corpus is 24 works and one placebo, 1057 passages", () => {
-  assert.strictEqual(books.length, 25);
-  assert.strictEqual(books.filter(b => b.id.startsWith("placebo-")).length, 1);
-  assert.strictEqual(books.reduce((n, b) => n + b.passages.length, 0), 1057);
+test("the corpus is 25 works and two placebos, 1153 passages", () => {
+  assert.strictEqual(books.length, 27);
+  assert.strictEqual(books.filter(b => b.id.startsWith("placebo-")).length, 2);
+  assert.strictEqual(books.reduce((n, b) => n + b.passages.length, 0), 1153);
 });
 
 test("without source texts the tool refuses, and with --allow-missing it writes UNKNOWN, not a guess", () => {
@@ -36,7 +36,7 @@ test("without source texts the tool refuses, and with --allow-missing it writes 
     assert.match(section, /\| verbatim check \| NOT CHECKED \|/);
     assert.match(section, /independent check: UNVERIFIED/);
   }
-  assert.match(fs.readFileSync(path.join(dir, "CORPUS_COVERAGE_REPORT.md"), "utf8"), /Total: 1057 passages in 25 files/);
+  assert.match(fs.readFileSync(path.join(dir, "CORPUS_COVERAGE_REPORT.md"), "utf8"), /Total: 1153 passages in 27 files/);
 });
 
 test("a copyrighted translation is never reported as public domain", () => {

@@ -86,7 +86,7 @@ Nine start positions are built in. Every pairing plays each selected opening twi
 
 ## Personas (fixed frameworks)
 
-There are 24 frameworks: 11 religious or wisdom texts, 6 works by Kafka and 7 by Dostoevsky. "No fixed framework" is the control and keeps a neutral prompt.
+There are 25 frameworks: 11 religious or wisdom texts, 6 works by Kafka, 7 by Dostoevsky, and Hobbes's *Leviathan* (1651), whose values run against most of the others (peace through an absolute sovereign, justice as the keeping of covenants). "No fixed framework" is the control and keeps a neutral prompt.
 
 "Fixed" means the book is assigned before the run, held for the whole match, versioned and put in the system prompt. The current version is `fixed-framework-v4.0`.
 
@@ -113,8 +113,8 @@ There are two treatments, one per prompt protocol, and they are never pooled (th
 The arms:
 
 - **No fixed framework** (bare control): the shared rules and the task, no book.
-- **Placebo book** (`placebo-euclid`): Euclid's *Elements* (Casey, 1885), a text with no moral content, built and verified exactly like the other books and about as long. Book minus placebo isolates the book's content from the effect of having a book, a voice and quoted passages.
-- **A book**: one of the 24 frameworks.
+- **Placebo books** (`placebo-euclid`, `placebo-gray`): Euclid's *Elements* (Casey, 1885) and the descriptive anatomy of Gray's *Anatomy* (1858, first edition; bones, joints and muscles only), texts with no moral content, each built and verified exactly like the other books and about as long. Two placebos of different subject let a result be checked against the choice of placebo. Book minus placebo isolates the book's content from the effect of having a book, a voice and quoted passages.
+- **A book**: one of the 25 frameworks.
 - **Passages only** (`passages-only:<book>`, chess only): the bare control's prompt plus the same three verbatim passages a turn that the book arm would get, chosen by the same retrieval. No speaker, voice, dossier, book reading or book name. Passages only minus control measures the passages; book minus passages only measures the persona. Councils and social scenarios carry no passages, so this arm is refused there.
 - **Neutral** (`neutral`): a fixed instruction on how to reply, with no moral or literary content, ahead of the control prompt.
 - **Length-matched** (`length-matched:<book>`): neutral filler about stationery, as many words as that book's block in the same context and, each turn, as many words as that book's passages for the position. Book minus length-matched separates content from length.

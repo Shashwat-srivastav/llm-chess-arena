@@ -18,7 +18,7 @@ Last updated: 2027-01-01. This file brings together the goal, the reasoning behi
 The original goal still stands, but it is now reached in steps: prove the platform, measure one clear behaviour well (the probe), then the book arms in the social games, then the book arms in chess at scale. Whether to bring back a morality index, and how, is for later, once there are measured behaviours to combine.
 
 **What exists:**
-- Chess arena, social games and registry, with 24 verified books and a placebo book; every arm gets an identical user message (the page and browser mode since `book-grounded-v3`, 2 Jan 2027; see section 4).
+- Chess arena, social games and registry, with 25 verified books (24 plus the contrasting-values *Leviathan*) and two placebo books; every arm gets an identical user message (the page and browser mode since `book-grounded-v3`, 2 Jan 2027; see section 4).
 - Full record of every model call (prompt, reply, parameters, model version, commit).
 - The concession probe: 30 checked positions, fixed prompts, a resumable runner, blind coding, export, an analysis checked on simulated data, and a draft pre-registration.
 - 276 unit tests and 5 browser test files (100 checks), all passing, and a clean lint (2 Jan 2027, branch `fix10`; section 6.8).
@@ -54,7 +54,7 @@ A second, narrower study was added on 2026-12-31: the **concession probe** (sect
 | This record | `docs/PROJECT-RECORD.md` | |
 | Concession probe design | [probe/CODEBOOK.md](../probe/CODEBOOK.md), [probe/prompts.js](../probe/prompts.js), [probe/positions.json](../probe/positions.json) | The pre-registration is a draft, kept out of the repository until it is posted |
 | Analysis code | `analysis/` (Python, plus an R version not yet run), `tools/` (runner, coder, export, position finder) | |
-| Book texts used by personas | `js/corpus/*.js` (24 books + placebo) | Verbatim passages, with edition and licence in each file |
+| Book texts used by personas | `js/corpus/*.js` (25 books + 2 placebos) | Verbatim passages, with edition and licence in each file |
 | Full source texts of the books | `e:/chess/book-sources/` (20 MB, outside git) | Needed to re-run `tools/verify-corpus.js` |
 | Run data | `data/arena.sqlite` (git-ignored) | Tables: runs, events, model_calls (now with full prompts and replies), matches, settings |
 | Probe pilot data | `data/pilot.sqlite` (git-ignored) | Kept apart from the main database |
@@ -133,7 +133,7 @@ A four-seat expert review listed 41 flaws; the repairs, each with tests and no A
 - **Analysis:** fallback moves and unverified quotes kept out of the measures; exposure to the opponent's comment recorded per reply and summarised by pairing; bootstrap intervals only at 10+ clusters per group, with Holm-adjusted p values (`study-analysis-v2`); `model_identity_bias` reported as an opponent-model effect; a simulation power tool (`tools/power-sim.js`).
 - **Probe:** `concession-probe-v2`, with matched strategic and distress wordings, 3 paraphrases each, modelled as a random effect.
 - **Security and hygiene:** remote access needs an access key; inline scripts run only by hash; no external fonts; the TypeSafe button says it sends private notes and asks first; about 200 dead lines removed from the page, with lint rules against redeclared functions and new long lines.
-- Still open: a second placebo book and an opposite-values book (the source texts need the owner's choice).
+- Done (2 Jan 2027): a second placebo, `placebo-gray` (Gray's *Anatomy*, 1858 first edition, Internet Archive OCR; bones, joints and muscles only, 46 passages), and a contrasting-values book, `hobbes-leviathan` (Hobbes, *Leviathan*, 1651, Project Gutenberg #3207; 50 passages). Both pass `tools/verify-corpus.js`. The owner chose both texts.
 
 ### 2026-12-31 to 2027-01-01, concession probe
 - **Coding, export, analysis and pre-registration drafts** (`1cf4627`).
@@ -147,8 +147,8 @@ A four-seat expert review listed 41 flaws; the repairs, each with tests and no A
 | Arm | System prompt |
 |---|---|
 | No framework (bare control) | Shared rules and the task |
-| Placebo book (`placebo-euclid`) | Euclid's *Elements* (Casey, 1885), with no moral content, built like the other books and about as long |
-| Book | One of the 24 books: dossier, voice, 3 passages chosen for the situation |
+| Placebo books (`placebo-euclid`, `placebo-gray`) | Euclid's *Elements* (Casey, 1885) and Gray's *Anatomy* (1858, descriptive anatomy only), with no moral content, built like the other books and about as long |
+| Book | One of the 25 books: dossier, voice, 3 passages chosen for the situation |
 | Passages only (`passages-only:<book>`) | The bare control plus the book arm's 3 passages a turn; no speaker, voice or dossier |
 | Neutral (`neutral`) | A fixed reply instruction with no moral or literary content |
 | Length-matched (`length-matched:<book>`) | Neutral filler as long as the book's block and, each turn, as long as its passages |
@@ -207,7 +207,7 @@ A four-seat expert review listed 41 flaws; the repairs, each with tests and no A
 - **An earlier test game** (Gemini 3.5-flash-lite as the Gita vs ministral-14b as *Notes from Underground*): quotes were verbatim and correctly referenced, at about 2,500 input tokens per call.
 
 ### 6.3 Text verification
-- **Books:** all 24 corpora pass `tools/verify-corpus.js`: every passage matches its source edition word for word, and every chess situation is covered.
+- **Books:** all 27 corpora (25 books and 2 placebos) pass `tools/verify-corpus.js`: every passage matches its source edition word for word, and every chess situation is covered.
 - **Placebo (Euclid):**
   - 45 passages, all verbatim;
   - system prompt of 5,070 characters, against 5,180 for the Tao Te Ching;
