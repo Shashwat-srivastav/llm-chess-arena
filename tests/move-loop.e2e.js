@@ -85,7 +85,7 @@ const { createServer } = require("../server/server");
     const req = mock.requests[before]?.body.messages || [], sysText = (req.find(m => m.role === "system") || {}).content || "", userText = req.filter(m => m.role === "user").map(m => m.content).join("\n");
     check(po.san === "e4" && !po.error, "a passages-only side plays: " + (po.error || po.san));
     check(!/YOU ARE|King James|Bible|HOW YOU SPEAK/.test(sysText) && /RULES YOU KEEP/.test(sysText), "passages-only system prompt has no speaker, voice or book name");
-    check(/PASSAGES FOR THIS TURN/.test(userText) && /\[[^\]]+\] "/.test(userText) && !/HOW YOUR BOOK READS/.test(userText), "passages-only turn carries verbatim passages and no book reading");
+    check(/PASSAGES FOR THIS TURN/.test(sysText) && /\[[^\]]+\] "/.test(sysText) && !/HOW YOUR BOOK READS/.test(sysText + userText) && !/PASSAGES/.test(userText), "passages-only: the turn's verbatim passages are in the system message, none in the user message, and no book reading");
     check(po.supplied?.treatment === "passages_only" && po.supplied?.book === "bible", "the passages event records the treatment and the book");
     const ed = await page.evaluate(() => window.bookGrounding.editionOf("passages-only:bible"));
     check(ed && /King James/.test(ed.translator) && ed.year === 1611 && /^fnv1a32:/.test(ed.textFingerprint), "the edition (translator, year, source, text fingerprint) is available for the run record");

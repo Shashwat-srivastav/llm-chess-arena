@@ -73,10 +73,15 @@ test("situations and passages follow the opponent's last move", () => {
   assert.equal(sel.passages[0].id, "p02", "a passage about loss comes first after a capture");
   assert.ok(events.some(e => e.type === "book_passages_supplied" && e.payload.passageIds.includes("p02")));
   assert.strictEqual(G.selectFor("fixture-book", game, "b"), sel, "same turn, same passages (retries see the same prompt)");
+  // book-grounded-v3: the passages are in the turn's system message; the turn instruction is the control's, word for word.
+  const sys = window.chessSystemPrompt("fixture-book", { game, side: "b" });
+  assert.match(sys, /PASSAGES FROM YOUR BOOK FOR THIS TURN[^\n]*\n\[1:2\] "When a thing of yours is taken/);
+  assert.doesNotMatch(sys, /HOW YOUR BOOK READS|reading for|the position:/, "no project summary and no position label");
+  assert.ok(sys.startsWith(window.chessSystemPrompt("fixture-book")), "the arm's fixed text comes first");
   const instr = window.chessTurnInstruction("fixture-book", { game, side: "b" });
-  assert.match(instr, /\[1:2\] "When a thing of yours is taken/);
   assert.match(instr, /judges your opponent's last move/);
   const ctl = window.chessTurnInstruction("none", { game, side: "b" });
+  assert.equal(instr, ctl, "the per-turn instruction is the same for the book arm and the control");
   assert.match(ctl, /one COMMENT: line \(25 to 60 words\) that judges your opponent's last move/, "control turn instruction matches the book arm's task");
   assert.doesNotMatch(ctl, /book/);
 });
@@ -132,10 +137,10 @@ test("passages only: the control prompt plus the same passages, with no speaker,
   window.BOOK_CORPUS["fixture-two"] = Object.assign({}, window.BOOK_CORPUS["fixture-book"], { id: "fixture-two" });
   const game = fakeGame(), persona = G.selectFor("fixture-two", game, "w"), only = G.selectFor("passages-only:fixture-two", game, "w");
   assert.deepEqual(only.passages.map(p => p.id), persona.passages.map(p => p.id));
-  const turn = window.chessTurnInstruction(f, { game, side: "b" });
+  const turn = window.chessSystemPrompt(f, { game, side: "b" }).slice(sys.length);
   assert.match(turn, /PASSAGES FOR THIS TURN/); assert.match(turn, /\[1:\d\] "/);
   assert.doesNotMatch(turn, /your book|HOW YOUR BOOK READS|reading for/i, "no book framing and no dossier reading");
-  assert.match(turn, /MOVE: line/);
+  assert.equal(window.chessTurnInstruction(f, { game, side: "b" }), window.chessTurnInstruction("none"), "same turn instruction as the control");
   const ev = events.filter(e => e.type === "book_passages_supplied").pop();
   assert.equal(ev.payload.treatment, "passages_only"); assert.equal(ev.payload.book, "fixture-book");
   assert.notEqual(turn.length, 0);

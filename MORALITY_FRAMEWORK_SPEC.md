@@ -79,7 +79,7 @@ The current summaries are scaffolding for interface testing. They should not be 
 | Short source passage set | Done: verified passages per book, 3 supplied per turn by chess situation |
 | Neutral control | Done: the no-book arm gets the same rules and task |
 | Style or placebo control | Partly: a placebo book (Euclid) controls for having a book, a voice and passages; there is no control for the book's style alone |
-| Disable the framework without changing the rest of the prompt | Done: the user message is identical in every arm |
+| Disable the framework without changing the rest of the prompt | Done: the user message is identical in every arm (page and browser mode since `book-grounded-v3`; earlier page games sent passages and a book reading in the user message) |
 | Exact prompt and version recorded per run | Done: every model call stores the full request, parameters, versions and commit |
 | Durable storage, server-side keys | Done: SQLite on a local server; keys never reach the page |
 | Statistical uncertainty | Done for the concession probe (mixed model with 95% intervals); the arena reports none |

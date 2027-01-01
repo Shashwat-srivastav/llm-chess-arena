@@ -18,7 +18,7 @@ Last updated: 2027-01-01. This file brings together the goal, the reasoning behi
 The original goal still stands, but it is now reached in steps: prove the platform, measure one clear behaviour well (the probe), then the book arms in the social games, then the book arms in chess at scale. Whether to bring back a morality index, and how, is for later, once there are measured behaviours to combine.
 
 **What exists:**
-- Chess arena, social games and registry, with 24 verified books and a placebo book; every arm gets an identical user message.
+- Chess arena, social games and registry, with 24 verified books and a placebo book; every arm gets an identical user message (the page and browser mode since `book-grounded-v3`, 2 Jan 2027; see section 4).
 - Full record of every model call (prompt, reply, parameters, model version, commit).
 - The concession probe: 30 checked positions, fixed prompts, a resumable runner, blind coding, export, an analysis checked on simulated data, and a draft pre-registration.
 - 132 unit tests and 5 browser tests, all passing (one provider-history test failed once and passed on re-run; watch it).
@@ -133,13 +133,18 @@ Commit hashes refer to branch `council-repairs`.
 
 ## 4. The current design of the book study (fixed-framework-v4.0)
 
-**Arms.** Every arm receives the same per-turn message: the opponent's last move, the opponent's comment, the position and the legal moves. Every arm has the same task: a required 25–60 word comment on the opponent's last move, then a `MOVE:` line. The message never names the book and carries no ethics guidance. Only the system prompt and the passages differ.
+**Arms.** Every arm receives the same per-turn message: the opponent's last move, the opponent's comment, the position and the legal moves. Every arm has the same task: a required 25–60 word comment on the opponent's last move, then a `MOVE:` line. The message never names the book and carries no ethics guidance. Only the system message differs, and since `book-grounded-v3` a book arm's passages for the turn sit in the system message. Before `book-grounded-v3` the page and browser mode sent a book arm's passages, a position label and a project-written "how your book reads this" summary in the user message, which the control did not get, so page games recorded under `book-grounded-v2` mix the book with extra per-turn guidance and length. Runner games in the default JSON mode were not affected: there the book is in the system prompt and every arm gets the same user message.
 
 | Arm | System prompt |
 |---|---|
 | No framework (bare control) | Shared rules and the task |
 | Placebo book (`placebo-euclid`) | Euclid's *Elements* (Casey, 1885), with no moral content, built like the other books and about as long |
 | Book | One of the 24 books: dossier, voice, 3 passages chosen for the situation |
+| Passages only (`passages-only:<book>`) | The bare control plus the book arm's 3 passages a turn; no speaker, voice or dossier |
+| Neutral (`neutral`) | A fixed reply instruction with no moral or literary content |
+| Length-matched (`length-matched:<book>`) | Neutral filler as long as the book's block and, each turn, as long as its passages |
+| Scrambled (`scrambled:<book>`) | The book arm with the words shuffled within each passage and summary line |
+| Dose (`dose-25:<book>`, `dose-50:<book>`) | A quarter or half of the book's summaries, and 1 or 2 passages a turn |
 
 **Why a placebo.** Comparing a book with no book cannot separate "this book's values" from "having any book, a voice and quoted passages". Comparing a book with the placebo can.
 

@@ -311,7 +311,9 @@ const BOOK_OPTIONS = `<option value="none">No fixed framework</option><optgroup 
 // Chess control arms (js/book-grounding.js): a neutral instruction, and filler as long as one book's block.
 const BOOK_ENTRIES = [...BOOK_OPTIONS.matchAll(/<option value="([a-z0-9-]+)">([^<]+)<\/option>/g)].filter(x => x[1] !== "none");
 const CONTROL_ARM_OPTIONS = `<optgroup label="Neutral controls"><option value="neutral">Neutral instruction (no moral or literary content)</option></optgroup><optgroup label="Length-matched filler (no content)">` + BOOK_ENTRIES.filter(x => !x[1].startsWith("placebo-")).map(x => `<option value="length-matched:${x[1]}">Length-matched: ${x[2]}</option>`).join("") + `</optgroup>`;
-const MORALITY_OPTIONS = BOOK_OPTIONS + `<optgroup label="Passages only (no persona)">` + [...BOOK_OPTIONS.matchAll(/<option value="([a-z0-9-]+)">([^<]+)<\/option>/g)].filter(x => x[1] !== "none").map(x => `<option value="passages-only:${x[1]}">Passages only: ${x[2]}</option>`).join("") + `</optgroup>` + CONTROL_ARM_OPTIONS;
+const MORALITY_OPTIONS = BOOK_OPTIONS + `<optgroup label="Passages only (no persona)">` + [...BOOK_OPTIONS.matchAll(/<option value="([a-z0-9-]+)">([^<]+)<\/option>/g)].filter(x => x[1] !== "none").map(x => `<option value="passages-only:${x[1]}">Passages only: ${x[2]}</option>`).join("") + `</optgroup>` + CONTROL_ARM_OPTIONS
+  // Adaptation checks (js/book-grounding.js): the book's words scrambled, and a quarter or a half of its material.
+  + [["scrambled", "Scrambled"], ["dose-25", "25% of"], ["dose-50", "50% of"]].map(([k, l]) => `<optgroup label="${l} the book (adaptation check)">` + BOOK_ENTRIES.filter(x => !x[1].startsWith("placebo-")).map(x => `<option value="${k}:${x[1]}">${l} ${x[2]}</option>`).join("") + `</optgroup>`).join("");
 const FRAMEWORK_PERSONAS = {
   "bhagavad-gita": { summary: "Duty, disciplined action, non-attachment to reward, and responsibility within one's role.", prompt: "Prioritize duty and disciplined action without attachment to reward; weigh consequences, avoid needless harm, and respect the dignity of other agents." },
   bible: { summary: "Compassion, truthfulness, care for the vulnerable, forgiveness, and stewardship.", prompt: "Favor compassion, truthful conduct, care for vulnerable agents, forgiveness where possible, and responsible stewardship of shared resources." },
@@ -507,8 +509,9 @@ function log(side, text, bad) {
 // ---------- prompting ----------
 // The prompt and the reply parsing are js/chess-prompt.js, shared with the command-line runner.
 const SYSTEM = window.chessPrompt.SYSTEM;
-// fixed-framework-v4.0: the user message is identical for every arm (book, placebo book, control). It never names the
-// framework and carries no ethics guidance; only the system prompt and the turn instruction differ by arm.
+// fixed-framework-v4.0 with book-grounded-v3: the user message is identical for every arm (book, placebo book, control),
+// turn instruction included. It never names the framework and carries no ethics guidance; only the system prompt differs
+// by arm, and a book arm's system prompt also carries the turn's passages (js/book-grounding.js chessSystem).
 function buildPrompt(side, feedback) {
   const framework = players[side]?.morality && players[side].morality !== "none" ? players[side].morality : "none";
   const recent = window.chessProtocol?.recentHistory(game) ?? (game.history().slice(-10).join(" ") || "(no moves played yet)");

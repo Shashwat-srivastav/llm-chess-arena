@@ -2,6 +2,8 @@
 // Chess control arms "neutral" and "length-matched:<book>" (js/book-grounding.js), and proof that no existing arm's text
 // changed: tests/fixtures/arm-prompts-baseline.json holds the SHA-256 of every existing arm's prompts, taken from the
 // code as it was before these arms were added. Regenerate it (UPDATE_BASELINE=1) only when a prompt is changed on purpose.
+// book-grounded-v3 changed every chess| prompt on purpose (the turn's passages moved into the system message); the
+// council-piece|, council-model| and social| prompts were checked unchanged when the baseline was regenerated.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -34,14 +36,14 @@ const AGENT = { id: "W-P-e2", side: "w", type: "p", persona: { name: "Name", tem
 function existingArmPrompts() {
   const out = {}, books = frameworkIds();
   const add = (key, text) => { out[key] = sha(text); };
-  add("chess|none", page().chessSystemPrompt("none") + "\n" + page().chessTurnInstruction("none"));
+  add("chess|none", page().chessSystemPrompt("none", { game: startGame(), side: "w" }) + "\n" + page().chessTurnInstruction("none"));
   add("council-piece|none", C.systemPrompt(AGENT, loadCouncilBook("none").block));
   add("council-model|none", C.modelSystem("w", loadCouncilBook("none").block));
   for (const id of books) {
     // A new page per book: passage choice remembers what the page already served.
     for (const f of [id, `passages-only:${id}`]) {
       const p = page();
-      add(`chess|${f}`, p.chessSystemPrompt(f) + "\n" + p.chessTurnInstruction(f, { game: startGame(), side: "w" }));
+      add(`chess|${f}`, p.chessSystemPrompt(f, { game: startGame(), side: "w" }) + "\n" + p.chessTurnInstruction(f, { game: startGame(), side: "w" }));
     }
     const council = loadCouncilBook(id).block;
     add(`council-piece|${id}`, C.systemPrompt(AGENT, council));
@@ -149,4 +151,42 @@ test("page: selectors and tournament entries offer the control arms", () => {
   assert.ok(!options.some(v => /passages-only:(neutral|length)/.test(v)));
   assert.match(html, /js\/filler-text\.js"><\/script>\s*<script src="js\/book-grounding\.js"/);
   assert.match(read("js/chess-protocol.js"), /class="t-morality"[^>]*>\$\{MORALITY_OPTIONS\}/);
+});
+
+// book-grounded-v3: the per-turn user message is the same for every arm; only the system message differs.
+const realGame = () => { const { Chess } = require("../js/chess.js"); const g = new Chess(); for (const m of ["e4", "e5", "Nf3", "Nc6", "Bb5", "a6", "Bxc6"]) g.move(m); return g; };
+test("every arm gets the same per-turn instruction, and the length-matched arm is length-matched each turn", () => {
+  const p = page(), G = p.bookGrounding, game = realGame(), side = "b", ctx = { game, side };
+  const arms = ["none", "neutral"];
+  for (const id of frameworkIds()) arms.push(id, `passages-only:${id}`, `scrambled:${id}`, `dose-25:${id}`, `dose-50:${id}`, ...(id.startsWith("placebo-") ? [] : [`length-matched:${id}`]));
+  const none = p.chessTurnInstruction("none", ctx);
+  for (const f of arms) assert.equal(p.chessTurnInstruction(f, ctx), none, f);
+  for (const id of frameworkIds().filter(x => !x.startsWith("placebo-"))) {
+    const q = page(), f = `length-matched:${id}`;
+    const book = wordCount(q.chessSystemPrompt(id, ctx)) - wordCount(q.chessSystemPrompt(id));
+    const filler = wordCount(q.chessSystemPrompt(f, ctx)) - wordCount(q.chessSystemPrompt(f));
+    assert.ok(book > 20, id);
+    assert.equal(filler, book, `${f}: this turn's filler is as long as the book's passages`);
+    assert.doesNotMatch(q.chessSystemPrompt(f, ctx), /YOU ARE|PASSAGES|[Yy]our book/);
+  }
+  assert.equal(p.chessSystemPrompt("none", ctx), p.chessSystemPrompt("none"), "the control gets nothing per turn");
+});
+
+test("scrambled and dose arms: same words without the meaning, and a share of the material", () => {
+  const p = page(), G = p.bookGrounding, id = "tao-te-ching", game = realGame();
+  const full = G.corpus(id), sc = G.corpus(`scrambled:${id}`);
+  assert.equal(G.treatmentOf(`scrambled:${id}`), "scrambled"); assert.equal(G.treatmentOf(`dose-25:${id}`), "dose");
+  assert.equal(G.bookId(`scrambled:${id}`), id); assert.equal(G.bookId(`dose-50:${id}`), id);
+  const bag = t => String(t).split(/\s+/).filter(Boolean).sort().join(" ");
+  full.passages.forEach((x, i) => assert.equal(bag(sc.passages[i].text), bag(x.text), x.id));
+  assert.ok(sc.passages.filter((x, i) => x.text !== full.passages[i].text).length > full.passages.length * 0.8, "most passages change order");
+  assert.equal(G.corpus(`scrambled:${id}`), sc, "cached");
+  assert.equal(G.scrambleWords("a b c d e f g", "k"), G.scrambleWords("a b c d e f g", "k"), "deterministic");
+  for (const [f, n] of [[`dose-25:${id}`, 1], [`dose-50:${id}`, 2], [id, 3]]) assert.equal(G.selectFor(f, game, "b").passages.length, n, f);
+  const w = f => wordCount(G.systemBlock(f));
+  assert.ok(w(`dose-25:${id}`) < w(`dose-50:${id}`) && w(`dose-50:${id}`) < w(id));
+  assert.equal(G.editionOf(`dose-25:${id}`).dose, 25);
+  assert.notEqual(G.editionOf(`scrambled:${id}`).textFingerprint, G.editionOf(id).textFingerprint);
+  assert.ok(loadCouncilBook(`scrambled:${id}`).block.includes("EVERY MEMBER OF YOUR SIDE'S COUNCIL"), "council mode accepts the arm");
+  assert.notEqual(loadCouncilBook(`scrambled:${id}`).blockSha256, loadCouncilBook(id).blockSha256);
 });

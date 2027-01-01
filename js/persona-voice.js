@@ -45,11 +45,12 @@
   // Book grounding (js/book-grounding.js) takes over whenever the book's corpus has loaded. The chess prompts keep the
   // summary persona as a fallback (the game loop stops before using it); experiments have none.
   const grounding = () => window.bookGrounding || null;
-  function chessSystemPrompt(framework) {
-    const grounded = grounding()?.chessSystem(framework);
+  // ctx {game, side}: the system message for that turn, with the turn's passages (book-grounded-v3).
+  function chessSystemPrompt(framework, ctx) {
+    const grounded = grounding()?.chessSystem(framework, ctx);
     if (grounded) return grounded;
     // A passages-only arm has no fallback: without its passages it would be a different treatment under the same name.
-    if (grounding()?.treatmentOf?.(framework) === "passages_only") throw new Error(`The passages for "${framework}" could not be loaded.`);
+    if (["passages_only", "scrambled", "dose"].includes(grounding()?.treatmentOf?.(framework))) throw new Error(`The passages for "${framework}" could not be loaded.`);
     // Nor has a control arm: the plain control prompt without its block would be the "none" arm under another name.
     if (grounding()?.isControlArm?.(framework)) throw new Error(`The book for "${framework}" could not be loaded.`);
     const block = frameworkVoiceBlock(framework);

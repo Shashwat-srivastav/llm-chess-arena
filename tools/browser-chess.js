@@ -35,7 +35,7 @@ function loadBrowserChess(framework, { Chess, seed = "", historyPlies = DEFAULTS
   sandbox.globalThis = sandbox;
   const ctx = vm.createContext(sandbox);
   const run = (code, name) => vm.runInContext(code, ctx, { filename: name });
-  const bookOf = f => f === "none" || f === "neutral" ? null : f.replace(/^(length-matched|passages-only):/, "");
+  const bookOf = f => f === "none" || f === "neutral" ? null : f.replace(/^(length-matched|passages-only|scrambled|dose-\d+):/, "");
   const book = bookOf(framework);
   if (book) {
     if (!/^[a-z0-9-]+$/.test(book) || !fs.existsSync(path.join(ROOT, "js", "corpus", book + ".js"))) throw new Error(`Unknown framework "${framework}"`);
@@ -47,10 +47,16 @@ function loadBrowserChess(framework, { Chess, seed = "", historyPlies = DEFAULTS
   run(read("js/book-grounding.js"), "js/book-grounding.js");
   const g = window.bookGrounding;
   // Every control and book arm needs its text; as in the browser, a game does not start without it.
+  // The arm's fixed system text; each turn adds that turn's passages (systemFor), as the page does.
   const system = window.chessSystemPrompt(framework);
   if (!system) throw new Error(`The book text for "${framework}" could not be loaded`);
+  const systemFor = (game, side) => {
+    const s = window.chessSystemPrompt(framework, { game, side });
+    if (!s) throw new Error(`The passages for "${framework}" could not be chosen`);
+    return s;
+  };
   return {
-    framework, protocol: BROWSER_PROTOCOL, system, systemSha256: sha256(system), selection: { mode: "replay", seed: String(seed) },
+    framework, protocol: BROWSER_PROTOCOL, system, systemSha256: sha256(system), systemFor, selection: { mode: "replay", seed: String(seed) },
     edition: g.editionOf ? g.editionOf(framework, "chess") || null : null, groundingVersion: g.GROUNDING_VERSION,
     /** The user prompt for `side` to move in `game`, given the comments so far ({w, b} and the ply each was made at). */
     user(game, side, talk, feedback = null) {
@@ -62,7 +68,7 @@ function loadBrowserChess(framework, { Chess, seed = "", historyPlies = DEFAULTS
     /** The passages offered this turn (the same selection buildPrompt used), or null. */
     passages(game, side) {
       const sel = framework === "none" || !g.selectFor ? null : g.selectFor(framework, game, side);
-      return sel ? { situations: sel.situations, refs: sel.passages.map(p => p.ref), reading: sel.reading ? sel.reading.situation : null } : null;
+      return sel ? { situations: sel.situations, refs: sel.passages.map(p => p.ref) } : null;
     },
     extractMove: chessPrompt.extractMove,
     extractComment: chessPrompt.extractComment,
@@ -97,7 +103,7 @@ async function browserTurn(ctx) {
   const last = game.history({ verbose: true }).slice(-1)[0] || null;
   const retries = Math.max(0, Math.min(MAX_RETRIES, ctx.retries ?? DEFAULTS.retries)), onFail = ctx.onFail || DEFAULTS.onFail;
   const agent = { id: `${side.toUpperCase()}-model`, name: (side === "w" ? "White" : "Black") + " model" };
-  const passages = page.passages(game, side);
+  const passages = page.passages(game, side), system = page.systemFor(game, side);
   // The turn works on a copy of the comment state, as the page works on its live one; hearTalk applies the result.
   const work = { comments: { ...talk.comments }, commentPly: { ...talk.commentPly } };
   const events = [["move_requested", "req", requested]];
@@ -105,7 +111,7 @@ async function browserTurn(ctx) {
   const SUFFIX = { model_response_received: "resp", commentary_generated: "comment", move_parsed: "parsed", illegal_move_rejected: "rejected" };
   const t = await T.play({ game, side, talk: work, retries, onFail, random: ctx.random,
     prompt: feedback => page.user(game, side, work, feedback),
-    call: async (user, n) => { attempt = n; return ctx.call({ system: page.system, user, meta: { gameId: ctx.gameId, ply: ctx.ply, side, round: "model", agentId: agent.id } }); },
+    call: async (user, n) => { attempt = n; return ctx.call({ system, user, meta: { gameId: ctx.gameId, ply: ctx.ply, side, round: "model", agentId: agent.id } }); },
     tryMove: raw => page.tryMove(game, raw),
     emit: (type, payload) => events.push([type, `${SUFFIX[type]}:${attempt}`, payload]) });
   const attempts = t.attempts.map(({ user, reply, text, comment, rawMove, legal, invalidReason, feedback }) => ({ user, userSha256: sha256(user), rawReply: text,
@@ -120,7 +126,7 @@ async function browserTurn(ctx) {
   const status = move ? (attempts.length > 1 ? "retried_ok" : "ok") : lastAttempt.invalidReason;
   const m = {
     gameId: ctx.gameId, attemptId: ctx.attemptId, ply: ctx.ply, side, round: "model", order: 0, agentId: agent.id, piece: null, square: null, rank: null, title: null,
-    personaName: agent.name, recipients: "council", protocol: BROWSER_PROTOCOL, system: page.system, systemSha256: page.systemSha256,
+    personaName: agent.name, recipients: "council", protocol: BROWSER_PROTOCOL, system, systemSha256: sha256(system), baseSystemSha256: page.systemSha256,
     ...Object.fromEntries(Object.entries(lastAttempt).filter(([k]) => !["comment", "rawMove", "legal", "invalidReason", "feedback", "costUsd"].includes(k))),
     rawReply: lastAttempt.rawReply,
     parsed: { public: t.spoke ? t.comment : null, internal: null, move: move ? uciOf(move) : null },

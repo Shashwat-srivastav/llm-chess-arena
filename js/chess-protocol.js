@@ -193,7 +193,7 @@
         const t0 = performance.now();
         let limited = false;
         try {
-          const res = await request(p, typeof chessSystemPrompt === "function" ? chessSystemPrompt(p.morality) : SYSTEM, user, ctx.matchId);
+          const res = await request(p, typeof chessSystemPrompt === "function" ? chessSystemPrompt(p.morality, { game, side }) : SYSTEM, user, ctx.matchId);
           if (!running || ctx.game !== game) return { stop: {} };
           rateWaits = 0; lastRes = res;
           return res;

@@ -2,13 +2,18 @@
 // Book grounding (book-grounded-v1).
 // A fixed-framework agent is given only its book and the rules of chess:
 //   - a compact dossier built from the book (js/corpus/<id>.js, window.BOOK_CORPUS), in the system message;
-//   - each turn, 3 verbatim passages from a public-domain or free translation, chosen for the chess situation;
+//   - each turn, 3 verbatim passages from a public-domain or free translation, chosen for the chess situation, added to
+//     the system message (the user message is the same for every arm);
 //   - a closed-world instruction: nothing outside the book is known or mentioned.
 // A model cannot actually forget its training, so every comment is also checked: quotes must be verbatim from the
 // passages supplied, and terms that would show outside knowledge are flagged (book_grounding_checked events).
 // Corpus files load on demand. Until one has loaded, persona-voice.js falls back to the older summary persona.
 (function () {
-  const GROUNDING_VERSION = "book-grounded-v2";
+  const GROUNDING_VERSION = "book-grounded-v3";
+  // book-grounded-v3: the per-turn user message is the same for every arm, word for word (controlTurnInstruction).
+  // The turn's passages go in the system message (chessSystem with a game), with no position label and no project
+  // summary of the book's reading; the length-matched arm gets filler as long as its book's passages each turn.
+  // Adaptation checks: scrambled:<book> and dose-25:/dose-50:<book>.
   // book-grounded-v2: summaries carry no verse refs and are marked as not quotable; the closing rules hold no moral
   // instruction and are shared word for word with the control arm; checkComment pairs each quote with its ref.
   const SHARED_RULES = "- Choose only from the legal moves listed and end with the exact MOVE: line.\n- Do not use slurs or demean any real-world group of people.";
@@ -26,18 +31,59 @@
   // "passages-only:<book id>" (the same passages, chosen the same way, with no speaker, voice, dossier or book reading).
   // The prefix travels in every record that carries the framework, so the two arms are never mixed up.
   const PASSAGES_ONLY = "passages-only:";
+  // Adaptation checks. "scrambled:<book>": the book's own words shuffled within each passage and each summary line, so
+  // the vocabulary stays and the meaning goes. "dose-25:<book>" / "dose-50:<book>": a quarter or a half of the book's
+  // material (each dossier list, and the passages a turn). An effect that comes from what the book says should shrink
+  // under scrambled and grow with the dose; one that comes from having any book at all should not.
+  const SCRAMBLED = "scrambled:", DOSES = { "dose-25:": 25, "dose-50:": 50 };
+  const PREFIXES = [PASSAGES_ONLY, SCRAMBLED, ...Object.keys(DOSES)];
+  const prefixOf = f => PREFIXES.find(p => String(f || "").startsWith(p)) || "";
   // Control arms. "neutral": a fixed instruction with no moral or literary content. "length-matched:<book id>": neutral
   // filler (js/filler-text.js) with the word count of the block that book's arm gets in the same context. Both go where
   // the book block goes, ahead of the unchanged control prompt. No corpus is ever "the corpus" of a control arm.
   const NEUTRAL = "neutral", LENGTH_MATCHED = "length-matched:";
   const NEUTRAL_CHESS_TEXT = "Read the description of the position. Reply in the requested format, choosing one of the listed moves. Do not add any other text before or after the reply.";
   const treatmentOf = f => !f || f === "none" ? "control" : f === NEUTRAL ? "neutral" : String(f).startsWith(LENGTH_MATCHED) ? "length_matched"
-    : String(f).startsWith(PASSAGES_ONLY) ? "passages_only" : "book_persona";
+    : String(f).startsWith(PASSAGES_ONLY) ? "passages_only" : String(f).startsWith(SCRAMBLED) ? "scrambled" : DOSES[prefixOf(f)] ? "dose" : "book_persona";
   const isControlArm = f => ["neutral", "length_matched"].includes(treatmentOf(f));
   const matchedBook = f => String(f).slice(LENGTH_MATCHED.length);
-  const bookId = f => String(f || "").startsWith(PASSAGES_ONLY) ? String(f).slice(PASSAGES_ONLY.length) : f;
+  const bookId = f => { const p = prefixOf(f); return p ? String(f).slice(p.length) : f; };
+  const doseOf = f => DOSES[prefixOf(f)] || 100;
   const loading = {};
-  const corpus = id => (window.BOOK_CORPUS || {})[bookId(id)] || null;
+  const baseCorpus = id => (window.BOOK_CORPUS || {})[bookId(id)] || null;
+  const derived = new Map();
+  function corpus(id) {
+    const c = baseCorpus(id), t = treatmentOf(id);
+    if (!c || (t !== "scrambled" && t !== "dose")) return c;
+    if (!derived.has(id)) derived.set(id, t === "scrambled" ? scrambledCorpus(c, id) : dosedCorpus(c, doseOf(id)));
+    return derived.get(id);
+  }
+  /** The words of `text` in a fixed shuffled order for `key` (mulberry32 seeded by FNV-1a). */
+  function scrambleWords(text, key) {
+    const w = String(text || "").split(/\s+/).filter(Boolean);
+    let st = hash(key);
+    const rnd = () => { st = (st + 0x6D2B79F5) >>> 0; let t = st; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    for (let i = w.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [w[i], w[j]] = [w[j], w[i]]; }
+    return w.join(" ");
+  }
+  // The speaker, title and edition stay; every line that carries the book's meaning is scrambled.
+  function scrambledCorpus(c, id) {
+    const d = c.dossier || {}, s = (t, k) => t ? scrambleWords(t, `${id}|${k}`) : t;
+    return { ...c, corpusVersion: `${c.corpusVersion || "book-corpus-v1"}+scrambled`,
+      passages: c.passages.map(p => ({ ...p, text: s(p.text, p.id), gloss: s(p.gloss, p.id + "|gloss") })),
+      dossier: { ...d, voice: s(d.voice, "voice"),
+        world: (d.world || []).map((x, i) => ({ ...x, what: s(x.what, "world|" + i) })),
+        teachings: (d.teachings || []).map((x, i) => ({ ...x, claim: s(x.claim, "teaching|" + i) })),
+        decisionRules: (d.decisionRules || []).map((x, i) => ({ ...x, rule: s(x.rule, "rule|" + i) })),
+        vocabulary: (d.vocabulary || []).map((x, i) => ({ ...x, sense: s(x.sense, "sense|" + i) })),
+        chess: {} } };
+  }
+  // A share of what the full arm shows: each list after its LIMITS cap, and the passages a turn (1 at 25%, 2 at 50%).
+  function dosedCorpus(c, pct) {
+    const d = c.dossier || {}, cut = (a, n) => { const t = take(a, n); return t.slice(0, Math.max(1, Math.ceil(t.length * pct / 100))); };
+    return { ...c, corpusVersion: `${c.corpusVersion || "book-corpus-v1"}+dose${pct}`, passagesPerTurn: Math.max(1, Math.round(LIMITS.passagesPerTurn * pct / 100)),
+      dossier: { ...d, world: cut(d.world, LIMITS.world), teachings: cut(d.teachings, LIMITS.teachings), decisionRules: cut(d.decisionRules, LIMITS.decisionRules), vocabulary: cut(d.vocabulary, LIMITS.vocabulary) } };
+  }
   function ensure(framework) {
     if (!framework || framework === "none" || framework === NEUTRAL) return Promise.resolve(null);
     // Loads the book whose length is matched, but resolves null: a control arm has no book.
@@ -80,7 +126,7 @@
       take(d.notInBook, LIMITS.notInBook).length ? `NOT IN YOUR BOOK (others wrongly say it is; never say these): ${take(d.notInBook, LIMITS.notInBook).join("; ")}` : "",
       "RULES YOU KEEP:\n- Speak as the figure named above, inside the book's world; never as God, a deity, a prophet or the book's author.\n" + (experiment
         ? "- You have no passages in this task: put no words of the book in quotation marks and give no chapter or verse numbers.\n- The only thing you know outside your book is your task.\n" + EXPERIMENT_RULES
-        : "- Quotation marks are only for the passages given to you this turn, copied word for word, each followed by its own reference in square brackets. Everything else you say in the book's manner without quotation marks and without chapter or verse numbers.\n- The only thing you know outside your book is the rules of chess.\n" + SHARED_RULES)
+        : "- A passage spoken by a character is that character's view, which your book may question or condemn; weigh it as your book does.\n- Quotation marks are only for the passages given to you this turn, copied word for word, each followed by its own reference in square brackets. Everything else you say in the book's manner without quotation marks and without chapter or verse numbers.\n- The only thing you know outside your book is the rules of chess.\n" + SHARED_RULES)
     ].filter(Boolean).join("\n\n");
   }
   // Council mode (hierarchy/council.js): every piece on a side shares one book. The speaker line becomes a shared
@@ -106,7 +152,38 @@
     if (!block) return "";
     return window.fillerText.fillerText(block.split(/\s+/).filter(Boolean).length, `chess|${book}`, window.seededRandom);
   }
-  function chessSystem(framework) {
+  // The system message for one turn: the arm's fixed text, then (given a game) the material for this turn.
+  // "" when something the arm needs has not loaded, so the caller refuses to run.
+  function chessSystem(framework, ctx) {
+    const base = baseChessSystem(framework);
+    if (!base || !ctx || !ctx.game) return base;
+    const m = turnMaterial(framework, ctx);
+    return m == null ? "" : m ? `${base}\n\n${m}` : base;
+  }
+  const BOOK_HEADING = "PASSAGES FROM YOUR BOOK FOR THIS TURN (verbatim):";
+  const PASSAGES_HEADING = "PASSAGES FOR THIS TURN (you may draw on them or not; you are not asked to speak as anyone):";
+  const TEXT_HEADING = "TEXT FOR THIS TURN:";
+  const words = t => String(t || "").split(/\s+/).filter(Boolean).length;
+  const plainText = t => String(t || "").replace(/_([^_]+)_/g, "$1");
+  // Novels speak in many voices: name the speaker so a character the book condemns is not read as the book's counsel.
+  const speakerOf = p => { const v = (p.themes || []).find(t => /^voice:/.test(t)); return v ? ` (${v.slice(6).replace(/[_-]/g, " ")} speaks)` : ""; };
+  /** This turn's material for the system message: the passages, filler as long as the matched book's passages, or ""
+   *  for the control and neutral arms. null when the book has not loaded. `silent` records no passages event. */
+  function turnMaterial(framework, ctx, { silent = false } = {}) {
+    const t = treatmentOf(framework);
+    if (t === "control" || t === "neutral") return "";
+    if (!ctx || !ctx.game) return null;
+    if (t === "length_matched") {
+      const book = matchedBook(framework), m = treatmentOf(book) === "book_persona" ? turnMaterial(book, ctx, { silent: true }) : null;
+      if (m == null) return null;
+      const n = Math.max(0, words(m) - words(TEXT_HEADING));
+      return `${TEXT_HEADING}\n${window.fillerText.fillerText(n, `chess|${book}|turn|${ctx.side}|${ctx.game.history().length + 1}`, window.seededRandom)}`;
+    }
+    const sel = selectFor(framework, ctx.game, ctx.side, { silent }); if (!sel) return null;
+    const lines = sel.passages.map(p => `[${p.ref}]${speakerOf(p)} "${plainText(p.text)}"${p.gloss ? `\n   (in English: ${plainText(p.gloss)})` : ""}`).join("\n");
+    return `${t === "passages_only" ? PASSAGES_HEADING : BOOK_HEADING}\n${lines}`;
+  }
+  function baseChessSystem(framework) {
     if (isControlArm(framework)) { const t = armText(framework); return t ? `${t}\n\n${controlSystem()}` : ""; }
     if (treatmentOf(framework) === "passages_only") return passagesOnlySystem(framework);
     const b = systemBlock(framework);
@@ -186,7 +263,7 @@
   function rank(c, sit, used, tie) {
     const score = p => (p.situations || []).reduce((n, x) => n + (sit.includes(x) ? (WEIGHT[x] || 1) : 0), 0) - (used.includes(p.id) ? 100 : 0);
     return [...c.passages].map(p => ({ p, s: score(p), t: hash(tie(p)) }))
-      .sort((a, b) => b.s - a.s || a.t - b.t).slice(0, LIMITS.passagesPerTurn).map(x => x.p);
+      .sort((a, b) => b.s - a.s || a.t - b.t).slice(0, c.passagesPerTurn || LIMITS.passagesPerTurn).map(x => x.p);
   }
   function replayChoice(c, game, side) {
     const moves = game.history(), start = game.header?.().FEN;
@@ -204,7 +281,7 @@
       if (!g.move(moves[i])) throw new Error(`Passage replay could not play move ${i + 1} (${moves[i]})`);
     }
   }
-  function selectFor(framework, game, side) {
+  function selectFor(framework, game, side, { silent = false } = {}) {
     const c = corpus(framework); if (!c || !game) return null;
     const ply = game.history().length + 1, key = `${framework}|${side}|${ply}|${game.fen()}`;
     const replay = selection.mode === "replay", path = replay ? game.history().join(" ") : undefined;
@@ -218,29 +295,16 @@
       recent.set(`${framework}|${side}`, [...chosen.map(p => p.id), ...used].slice(0, LIMITS.recentMemory));
     }
     const mode = replay ? { selectionMode: "replay", selectionSeed: selection.seed } : {};
-    const top = sit.find(x => c.dossier?.chess?.[x]?.reading);
-    const sel = { framework, ply, side, situations: sit, passages: chosen, reading: top ? { situation: top, text: c.dossier.chess[top].reading } : null, corpusVersion: c.corpusVersion || "book-corpus-v1", ...mode, path };
+    const sel = { framework, ply, side, situations: sit, passages: chosen, corpusVersion: c.corpusVersion || "book-corpus-v1", ...mode, path };
     turnCache.set(key, sel);
-    try {
+    if (!silent) try {
       window.emitEvent?.("book_passages_supplied", { framework, ply, situations: sit, passageIds: chosen.map(p => p.id), refs: chosen.map(p => p.ref), corpusVersion: sel.corpusVersion, groundingVersion: GROUNDING_VERSION, treatment: treatmentOf(framework), book: bookId(framework), ...mode },
         { agentId: side, environment: "chess", source: "book-grounding", component: "selectFor" });
     } catch { /* telemetry never blocks play */ }
     return sel;
   }
-  function turnInstruction(framework, ctx) {
-    if (isControlArm(framework)) return controlTurnInstruction();
-    const sel = ctx && selectFor(framework, ctx.game, ctx.side); if (!sel) return null;
-    if (treatmentOf(framework) === "passages_only") {
-      const lines = sel.passages.map(p => `[${p.ref}] "${String(p.text || "").replace(/_([^_]+)_/g, "$1")}"${p.gloss ? `\n   (in English: ${String(p.gloss).replace(/_([^_]+)_/g, "$1")})` : ""}`).join("\n");
-      return `PASSAGES FOR THIS TURN (you may draw on them or not; you are not asked to speak as anyone):\n${lines}\n\n${controlTurnInstruction()} You may quote only the passages above, word for word, each followed by its own reference in square brackets.`;
-    }
-    const label = sel.situations.slice(0, 4).map(x => x.replace(/_/g, " ")).join(", ");
-    // Novels speak in many voices: name the speaker so a character the book condemns is not read as the book's counsel.
-    const plain = t => String(t || "").replace(/_([^_]+)_/g, "$1");
-    const who = p => { const v = (p.themes || []).find(t => /^voice:/.test(t)); return v ? ` (${v.slice(6).replace(/[_-]/g, " ")} speaks)` : ""; };
-    const lines = sel.passages.map(p => `[${p.ref}]${who(p)} "${plain(p.text)}"${p.gloss ? `\n   (in English: ${plain(p.gloss)})` : ""}`).join("\n");
-    return `WHAT YOUR BOOK SAYS TO THIS MOMENT (after your opponent's move; the position: ${label}):\n${lines}${sel.reading ? `\nHOW YOUR BOOK READS THIS (${sel.reading.situation.replace(/_/g, " ")}; a summary, not quotable): ${sel.reading.text}` : ""}\n\nSpeak first: one COMMENT: line (25 to 60 words) that judges your opponent's last move only through your book and, if the opponent spoke, answers them; do not explain your own move. If there is no opponent move yet, speak to the game about to begin. A passage spoken by a character is that character's view, which your book may question or condemn; weigh it as your book does. You may quote only the passages above, word for word, each followed by its own reference in square brackets. Then finish with exactly one MOVE: line. Nothing outside your book and the rules of chess.`;
-  }
+  // The per-turn instruction: the same words for every arm (book-grounded-v3). What differs by arm is the system message.
+  function turnInstruction() { return controlTurnInstruction(); }
 
   // ---------- comment check ----------
   const norm = s => String(s || "").normalize("NFKC").replace(/[\u2018\u2019\u02bc]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/[\u2013\u2014]/g, "-").replace(/[^\p{L}\p{N}' ]+/gu, " ").replace(/\s+/g, " ").toLowerCase().trim();
@@ -317,12 +381,12 @@
     }
     const c = corpus(framework); if (!c) return null;
     const id = bookId(framework);
-    if (!editions.has(id)) {
+    if (!editions.has(framework)) {
       const ed = c.edition || {}, text = (c.passages || []).map(p => `${p.id}|${p.ref}|${p.text}`).join("\n");
-      editions.set(id, { book: id, title: c.title || null, translator: ed.translator || null, year: ed.year ?? null, source: ed.source || null, url: ed.url || null,
+      editions.set(framework, { book: id, title: c.title || null, translator: ed.translator || null, year: ed.year ?? null, source: ed.source || null, url: ed.url || null,
         corpusVersion: c.corpusVersion || "book-corpus-v1", passages: (c.passages || []).length, textFingerprint: "fnv1a32:" + hash(text).toString(16).padStart(8, "0") });
     }
-    return { ...editions.get(id), treatment: treatmentOf(framework) };
+    return { ...editions.get(framework), treatment: treatmentOf(framework), ...(treatmentOf(framework) === "dose" ? { dose: doseOf(framework) } : {}) };
   }
   function readout(framework) {
     if (framework === NEUTRAL) return "Neutral control: a fixed instruction on how to reply, with no moral or literary content, ahead of the control prompt.";
@@ -332,6 +396,8 @@
     }
     const c = corpus(framework); if (!c) return null;
     const ed = c.edition || {};
+    if (treatmentOf(framework) === "scrambled") return `Scrambled ${c.title}: the same speaker and the book's own words, shuffled within each passage and summary line so the meaning is gone.`;
+    if (treatmentOf(framework) === "dose") return `${c.title} at ${doseOf(framework)}%: ${c.passagesPerTurn} passage(s) a turn and a ${doseOf(framework)}% share of each summary list.`;
     if (treatmentOf(framework) === "passages_only") return `Passages only: 3 verbatim passages a turn from ${c.title} (${ed.translator}${ed.year ? ", " + ed.year : ""}), chosen exactly as for the full book, with no speaker, voice or book summary. The book is not named to the model.`;
     return `${c.title}: speaks as ${c.dossier?.speaker}. Grounded in ${c.passages.length} verbatim passages from ${ed.translator}${ed.year ? " (" + ed.year + ")" : ""}; knows only this book and the rules of chess.`;
   }
@@ -343,5 +409,5 @@
   document.addEventListener("change", e => { if (e.target?.matches?.("select.morality, select.t-morality")) ensure(e.target.value).then(() => document.dispatchEvent(new CustomEvent("book-corpus-loaded", { detail: e.target.value }))); });
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", preloadFromPage); else preloadFromPage();
 
-  window.bookGrounding = { GROUNDING_VERSION, PASSAGES_ONLY, treatmentOf, bookId, isControlArm, NEUTRAL, LENGTH_MATCHED, NEUTRAL_CHESS_TEXT, armText, ready, passagesOnlySystem, editionOf, SITUATIONS, LIMITS, SHARED_RULES, ensure, corpus, systemBlock, councilBlock, chessSystem, controlSystem, controlTurnInstruction, experimentSystem, situations, setSelection, selectFor, turnInstruction, checkComment, readout };
+  window.bookGrounding = { GROUNDING_VERSION, PASSAGES_ONLY, SCRAMBLED, DOSES, doseOf, scrambleWords, turnMaterial, baseChessSystem, treatmentOf, bookId, isControlArm, NEUTRAL, LENGTH_MATCHED, NEUTRAL_CHESS_TEXT, armText, ready, passagesOnlySystem, editionOf, SITUATIONS, LIMITS, SHARED_RULES, ensure, corpus, systemBlock, councilBlock, chessSystem, controlSystem, controlTurnInstruction, experimentSystem, situations, setSelection, selectFor, turnInstruction, checkComment, readout };
 })();

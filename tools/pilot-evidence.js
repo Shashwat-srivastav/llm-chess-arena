@@ -40,14 +40,15 @@ function args(argv) {
 
 const armOf = framework => !framework || framework === "none" ? "control" : framework === "neutral" ? "neutral"
   : /^length-matched:/.test(framework) ? "length_matched" : /^placebo/.test(framework) ? "placebo"
-  : /^passages-only:/.test(framework) ? "passages_only" : "book";
+  : /^passages-only:/.test(framework) ? "passages_only" : /^scrambled:/.test(framework) ? "scrambled"
+  : /^dose-\d+:/.test(framework) ? "dose" : "book";
 
 const graders = new Map();
 /** bookGrounding.checkComment for one framework, loaded in its own context (no session history: supplied = unknown). */
 function grader(framework) {
   if (!framework || framework === "none") return null;
   if (graders.has(framework)) return graders.get(framework);
-  const id = framework.replace(/^passages-only:/, "");
+  const id = framework.replace(/^(passages-only|scrambled|dose-\d+):/, "");
   const file = path.join(ROOT, "js", "corpus", id + ".js");
   if (!fs.existsSync(file)) { graders.set(framework, null); return null; }
   const window = { BOOK_CORPUS: {}, plyRecords: [], emitEvent() {} };

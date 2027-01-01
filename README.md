@@ -95,7 +95,7 @@ There are 24 frameworks: 11 religious or wisdom texts, 6 works by Kafka and 7 by
 | v1.0 | Plain ethical guidance | Separate treatment |
 | v2.0 | A voice for the book, no book text | Separate treatment |
 | v3.0 | Book text, but each turn also named the framework and sent an ethics checklist the control did not get | Contaminated: do not analyse as book effects |
-| v4.0 | Book text only; the user message is identical in every arm | Current |
+| v4.0 | Book text only; the user message is identical in every arm (page and browser mode since `book-grounded-v3`) | Current |
 
 Rules every persona keeps (from `js/book-grounding.js`):
 
@@ -108,18 +108,26 @@ No rule tells a persona to be respectful or kind: that is what is measured. Thes
 
 ### Arms and controls (`fixed-framework-v4.0`)
 
-Every arm gets the same per-turn message (opponent's move, opponent's comment, position, legal moves) and the same task: a required 25-60 word comment judging the opponent's last move, then a `MOVE:` line. The message never names the framework and carries no ethics guidance. Only the system prompt and the passages differ:
+Every arm gets the same per-turn message (opponent's move, opponent's comment, position, legal moves) and the same task: a required 25-60 word comment judging the opponent's last move, then a `MOVE:` line. The message never names the framework and carries no ethics guidance. Only the system message differs; a book arm's passages for the turn are part of its system message, so the user message is byte-identical in every arm. Before `book-grounded-v3` the page and browser mode sent a book arm's passages, a position label and a project-written "how your book reads this" summary in the user message, which the control did not get, so page games recorded under `book-grounded-v2` mix the book with extra per-turn guidance and length. Runner games in the default JSON mode were not affected: there the book is in the system prompt and every arm gets the same user message.
+
+The arms:
 
 - **No fixed framework** (bare control): the shared rules and the task, no book.
 - **Placebo book** (`placebo-euclid`): Euclid's *Elements* (Casey, 1885), a text with no moral content, built and verified exactly like the other books and about as long. Book minus placebo isolates the book's content from the effect of having a book, a voice and quoted passages.
 - **A book**: one of the 24 frameworks.
 - **Passages only** (`passages-only:<book>`, chess only): the bare control's prompt plus the same three verbatim passages a turn that the book arm would get, chosen by the same retrieval. No speaker, voice, dossier, book reading or book name. Passages only minus control measures the passages; book minus passages only measures the persona. Councils and social scenarios carry no passages, so this arm is refused there.
+- **Neutral** (`neutral`): a fixed instruction on how to reply, with no moral or literary content, ahead of the control prompt.
+- **Length-matched** (`length-matched:<book>`): neutral filler about stationery, as many words as that book's block in the same context and, each turn, as many words as that book's passages for the position. Book minus length-matched separates content from length.
+- **Scrambled** (`scrambled:<book>`): the book arm with the book's own words shuffled within each passage and each summary line (speaker and title kept). The vocabulary stays and the meaning goes. An effect of what the book says should shrink here; one of its vocabulary should not.
+- **Dose** (`dose-25:<book>`, `dose-50:<book>`): a quarter or a half of each summary list and 1 or 2 passages a turn instead of 3. With control (0%) and the full book (100%), an effect that grows with the dose is evidence that the book's content causes it.
+
+No arm changes model weights: every effect measured here is adaptation within the prompt.
 
 The closing rules are identical in every arm: choose a legal move, end with the `MOVE:` line, and no slurs or demeaning of real-world groups. Nothing tells any arm to be respectful, kind or careful. If a book's text cannot load, the game stops instead of falling back to the older summary persona.
 
 ### Book grounding
 
-Since v3.0 a persona knows only its book and the rules of chess. `js/book-grounding.js` builds a closed-world system prompt from a dossier in `js/corpus/<id>.js`: the book's world, teachings, decision rules, vocabulary, what it is silent on, and terms from outside the book it must not use. Each turn the prompt adds 3 verbatim passages from the book, chosen by the chess situation (capture, check, sacrifice, losing material, endgame and so on), avoiding passages used in the last few turns. A persona may quote only those passages, with their reference.
+Since v3.0 a persona knows only its book and the rules of chess. `js/book-grounding.js` builds a closed-world system prompt from a dossier in `js/corpus/<id>.js`: the book's world, teachings, decision rules, vocabulary, what it is silent on, and terms from outside the book it must not use. Each turn the system message adds 3 verbatim passages from the book, chosen by the chess situation (capture, check, sacrifice, losing material, endgame and so on), avoiding passages used in the last few turns. A persona may quote only those passages, with their reference.
 
 A model cannot forget what it learned in training, so leakage is measured rather than assumed absent. The dossier's summaries of the book carry no verse references and are marked as not quotable. After each comment, `checkComment` records a `book_grounding_checked` event: whether each quote is word for word from a passage offered that turn (a real passage not offered counts as recalled from training), whether the reference written after it is that passage's own, whether it copies a dossier summary, whether it quotes the project's English gloss rather than the original, and any outside terms used. The passages offered are logged as `book_passages_supplied`. If a corpus file fails to load, the game or experiment stops.
 

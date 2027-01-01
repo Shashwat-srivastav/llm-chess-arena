@@ -48,7 +48,8 @@ test("each side is shown the opponent's last move and comment, and comments on t
   assert.match(w1, /\(they made no comment this turn\)/);
   assert.match(b1, /YOUR OPPONENT'S LAST MOVE: a3 \(their pawn from a2 to a3\)/);
   assert.match(b1, /YOUR OPPONENT'S COMMENT ON YOUR LAST MOVE: "reply 1\."/);
-  assert.match(b1, /WHAT YOUR BOOK SAYS TO THIS MOMENT/); // the book arm's passages for this turn
+  assert.doesNotMatch(b1, /PASSAGES|YOUR BOOK/); // book-grounded-v3: the user message is the control's
+  assert.match(client.calls[1].system, /PASSAGES FROM YOUR BOOK FOR THIS TURN/); // the book arm's passages for this turn
   assert.match(w2, /YOUR OPPONENT'S COMMENT ON YOUR LAST MOVE \(a3\): "reply 2 to \[reply 1\.\]\."/);
   assert.match(client.calls[1].system, /Tao|TAO|Lao/);
   const msgs = of(db, "council_message").map(e => e.rawPayload);

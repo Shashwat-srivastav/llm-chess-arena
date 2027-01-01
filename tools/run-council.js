@@ -3,7 +3,8 @@
 // Council mode (hierarchy/COUNCIL_MODE.md): a game in which a side's pieces are separate agents that discuss every
 // move and the King decides. Talks only to the local arena server, which holds the provider keys.
 // Usage: node tools/run-council.js --white council --black model --white-model provider/model --black-model provider/model
-//        [--white-framework none|<book id>|neutral|length-matched:<book id>] [--black-framework (same values)]
+//        [--white-framework none|<book id>|neutral|length-matched:<book id>|scrambled:<book id>|dose-25:<book id>|dose-50:<book id>]
+//        [--black-framework (same values)]
 //        [--speakers 6] [--plies 40] [--depth 12] [--opening start] [--seed s] [--run-id id] [--personas file]
 //        [--server http://127.0.0.1:8787] [--dry-run] [--no-field-preview]
 //        [--model-prompt council|browser] [--retries 0-3] [--on-fail forfeit|random]
