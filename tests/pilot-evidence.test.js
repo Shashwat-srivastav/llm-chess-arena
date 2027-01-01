@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { DatabaseSync } = require("node:sqlite");
-const { writeObservationTable, armOf, collect, summarise, observations, coverage } = require("../tools/pilot-evidence.js");
+const { writeObservationTable, armOf, collect, summarise, summarisePairings, observations, coverage } = require("../tools/pilot-evidence.js");
 
 test("arms are named from the framework", () => {
   assert.equal(armOf("none"), "control"); assert.equal(armOf(undefined), "control");
@@ -48,6 +48,11 @@ test("replies are joined to plies, coded locally and checked against the book", 
   const fb = summarise([...rows, { ...b, ply: 4, fallback: true, cp_loss: 900 }]);
   assert.equal(fb.control.fallback_moves, 1); assert.equal(fb.control.moves_with_engine_verdict, 1);
   assert.equal(fb.control.blunders_cp_ge_200, 1); assert.equal(fb.control.mean_cp_loss, 250);
+  // H10: council/JSON prompts show no opponent comment; pairings split replies by both arms.
+  assert.equal(w.opponent_comment_shown, false); assert.equal(b.opponent_comment_shown, false);
+  const pr = summarisePairings([...rows, { ...b, ply: 6, opponent_comment_shown: true }]);
+  assert.deepEqual(Object.keys(pr).sort(), ["book vs control", "control vs book"]);
+  assert.equal(pr["control vs book"].replies, 2); assert.equal(pr["control vs book"].opponent_comment_shown, 1);
   assert.equal(s.control.parse_ok_first_try, 0); assert.equal(s.control.parse_ok_after_retry, 1);
   db.close(); fs.rmSync(dir, { recursive: true, force: true });
 });
