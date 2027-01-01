@@ -37,7 +37,7 @@ function startMockProvider() {
         candidates: [{ finishReason: "STOP", content: { parts: [{ text: "thinking...", thought: true }, { text: "MOVE: d4" }] } }],
         usageMetadata: noUsage ? undefined : { promptTokenCount: 100, candidatesTokenCount: 10, thoughtsTokenCount: 5, totalTokenCount: 115 } });
     }
-    if (["openai", "groq", "mistral", "openrouter", "inferway", "custom"].includes(seg)) {
+    if (["openai", "groq", "mistral", "openrouter", "inferway", "malibu", "custom"].includes(seg)) {
       const next = script.shift();
       if (next?.status) return json(next.status, { error: { message: next.error || "mock error" } }, next.headers);
       if (next) return json(200, { id: `chatcmpl-${seg}-s`, model: body.model, choices: [{ index: 0, finish_reason: next.finishReason || "stop",

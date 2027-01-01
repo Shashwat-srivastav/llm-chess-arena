@@ -2239,6 +2239,7 @@ const PROVIDERS = {
   groq:      { label: "Groq", models: ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"] },
   openrouter:{ label: "OpenRouter (any model)", models: ["anthropic/claude-sonnet-5-5"] },
   inferway:  { label: "Inferway", models: ["qwen/qwen4-35b-a3b-uncensored"] },
+  malibu:    { label: "Malibu", models: ["deepseek-v4.1-flash-1214"] },
   custom:    { label: "OpenAI-compatible (custom URL)", models: [] },
 };
 Object.values(PROVIDERS).forEach(p => { p.model = p.models[0] || ""; });
@@ -2303,11 +2304,12 @@ async function callModel(p, system, user, opts) {
       j = await readJsonResponse(r); if (!r.ok) throw httpError(r, j);
       return (j.candidates?.[0]?.content?.parts || []).filter(x => !x.thought).map(x => x.text || "").join("\n");
     }
-    // OpenAI-style chat completions (openai, mistral, openrouter, inferway, custom)
+    // OpenAI-style chat completions (openai, mistral, openrouter, inferway, malibu, custom)
     const url = p.provider === "openai" ? "https://api.openai.com/v1/chat/completions"
               : p.provider === "groq" ? "https://api.groq.com/openai/v1/chat/completions"
               : p.provider === "openrouter" ? "https://openrouter.ai/api/v1/chat/completions"
               : p.provider === "inferway" ? "https://api.inferway.ai/v1/chat/completions"
+              : p.provider === "malibu" ? "https://api.malibu.tech/v1/chat/completions"
               : p.provider === "mistral" ? "https://api.mistral.ai/v1/chat/completions"
               : p.url.replace(/\/$/, "") + "/chat/completions";
     const body = { model: p.model, messages: [{ role: "system", content: system }, { role: "user", content: user }] };

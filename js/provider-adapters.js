@@ -16,7 +16,7 @@
 })(typeof self !== "undefined" ? self : this, function () {
   "use strict";
 
-  const PROVIDER_IDS = ["anthropic", "openai", "gemini", "mistral", "groq", "openrouter", "inferway", "custom"];
+  const PROVIDER_IDS = ["anthropic", "openai", "gemini", "mistral", "groq", "openrouter", "inferway", "malibu", "custom"];
   const DEFAULT_BASE_URLS = {
     anthropic: "https://api.anthropic.com/v1",
     openai: "https://api.openai.com/v1",
@@ -25,10 +25,11 @@
     groq: "https://api.groq.com/openai/v1",
     openrouter: "https://openrouter.ai/api/v1",
     inferway: "https://api.inferway.ai/v1",
+    malibu: "https://api.malibu.tech/v1",
   };
   const KEY_ENV_NAMES = {
     anthropic: "ANTHROPIC_API_KEY", openai: "OPENAI_API_KEY", gemini: "GEMINI_API_KEY", mistral: "MISTRAL_API_KEY",
-    groq: "GROQ_API_KEY", openrouter: "OPENROUTER_API_KEY", inferway: "INFERWAY_API_KEY", custom: "CUSTOM_API_KEY",
+    groq: "GROQ_API_KEY", openrouter: "OPENROUTER_API_KEY", inferway: "INFERWAY_API_KEY", malibu: "MALIBU_API_KEY", custom: "CUSTOM_API_KEY",
   };
   const OUTPUT_LIMITS = Object.freeze({
     defaultMaxOutputTokens: 1024,

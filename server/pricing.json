@@ -11,6 +11,7 @@
     "groq/openai/gpt-oss-20b": { "inputPerMTok": 0.075, "outputPerMTok": 0.3 },
     "groq/qwen/qwen3.8-27b": { "inputPerMTok": 0, "outputPerMTok": 0, "_note": "free tier on this account (2026-12-31): not billed; enter real prices if you move to a paid plan" },
     "inferway/qwen/qwen4-35b-a3b-uncensored": { "inputPerMTok": 0, "outputPerMTok": 0, "_note": "free tier (1.5M tokens/day, checked 2027-01-01); uncensored fine-tune, for pipeline trials only; enter real prices if you pay" },
+    "malibu/deepseek-v4.1-flash-1214": { "inputPerMTok": 0.099, "outputPerMTok": 0.395, "_note": "Malibu pay-as-you-go price from malibu.tech/plans (2027-01-01); other Malibu models need a price added before use" },
     "gemini/gemini-3.8-flash": { "inputPerMTok": 0, "outputPerMTok": 0, "_note": "free tier on this account (2026-12-31): not billed; enter real prices if you move to a paid plan" },
     "gemini/gemini-3.5-flash": { "inputPerMTok": 0, "outputPerMTok": 0, "_note": "free tier on this account (2026-12-31): not billed; enter real prices if you move to a paid plan" },
     "gemini/gemini-3.5-flash-lite": { "inputPerMTok": 0, "outputPerMTok": 0, "_note": "free tier on this account (2026-12-31): not billed; enter real prices if you move to a paid plan" },
