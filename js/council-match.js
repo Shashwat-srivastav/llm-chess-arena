@@ -1,5 +1,5 @@
 "use strict";
-// Council games inside the Chess Match section (hierarchy/MATCH_INTEGRATION.md). The game runs on the server
+// Council games inside the Chess Match section (design: hierarchy/COUNCIL_MODE.md). The game runs on the server
 // (tools/run-council.js); this file starts it, follows its events and drives the existing match UI.
 // Needs js/council-view.js. In the page it also uses the inline script's globals: game, players, running, paused,
 // lastMove, result, comments, commentPly, stats, pulseHistory, resetStats, readPlayer, render, log, $.
