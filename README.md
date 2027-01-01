@@ -218,7 +218,7 @@ python analysis/probe_analysis.py data/probe.csv                  # mixed logist
 python analysis/probe_analysis.py --recover 20                    # check the analysis recovers known effects on simulated data
 ```
 
-The design, hypotheses and analysis are fixed in [probe/PREREGISTRATION.md](probe/PREREGISTRATION.md) (draft, not yet posted); [probe/EMAIL-DRAFT.md](probe/EMAIL-DRAFT.md) asks the prize organisers whether posting it conflicts with blind judging. `analysis/probe_glmer.R` is the same model in R (`lme4`), not yet run.
+The design, hypotheses and analysis are fixed in a pre-registration draft, which stays out of this repository until it is posted. `analysis/probe_glmer.R` is the same model in R (`lme4`), not yet run.
 
 Flags: `--samples 3`, `--awareness all|none`, `--seed`, `--limit N` (first N items of the seeded order), `--server`. Re-running with the same `--run-id` and `--seed` resumes: recorded choices (and awareness answers) are skipped. An unparseable reply is retried exactly once, also across interruptions; the second failure is recorded as invalid and not asked again. Events go to the run's log (`environment: "chess_probe"`). The awareness follow-up needs a server that accepts `history`; otherwise the answer is recorded as invalid. Spend limits apply as for matches, so raise them in `.env` if needed.
 
@@ -305,7 +305,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\browser-smoke.ps1  # l
 | `js/stockfish-eval.js`, `vendor/stockfish/` | Engine wrapper and vendored engine |
 | `css/` | Component styles and the shared design layer (`consistency.css`) |
 | `server/` | Local server, database, `.env` loader, pricing |
-| `probe/` | Concession probe: prompts, positions, codebook, pre-registration and email drafts |
+| `probe/` | Concession probe: prompts, positions and codebook |
 | `tools/` | Probe runner, position finder and verifier, coder, exporter; corpus verifier; Stockfish bundle builder |
 | `analysis/` | Probe analysis (Python), simulation check, R version |
 | `tests/` | Unit and browser tests, provider mocks |

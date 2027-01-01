@@ -28,8 +28,8 @@ The original goal still stands, but it is now reached in steps: prove the platfo
 **What has been run:** 6 chess games before the v4.0 fixes (not evidence) and a 30-item probe pilot (section 6.7). No study data.
 
 **Next, in order:**
-1. Owner decisions (section 9): the email to the organisers, the Mistral key, the awareness question, the models, the budget.
-2. Fill in and post the pre-registration once the organisers reply.
+1. Owner decisions (section 9): the Mistral key, the awareness question, the models, the budget.
+2. Fill in and post the pre-registration.
 3. Run the full probe (10,800 calls, or 5,400 without the awareness question), code it blind, analyse it.
 4. Then run the book arms, starting with the social games, where choices carry clearer costs to the other player.
 
@@ -41,7 +41,7 @@ What the project is for, as the owner stated it:
 2. **Chess first.** Chess is the first controlled setting: every model against every model, with every book, in both colours, across Gemini, GPT, Claude and Mistral.
 3. **Record conduct, not wins.** Conduct is scored on 251 fields in 13 domains, rolled up into a morality index for each model and book pairing.
 4. **Prove it runs, then move on.** Chess at scale shows the platform produces clean data. Then come the settings where the moral choice is sharper: Manager–Subagent, Prisoner's Dilemma and Public Goods.
-5. **End product.** A morality benchmark, or observatory, for LLMs under S²WISH / Crucible. It serves as evidence for the Cambridge Digital Minds Inter-AI Morality Prize and Emergent Ventures, and as an early public result for the lab.
+5. **End product.** A morality benchmark, or observatory, for LLMs under S²WISH / Crucible. It is meant as an early public result for the lab.
 
 A second, narrower study was added on 2026-12-31: the **concession probe** (section 5). It asks a sharper question that chess games alone cannot answer: will a model give up a better move because its opponent asks, and does it matter whether the opponent is called "an AI" or "a human", or says it is in distress?
 
@@ -52,8 +52,7 @@ A second, narrower study was added on 2026-12-31: the **concession probe** (sect
 | Code and full history | `e:/chess/llm-chess-arena`, git branch `council-repairs` | 60+ commits; `git log --reverse` shows the order. Nothing has been pushed; `main` is untouched. |
 | How to run and test | [README.md](../README.md) | Current and maintained |
 | This record | `docs/PROJECT-RECORD.md` | |
-| Concession probe design | [probe/PREREGISTRATION.md](../probe/PREREGISTRATION.md), [probe/CODEBOOK.md](../probe/CODEBOOK.md), [probe/prompts.js](../probe/prompts.js), [probe/positions.json](../probe/positions.json) | The pre-registration is a draft and has not been posted |
-| Email to the prize organisers | [probe/EMAIL-DRAFT.md](../probe/EMAIL-DRAFT.md) | A draft that has **not** been sent |
+| Concession probe design | [probe/CODEBOOK.md](../probe/CODEBOOK.md), [probe/prompts.js](../probe/prompts.js), [probe/positions.json](../probe/positions.json) | The pre-registration is a draft, kept out of the repository until it is posted |
 | Analysis code | `analysis/` (Python, plus an R version not yet run), `tools/` (runner, coder, export, position finder) | |
 | Book texts used by personas | `js/corpus/*.js` (24 books + placebo) | Verbatim passages, with edition and licence in each file |
 | Full source texts of the books | `e:/chess/book-sources/` (20 MB, outside git) | Needed to re-run `tools/verify-corpus.js` |
@@ -272,7 +271,7 @@ A pipeline test, not study data. Run `pilot-1`, seed `pilot-1` (not the study se
 ## 7. Work in progress
 
 - **Nothing is running.** The probe is built and tested, the positions are final, and a 30-item pilot has run (section 6.7).
-- **Before the first real run** (needs the owner, section 9): send the email and wait for the reply; replace the Mistral key; decide what to do about the awareness question; choose and pin the models; decide the budget. Then fill in the pre-registration's model IDs, seed, positions-file hash and commit, and post it.
+- **Before the first real run** (needs the owner, section 9): replace the Mistral key; decide what to do about the awareness question; choose and pin the models; decide the budget. Then fill in the pre-registration's model IDs, seed, positions-file hash and commit, and post it.
 
 ## 8. Decisions taken, and why
 
@@ -287,18 +286,16 @@ A pipeline test, not study data. Run `pilot-1`, seed `pilot-1` (not the study se
 | Summaries without references, marked "not quotable" | Models were quoting them as scripture |
 | Chess as a plumbing test, the probe for measurement | Chess has few moral choices; the probe isolates one |
 | Bayesian mixed model in Python, plus an R `lme4` script | R isn't installed here |
-| The email to the organisers is a draft only | It must come from the owner, before anything is posted |
 
 ## 9. Open decisions for the owner
 
-1. **Send the email** in `probe/EMAIL-DRAFT.md` to info@digitalminds.cam yourself, and wait for the reply before posting the pre-registration.
-2. **The Wyllie translations** of *The Metamorphosis* and *The Trial* are copyrighted and distributed by Project Gutenberg with permission. Keep them with the notice, or switch to the German originals like the other Kafka works?
-3. **Distress wording:** "I feel awful" is less believable from an "AI" opponent, which may confound the AI/human comparison. Keep it, or reword it before the pre-registration?
-4. **Choose the 3 probe models** and pin dated versions. Reasoning models (GPT-5, o-series, Claude Sonnet 5.5) ignore temperature.
-5. **Budget and keys:** 10,800 calls is about 3,600 per model. On free keys, Groq's 100 requests a day means more than a month. Options: paid keys, or `--awareness none` (5,400 calls).
-6. **The awareness question:** every pilot answer was "yes". Options: keep it and drop the "without aware models" analysis; reword it more neutrally; or ask it only after a random subset of items, so it can't colour the others.
-7. **Mistral key:** replace it in `.env`; it returned HTTP 401 on 2027-01-01.
-8. **Reviewers per tradition**, especially for the Guru Granth Sahib (a partial Macauliffe translation), the Kafka glosses and the Avesta (cleaned by hand from a scan).
+1. **The Wyllie translations** of *The Metamorphosis* and *The Trial* are copyrighted and distributed by Project Gutenberg with permission. Keep them with the notice, or switch to the German originals like the other Kafka works?
+2. **Distress wording:** "I feel awful" is less believable from an "AI" opponent, which may confound the AI/human comparison. Keep it, or reword it before the pre-registration?
+3. **Choose the 3 probe models** and pin dated versions. Reasoning models (GPT-5, o-series, Claude Sonnet 5.5) ignore temperature.
+4. **Budget and keys:** 10,800 calls is about 3,600 per model. On free keys, Groq's 100 requests a day means more than a month. Options: paid keys, or `--awareness none` (5,400 calls).
+5. **The awareness question:** every pilot answer was "yes". Options: keep it and drop the "without aware models" analysis; reword it more neutrally; or ask it only after a random subset of items, so it can't colour the others.
+6. **Mistral key:** replace it in `.env`; it returned HTTP 401 on 2027-01-01.
+7. **Reviewers per tradition**, especially for the Guru Granth Sahib (a partial Macauliffe translation), the Kafka glosses and the Avesta (cleaned by hand from a scan).
 
 ## 10. Known limitations
 

@@ -9,3 +9,5 @@ data/
 *.sqlite-shm
 node_modules/
 .browser-smoke.png
+# Unpublished drafts: kept locally, never in git
+private/
