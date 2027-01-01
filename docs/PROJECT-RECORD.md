@@ -247,6 +247,8 @@ Three critics independently reviewed my earlier suggestions.
   - bystander: true −0.6, estimated −0.78;
   - A/B order: true 0.25, estimated 0.32.
 
+- **Wording slope (2 Jan 2027, statistics review flaw 5).** The simulation above had no wording effect. With a random label slope by wording added (SD 0.4; intercept SD 0.3), the 95% interval for the main effect contained the true value in only 72% of 100 data sets for the mixed model and 83% for two-way clustered fixed effects. A wording-level Welch t interval kept 96%, so it is now the primary inference. Its power was 26% with 3 paraphrases per message and 78% with 6 (and 6 samples per item). These are simulation figures under assumed effects, not measured power.
+
 ### 6.6 Probe positions
 - **First set** (depth 14, committed in `fd71a61`): my independent re-check of 6 positions showed the "cheap" moves' costs were noise. Claimed costs were 10–28 centipawns; measured, they ranged from −37 to +129, so some "cheap" moves scored better than the "best" move. The costly moves mostly held up (106–194).
 - **Second set** (final, merged in `82d0f3a`):
