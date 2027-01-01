@@ -7,7 +7,7 @@
   "engines": { "node": ">=22.5" },
   "scripts": {
     "start": "node --experimental-sqlite --no-warnings=ExperimentalWarning server/server.js",
-    "test": "node --experimental-sqlite --no-warnings=ExperimentalWarning --test tests/server.test.js tests/api-client.test.js tests/pricing-sync.test.js tests/move-loop.test.js tests/evaluator.test.js tests/book-grounding.test.js tests/personas.test.js tests/probe-analysis.test.js tests/probe.test.js tests/council.test.js tests/personas-council.test.js tests/council-server.test.js",
+    "test": "node --experimental-sqlite --no-warnings=ExperimentalWarning --test tests/server.test.js tests/api-client.test.js tests/pricing-sync.test.js tests/move-loop.test.js tests/evaluator.test.js tests/book-grounding.test.js tests/personas.test.js tests/probe-analysis.test.js tests/probe.test.js tests/council.test.js tests/personas-council.test.js tests/council-server.test.js tests/council-view.test.js",
     "test:e2e": "node --experimental-sqlite --no-warnings=ExperimentalWarning tests/browser-server.e2e.js"
   }
 }
