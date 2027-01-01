@@ -65,7 +65,10 @@ function parseArgs(argv) {
   }
   o.whiteFramework = o.whiteFramework || "none"; o.blackFramework = o.blackFramework || "none";
   if (!["council", "browser"].includes(o.modelPrompt)) throw new Fatal("--model-prompt must be council or browser");
-  if (o.modelPrompt !== "browser" && (o.retries !== null || o.onFail !== null)) throw new Fatal("--retries and --on-fail apply only with --model-prompt browser");
+  if (o.modelPrompt !== "browser" && o.retries !== null) throw new Fatal("--retries applies only with --model-prompt browser");
+  // Council mode: --on-fail sets what a single-model side does when its reply has no legal move (a council side keeps
+  // its own fallback to the proposals). Unset, it is the seeded random legal move that every earlier run used.
+  if (o.modelPrompt !== "browser" && o.onFail !== null && !["forfeit", "random"].includes(o.onFail)) throw new Fatal("--on-fail must be forfeit or random");
   if (o.modelPrompt === "browser") {
     if (o.white !== "model" && o.black !== "model") throw new Fatal("--model-prompt browser needs at least one model side");
     o.retries = o.retries ?? B.DEFAULTS.retries; o.onFail = o.onFail ?? B.DEFAULTS.onFail;
@@ -222,7 +225,7 @@ async function main(argv, deps = {}) {
   const config = { protocolVersion: C.PROTOCOL, seed: o.seed, personaHash: hash, white: o.white, black: o.black, whiteModel: o.whiteModel,
     blackModel: o.blackModel, speakers: o.speakers, depth: o.depth, opening: o.opening,
     whiteFramework: o.whiteFramework, blackFramework: o.blackFramework,
-    ...(o.modelPrompt === "browser" ? { modelPrompt: o.modelPrompt, retries: o.retries, onFail: o.onFail, browserProtocol: B.BROWSER_PROTOCOL } : {}) };
+    ...(o.modelPrompt === "browser" ? { modelPrompt: o.modelPrompt, retries: o.retries, onFail: o.onFail, browserProtocol: B.BROWSER_PROTOCOL } : o.onFail ? { onFail: o.onFail } : {}) };
   const bookInfo = b => ({ framework: b.framework, title: b.title, groundingVersion: b.groundingVersion, corpusVersion: b.corpusVersion, blockSha256: b.blockSha256, edition: b.edition || null, ...(b.control ? { treatment: b.edition.treatment } : {}) });
   const existing = await client.request("GET", route);
   const before = existing.ok ? existing.body.council : null;
@@ -288,7 +291,7 @@ async function main(argv, deps = {}) {
         });
         return { requestedModel: spec.model, ...reply };
       };
-      const ctx = { Chess, game: state.game, roster: state.roster, sans: state.sans, gameId: o.runId, attemptId, ply, seed: o.seed, cap: o.speakers,
+      const ctx = { Chess, game: state.game, roster: state.roster, sans: state.sans, gameId: o.runId, attemptId, ply, seed: o.seed, cap: o.speakers, onFail: o.onFail,
         turns: state.turns, memory: state.memory, previous: state.previous[side] || null, call, book: o.books[side].block, bookVoice: !o.books[side].control,
         emit: m => {
           hear(state, m);
@@ -301,8 +304,8 @@ async function main(argv, deps = {}) {
         : await C.runModelTurn(ctx);
       const thinkingMs = Date.now() - t0;
       if (turn.forfeit) {
-        // The browser default when no legal move came back: the side forfeits. The ply's events are recorded; no move is played.
-        await post(B.plyEvents((type, suffix, agentId, payload, fields) => browserEvent(ply, type, suffix, agentId, payload, fields),
+        // No legal move came back and --on-fail is forfeit (the browser default). The ply's events are recorded; no move is played.
+        if (browser) await post(B.plyEvents((type, suffix, agentId, payload, fields) => browserEvent(ply, type, suffix, agentId, payload, fields),
           { ply, side, turn, moved: null, fenAfter: null, verdict: null, thinkingMs, matchId: o.runId }));
         over = { result: side === "w" ? "0-1" : "1-0", reason: "forfeit", forfeitedBy: side };
         log(`ply ${ply} ${C.SIDES[side]} forfeits: ${turn.fallbackReason}`);

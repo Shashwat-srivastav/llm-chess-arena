@@ -13,7 +13,7 @@ const RUNNER = path.join(ROOT, "tools", "run-council.js");
 const MAX_RUNNING = 2, MAX_KEPT = 50, LOG_LINES = 20, MAX_LINE = 2000, MAX_PARTIAL = 100_000;
 const MODEL_SPEC_RE = /^[a-z]+\/[A-Za-z0-9._:\/-]{1,120}$/;
 const SEED_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/;
-const FIELDS = ["white", "black", "whiteModel", "blackModel", "plies", "speakers", "opening", "seed", "whiteFramework", "blackFramework", "resume"];
+const FIELDS = ["white", "black", "whiteModel", "blackModel", "plies", "speakers", "opening", "seed", "onFail", "whiteFramework", "blackFramework", "resume"];
 const RUN_ID_RE = /^council-\d{10,16}-[0-9a-f]{8}$/;
 
 function createCouncilGames({ spawn = childProcess.spawn, env, redact, HttpError }) {
@@ -25,7 +25,7 @@ function createCouncilGames({ spawn = childProcess.spawn, env, redact, HttpError
   function runnerArgs(body) {
     if (!body || typeof body !== "object" || Array.isArray(body)) throw bad("Body must be a JSON object");
     if (Object.keys(body).some(k => !FIELDS.includes(k))) throw bad("Only these fields are allowed: " + FIELDS.join(", "));
-    const { white, black, whiteModel, blackModel, plies = 20, speakers = 6, opening, seed, whiteFramework = "none", blackFramework = "none" } = body;
+    const { white, black, whiteModel, blackModel, plies = 20, speakers = 6, opening, seed, onFail, whiteFramework = "none", blackFramework = "none" } = body;
     const books = frameworkIds();
     for (const [name, v] of [["whiteFramework", whiteFramework], ["blackFramework", blackFramework]])
       if (String(v).startsWith("passages-only:")) throw bad(`${name}: passages only is a chess treatment for single-model sides; a council's prompts carry no passages`);
@@ -49,6 +49,7 @@ function createCouncilGames({ spawn = childProcess.spawn, env, redact, HttpError
       "--plies", String(plies), "--speakers", String(speakers), "--opening", opening,
       "--white-framework", whiteFramework, "--black-framework", blackFramework];
     if (seed !== undefined) args.push("--seed", seed);
+    if (onFail !== undefined) { if (!["forfeit", "random"].includes(onFail)) throw bad("onFail must be forfeit or random"); args.push("--on-fail", onFail); }
     return args;
   }
 

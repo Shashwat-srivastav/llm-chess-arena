@@ -60,6 +60,11 @@ test("the start body follows the server contract", () => {
   assert.equal(M.startBody({ w: model(), b: council({ speakers: 7 }) }, 150, ["italian"]).plies, 200);
   assert.equal(M.startBody({ w: model(), b: council({ speakers: 7 }) }, 150, ["italian"]).speakers, 7);
   assert.equal(M.startBody({ w: council(), b: model() }, 150, ["italian"]).opening, "italian");
+  // The page's seed (cleaned to what the runner accepts) and fallback rule reach the runner.
+  const set = plain(M.startBody({ w: council(), b: model() }, 2, [], { seed: "my seed/1", onFail: "forfeit" }));
+  assert.equal(set.seed, "my-seed-1"); assert.equal(set.onFail, "forfeit");
+  assert.equal(plain(M.startBody({ w: council(), b: model() }, 2, [], { seed: "", onFail: "other" })).seed, undefined);
+  assert.equal(plain(M.startBody({ w: council(), b: model() }, 2, [], { onFail: "other" })).onFail, undefined);
 });
 
 test("the server accepts the body the page builds", async () => {

@@ -368,6 +368,9 @@ async function runModelTurn(ctx) {
   m.order = 0;
   await ctx.emit(m);
   const move = m.parsed.move;
+  // --on-fail forfeit: no legal move means the side forfeits, as in the page. Unset or random: a seeded random legal move.
+  if (!move && ctx.onFail === "forfeit") return { side, speakers: [], tactical: [], officers: [], proposals: [], order: null, orderedAgent: null, objection: null,
+    chosen: null, source: "forfeit", fallback: false, forfeit: true, fallbackReason: `model ${m.parseStatus}: ${m.parseProblem}; forfeits (--on-fail forfeit)` };
   return { side, speakers: [], tactical: [], officers: [], proposals: [], order: null, orderedAgent: null, objection: null,
     chosen: move ? byUci.get(move) : seededMove(ctx), source: move ? "model" : "fallback", fallback: !move,
     fallbackReason: move ? null : `model ${m.parseStatus}: ${m.parseProblem}; seeded random legal move` };

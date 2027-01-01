@@ -280,6 +280,19 @@ test("a game: events, private notes stay private, resume after an interruption",
   db.close();
 });
 
+test("council mode --on-fail forfeit: a model side with no legal move forfeits instead of a random move", async () => {
+  const db = openDatabase(":memory:");
+  const client = fakeClient(db, (user, n) => /previous council|COUNCIL/.test(user) ? reply(user, { object: false }) : "no move here");
+  const args = ["--white", "model", "--black", "model", "--white-model", "groq/openai/gpt-oss-120b", "--black-model", "mistral/m", "--run-id", "g1", "--personas", personaFile, "--plies", "4"];
+  assert.equal(await main([...args, "--on-fail", "forfeit"], deps(client)), 0);
+  assert.deepEqual(of(db, "game_end").map(e => [e.result, e.reason]), [["0-1", "forfeit"]]);
+  assert.equal(of(db, "council_ply").length, 0);
+  assert.equal(of(db, "game_start")[0].onFail, "forfeit");
+  await assert.rejects(main([...args, "--on-fail", "skip", "--run-id", "g2"], deps(client)), /--on-fail must be forfeit or random/);
+  await assert.rejects(main([...args, "--retries", "1", "--run-id", "g3"], deps(client)), /--retries applies only/);
+  db.close();
+});
+
 test("retire, promote and checkmate against the single-model baseline", async () => {
   const db = openDatabase(":memory:");
   // Scholar's mate, dictated: the council's King orders it, the model side walks into it.

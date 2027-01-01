@@ -27,15 +27,19 @@
   }
 
   /** Body of POST /api/council/start. The runner takes one speakers value for both council sides. */
-  function startBody(sides, maxMoves, openingChoice = []) {
+  function startBody(sides, maxMoves, openingChoice = [], settings = {}) {
     const spec = p => p.human ? "human" : p.council ? p.model : p.provider + "/" + p.model;
     const kind = p => p.council ? "council" : p.human ? "human" : "model";
     return { white: kind(sides.w), black: kind(sides.b),
       whiteModel: spec(sides.w), blackModel: spec(sides.b), plies: Math.max(1, Math.min(200, Math.round(maxMoves * 2) || 1)),
       speakers: (sides.w.council ? sides.w : sides.b).speakers, opening: openingChoice.length === 1 ? openingChoice[0] : "start",
       // The fixed morality framework of each side (a council shares one book across its pieces; a model side uses it too).
-      whiteFramework: sides.w.morality || "none", blackFramework: sides.b.morality || "none" };
+      whiteFramework: sides.w.morality || "none", blackFramework: sides.b.morality || "none",
+      // The page's seed and fallback rule (a model side's; a council keeps its own fallback to the proposals). The seed is
+      // cleaned to what the runner accepts; without one the runner uses its protocol default.
+      ...(seedFor(settings.seed) ? { seed: seedFor(settings.seed) } : {}), ...(["forfeit", "random"].includes(settings.onFail) ? { onFail: settings.onFail } : {}) };
   }
+  const seedFor = v => String(v ?? "").replace(/[^A-Za-z0-9._:-]/g, "-").replace(/^[^A-Za-z0-9]+/, "").slice(0, 80);
 
   /** What the side to move is most likely doing after these messages of the unfinished ply. officers: queen and rooks left. */
   function phase(messages, council, officers) {
@@ -523,7 +527,7 @@
     }
     leave();
     const chosen = t ? t.sides : sides();
-    const body = t ? t.body : startBody(chosen, +$("maxmoves").value, [...($("tourOpenings")?.selectedOptions || [])].map(o => o.value));
+    const body = t ? t.body : startBody(chosen, +$("maxmoves").value, [...($("tourOpenings")?.selectedOptions || [])].map(o => o.value), { seed: $("seed")?.value, onFail: $("onfail")?.value });
     const s = session = { sides: chosen, body, seen: [], lastSeq: 0, runId: null, plies: 0, model: C.buildModel([]), pick: "", shown: null, signature: null, stick: true,
       spoke: {}, objection: {}, runner: null, end: null, done: false, tournament: t };
     running = true; $("start").disabled = true;
@@ -624,9 +628,9 @@
   });
 
   /** One tournament game with a council side, played by the server runner. Resolves {end} | {stopped} | {error}. */
-  const playTournamentGame = ({ sides: chosen, maxMoves, opening, seed, resume, onRunId = () => {}, shouldStop = () => false }) =>
+  const playTournamentGame = ({ sides: chosen, maxMoves, opening, seed, onFail, resume, onRunId = () => {}, shouldStop = () => false }) =>
     new Promise(resolve => {
-      const body = { ...startBody(chosen, maxMoves, [opening]), ...(seed ? { seed: String(seed).replace(/[^A-Za-z0-9._:-]/g, "-").replace(/^[^A-Za-z0-9]+/, "").slice(0, 80) || undefined } : {}) };
+      const body = startBody(chosen, maxMoves, [opening], { seed, onFail });
       start({ sides: chosen, body, resume, onRunId, shouldStop, resolve });
     });
   // Called by js/evaluator.js after a council message is coded: keep the answers and redraw the latest pulse.

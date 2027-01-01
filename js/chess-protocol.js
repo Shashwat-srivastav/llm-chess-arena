@@ -350,7 +350,7 @@
       : { provider: e.provider, council: false, human: false, model: e.model, morality: e.morality || "none" }; };
     g.status = "running"; g.startedAt = g.startedAt || new Date().toISOString(); renderTournament(); await save();
     $("status").textContent = `Tournament game ${g.index + 1}/${run.schedule.length} · council game on the server`;
-    const out = await window.councilMatch.playTournamentGame({ sides: { w: side(g.white), b: side(g.black) }, maxMoves: run.config.maxMoves, opening: opening.id,
+    const out = await window.councilMatch.playTournamentGame({ sides: { w: side(g.white), b: side(g.black) }, maxMoves: run.config.maxMoves, opening: opening.id, onFail: run.config.onFail,
       seed: `${run.config.seed}-g${g.index}`, resume: g.councilRunId, onRunId: id => { g.councilRunId = id; save(); }, shouldStop: () => stopRequested || !running });
     if (out.stopped) return "stopped";
     if (out.error) { g.status = "error"; g.termination = out.error; return "error"; }
