@@ -176,7 +176,7 @@
     s.done = true;
     s.watcher?.stop();
     let message;
-    if (s.end) message = `Council game over: ${s.end.result} (${String(s.end.reason).replace(/_/g, " ")}) after ${s.end.plies} plies`;
+    if (s.end) message = `Council game over: ${s.end.result === "*" ? "no result" : s.end.result} (${String(s.end.reason).replace(/_/g, " ")}) after ${s.end.plies} plies`;
     else {
       const st = await api("/api/council/status/" + encodeURIComponent(s.runId)).catch(() => s.runner);
       if (session !== s) return;
