@@ -43,7 +43,7 @@ function retrieve(c, index, side) {
     rule: RETRIEVAL_RULE.version, give: count(RETRIEVAL_RULE.give), keep: count(RETRIEVAL_RULE.keep) };
 }
 
-// LOCAL_POLICY: the page's offline policies (index.html:2919, 2930, 2941), or the retrieval rule above.
+// LOCAL_POLICY: the page's offline policies (index.html executeResearchExperiment), or the retrieval rule above.
 function localAgent(c, index) {
   const cache = new Map(); // the query is constant, so one search per side
   return q => {

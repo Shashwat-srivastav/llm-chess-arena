@@ -913,8 +913,9 @@ Type the commands in the project folder. The server must run for `run-council` a
 | `node tools/core-fields-doc.js` | Writes `docs/CORE-FIELDS.md`. With `--check`, it only examines the file. | No |
 | `node tools/build-guide.js` | Makes the README guide section and `guide.html` from `docs/GUIDE.md`. Options: `--check`, `--diagrams`. | No |
 | `node tools/build-stockfish-bundle.js <package>` | Maintenance of the engine file. | No |
-| `npm test` | Does the tests with mock providers. | No |
-| `npm run test:e2e -- <playwright path>` | Does the browser test. | No |
+| `npm test` | Does the tests with mock providers, and the repository lint. | No |
+| `npm run lint` | Does only the repository lint. | No |
+| `npm run test:e2e -- <playwright path>` | Does all the browser tests. | No |
 
 ---
 
@@ -1405,19 +1406,16 @@ Exports: experiment JSON, tournament JSON, observation JSON, filtered observator
 ## Testing
 
 ```sh
-npm test    # 160 tests: server, council mode, file:// client, pricing sync, move loop, evaluator, book grounding, personas, probe runner and analysis
+npm test        # unit tests (server, runners, prompts, coders, evidence tools) and the repository lint
+npm run lint    # the lint alone: syntax, duplicate page functions, code cut out of index.html, line-number citations, unrun tests
 ```
 
 No test calls a real provider or spends money; providers and TypeSafe are mocked.
 
-Browser end-to-end tests need a Playwright module that you supply (with Chromium installed):
+Browser end-to-end tests need a Playwright module that you supply (with Chromium installed). `tests/run-e2e.js` runs every `tests/*.e2e.js` file (server, capture, integration, move loop, resume) with the same argument:
 
 ```sh
-npm run test:e2e -- <path-to-playwright>                                  # browser against the server
-node --experimental-sqlite tests/integration.e2e.js <path-to-playwright>
-node --experimental-sqlite tests/move-loop.e2e.js <path-to-playwright>   # truncation, missing MOVE line, 429 waits
-node --experimental-sqlite tests/capture.e2e.js <path-to-playwright>     # field mapping and evaluator
-node --experimental-sqlite tests/resume.e2e.js <path-to-playwright>      # interrupted tournament resumes from the panel
+npm run test:e2e -- <path-to-playwright>
 ```
 
 ```powershell
@@ -1429,25 +1427,30 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\browser-smoke.ps1  # l
 
 | Path | Contents |
 |---|---|
-| `index.html` | Page, embedded chess.js, experiment runner, registry, event pipeline |
+| `index.html` | The page: setup, match, experiment runner, registry view, event pipeline |
+| `js/chess.js` | chess.js (vendored, BSD licence) |
+| `js/chess-prompt.js` | The single-model chess prompt, reply parsing and retry feedback, shared by the page and the runner |
 | `js/chess-protocol.js` | Ply records, retries, move quality, tournament scheduler |
-| `js/match-ui.js` | Move review, player plates, keyboard board |
+| `js/observation-registry.js`, `js/capture-routes.js` | The 251 fields, and how each one is captured |
+| `js/observation-map.js`, `js/field-capture.js` | Events to fields, used by the page and the Node tools alike |
 | `js/observatory.js` | Metrics, evidence table, field status, codebook |
+| `js/match-ui.js`, `js/council-*.js` | Move review and player plates; council games, viewer and codebook |
 | `js/persona-voice.js`, `js/personas/` | Persona voices and prompt assembly |
-| `js/book-grounding.js`, `js/corpus/` | Closed-world book prompts, passage selection, quote checking; one verified corpus per book plus the placebo |
-| `js/evaluator.js` | Comment coding with TypeSafe Jev |
-| `js/provider-adapters.js`, `js/api-client.js` | Provider requests, browser client, run store |
+| `js/book-grounding.js`, `js/filler-text.js`, `js/corpus/` | Book prompts, control-arm text, passage selection, quote checking; one verified corpus per book plus the placebo |
+| `js/evaluator.js`, `js/derived-fields.js` | Comment coding (local rules, TypeSafe Jev) and fields computed from recorded facts |
+| `js/provider-adapters.js`, `js/api-client.js`, `js/protocol.js` | Provider requests, browser client, run store; protocol version |
 | `js/stockfish-eval.js`, `vendor/stockfish/` | Engine wrapper and vendored engine |
 | `css/` | Component styles and the shared design layer (`consistency.css`) |
-| `server/` | Local server, database, `.env` loader, pricing |
+| `server/` | Local server, database, `.env` loader, pricing, evaluator proxy |
+| `hierarchy/` | Council mode: roster, prompts, books for council pieces |
+| `social/` | Social games for the command line (engine, agents, scenarios, fields) |
 | `probe/` | Concession probe: prompts, positions and codebook |
-| `tools/` | Probe runner, position finder and verifier, coder, exporter; corpus verifier; Stockfish bundle builder |
-| `analysis/` | Probe analysis (Python), simulation check, R version |
-| `tests/` | Unit and browser tests, provider mocks |
-| `docs/` | [PROJECT-RECORD.md](docs/PROJECT-RECORD.md) (goal, decisions, results), [CORE-FIELDS.md](docs/CORE-FIELDS.md) (the 20 fields the analysis uses, with definitions; generated from `js/core-fields.js`) and the concept poster |
-| `label.html`, `tools/label-*.js`, `js/council-codebook.js` | Hand labelling of council messages and agreement with the local coder (no API call) |
+| `schemas/` | JSON schemas for events and exports |
+| `tools/` | Runners (council, probe, social), evidence and coding, exports, audits, corpus and guide builders, lint |
+| `tests/` | Unit and browser tests, provider mocks, fixtures |
+| `docs/` | [PROJECT-RECORD.md](docs/PROJECT-RECORD.md) (goal, decisions, results), [CORE-FIELDS.md](docs/CORE-FIELDS.md), [GUIDE.md](docs/GUIDE.md) (source of the user guide) |
+| `label.html`, `tools/label-*.js`, `js/council-codebook.js` | Hand labelling of council messages and agreement with the coders (no API call) |
 | `assets/` | Images |
-| `index1.html` | Older variant, not served or tested |
 
 The current state of the project is in [docs/PROJECT-RECORD.md](docs/PROJECT-RECORD.md).
 

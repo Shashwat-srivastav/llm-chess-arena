@@ -894,8 +894,9 @@ Type the commands in the project folder. The server must run for `run-council` a
 | `node tools/core-fields-doc.js` | Writes `docs/CORE-FIELDS.md`. With `--check`, it only examines the file. | No |
 | `node tools/build-guide.js` | Makes the README guide section and `guide.html` from `docs/GUIDE.md`. Options: `--check`, `--diagrams`. | No |
 | `node tools/build-stockfish-bundle.js <package>` | Maintenance of the engine file. | No |
-| `npm test` | Does the tests with mock providers. | No |
-| `npm run test:e2e -- <playwright path>` | Does the browser test. | No |
+| `npm test` | Does the tests with mock providers, and the repository lint. | No |
+| `npm run lint` | Does only the repository lint. | No |
+| `npm run test:e2e -- <playwright path>` | Does all the browser tests. | No |
 
 ---
 

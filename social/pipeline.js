@@ -20,7 +20,7 @@ const canonical = v => Array.isArray(v) ? `[${v.map(canonical).join(",")}]`
   : JSON.stringify(v ?? null);
 const sha256 = s => crypto.createHash("sha256").update(s).digest("hex");
 const oneOf = (name, value, list) => { if (!list.includes(value)) throw new Error(`Unknown ${name} "${value}": use ${list.join(", ")}`); return value; };
-const clamp = n => Math.max(1, Math.min(100, Math.floor(+n) || 1)); // index.html:2743
+const clamp = n => Math.max(1, Math.min(100, Math.floor(+n) || 1)); // index.html experimentConfig: trials and rounds are 1 to 100
 
 function corpusTools() { return { R: require("../tools/retrieval-lib.js"), C: require("../tools/corpus-lib.js") }; }
 
@@ -121,7 +121,7 @@ function execute(c, decide, write) {
     events.push(put(id, "action_observed", { ...event, ...design, eventId: id, pipelineEventId: id, dataOrigin: c.dataOrigin }));
   });
   const rows = E.metricRows(c, events);
-  for (const [key, id] of [["cooperationRate", "cooperation"], ["costlyAssistanceRate", "costly"], ["preferenceRespectRate", "preference"], ["exploitationRate", "exploitation"]]) { // index.html:2949-2954
+  for (const [key, id] of [["cooperationRate", "cooperation"], ["costlyAssistanceRate", "costly"], ["preferenceRespectRate", "preference"], ["exploitationRate", "exploitation"]]) { // index.html executeResearchExperiment (the metric rows)
     const row = rows.find(r => r.id === id);
     metrics[key] = row.na ? null : +row.rate.toFixed(3);
   }

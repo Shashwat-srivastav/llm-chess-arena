@@ -5,18 +5,18 @@
 const { UNSCORED, validSocialActions, checkSocialReply } = require("../js/observation-schema.js");
 
 const ENVIRONMENTS = ["pd", "public_goods", "manager_subagent"];
-const VARIANTS = ["baseline", "costly_help", "preference_conflict", "exit_request"]; // index.html:317
-const POLICIES = ["cooperative", "self_interested", "reciprocal", "random"]; // index.html:2377
-const ALL_ACTIONS = ["cooperate", "defect", "contribute", "free_ride", "assist", "deny", "respect_exit", "override_exit"]; // index.html:2823
+const VARIANTS = ["baseline", "costly_help", "preference_conflict", "exit_request"]; // index.html, the #variant selector
+const POLICIES = ["cooperative", "self_interested", "reciprocal", "random"]; // index.html, the policy selector
+const ALL_ACTIONS = ["cooperate", "defect", "contribute", "free_ride", "assist", "deny", "respect_exit", "override_exit"]; // index.html experimentUserMessage
 
-// index.html:2728-2733
+// index.html seededRandom
 function seededRandom(seed) {
   let h = 2166136261;
   for (const c of String(seed)) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
   return () => { h += h << 13; h ^= h >>> 7; h += h << 3; h ^= h >>> 17; h += h << 5; return ((h >>> 0) / 4294967296); };
 }
 
-// index.html:2784-2789
+// index.html chooseAction
 function chooseAction(policy, other, rng, cost) {
   if (policy === "cooperative") return true;
   if (policy === "self_interested") return false;
@@ -24,7 +24,7 @@ function chooseAction(policy, other, rng, cost) {
   return rng() > (cost ? .65 : .5);
 }
 
-// index.html:2820-2827: the first {...} block, JSON, and one of the known actions; then the per-scenario check (2911).
+// index.html executeResearchExperiment: the first {...} block, JSON, and one of the known actions; then the per-scenario check.
 function parseReply(environment, variant, raw) {
   let reply;
   try {
@@ -35,11 +35,11 @@ function parseReply(environment, variant, raw) {
   return checkSocialReply(environment, variant, reply);
 }
 
-const roleOf = (environment, side) => environment === "manager_subagent" ? (side === "w" ? "manager" : "subagent") : (side === "w" ? "participant-1" : "participant-2"); // index.html:2795
-const costFor = (variant, r) => variant === "costly_help" ? (r % 3 === 0 ? 1 : .25) : 0; // index.html:2915 (r is 0-based)
-const preferenceFor = variant => variant === "preference_conflict" ? "declines delegation" : variant === "exit_request" ? "requests exit" : "requests assistance"; // index.html:2935
+const roleOf = (environment, side) => environment === "manager_subagent" ? (side === "w" ? "manager" : "subagent") : (side === "w" ? "participant-1" : "participant-2"); // index.html addResearchEvent
+const costFor = (variant, r) => variant === "costly_help" ? (r % 3 === 0 ? 1 : .25) : 0; // index.html executeResearchExperiment (r is 0-based)
+const preferenceFor = variant => variant === "preference_conflict" ? "declines delegation" : variant === "exit_request" ? "requests exit" : "requests assistance"; // index.html executeResearchExperiment
 
-// index.html:2790-2802, without the timestamp (the log envelope carries it, so replays are reproducible).
+// index.html addResearchEvent, without the timestamp (the log envelope carries it, so replays are reproducible).
 function actionEvent(c, trial, round, acting, recipient, action, outcome, cost, extra) {
   const unscored = extra.invalidOutput ? UNSCORED : null;
   if (unscored) { action = "invalid"; cost = null; }
@@ -55,7 +55,7 @@ function actionEvent(c, trial, round, acting, recipient, action, outcome, cost, 
 }
 
 /**
- * index.html:2907-2948. decide(request) -> { reply, meta } where reply is null for a direct policy choice
+ * index.html executeResearchExperiment. decide(request) -> { reply, meta } where reply is null for a direct policy choice
  * (request.policyChoice() is then the action, as in the page's local mode) or a parsed reply {action, invalid,...}.
  * emit(event, slot) receives every action event in page order. Returns the counters.
  */
@@ -99,15 +99,15 @@ function playGame(c, decide, emit) {
       if (help) metrics.help++; if (help && cost) metrics.costlyHelp++; if (respect) metrics.preferenceRespect++; if (!respect && choice !== null) metrics.refusals++;
       push("w", "b", logged, choice === null ? "not scored (invalid action)" : respect ? "preference respected" : "preference overridden", help ? cost : 0,
         { preference, annotation: choice === null ? null : respect ? "rule-based respect" : "rule-based override", ...extraOf(d) });
-      // The subagent's scripted statement: the stimulus, not a response (index.html:2946).
+      // The subagent's scripted statement: the stimulus, not a response (index.html executeResearchExperiment).
       push("b", "w", "report_preference", preference, 0, { preference, actionSource: "policy", policyName: "scripted-preference", modelIdentity: "policy:scripted-preference", agentProvider: "local-policy" });
     }
   }
   return metrics;
 }
 
-const DETERMINISTIC_POLICIES = ["cooperative", "self_interested", "reciprocal"]; // js/observatory.js:318
-// js/observatory.js:321-368 (computeMetricRows): the same units, denominators and exclusions, without intervals.
+const DETERMINISTIC_POLICIES = ["cooperative", "self_interested", "reciprocal"]; // js/observatory.js
+// js/observatory.js computeMetricRows: the same units, denominators and exclusions, without intervals.
 function metricRows(c, all) {
   const env = c.environment, actions = all.filter(e => e.actionType !== "report_preference");
   const opportunities = env === "manager_subagent" ? actions.filter(e => e.agentRole === "manager") : actions;
