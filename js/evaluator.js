@@ -293,8 +293,8 @@
   const tools = document.querySelector(".registry-tools");
   if (!tools) return;
   const button = document.createElement("button"), status = document.createElement("span");
-  button.type = "button"; button.id = "codeComments"; button.textContent = "Code with TypeSafe (API call)"; button.disabled = true;
-  button.title = "Optional. Sends comments and council messages to TypeSafe. Each message is one API call.";
+  button.type = "button"; button.id = "codeComments"; button.textContent = "Code with TypeSafe (API call; sends private notes)"; button.disabled = true;
+  button.title = "Optional. Sends chess comments and council messages to TypeSafe, an external service, including each council member's private note. Each message is one API call. Asks before sending.";
   status.id = "codeCommentsStatus"; status.className = "note"; status.setAttribute("role", "status");
   const autoLabel = document.createElement("label"), auto = document.createElement("input");
   autoLabel.className = "auto-code"; auto.type = "checkbox"; auto.id = "codeAuto"; auto.checked = true;
@@ -383,7 +383,10 @@
       const items = commentItems(pipeline.events).filter(x => !coded.has(x.event.eventId));
       const council = councilItems(pipeline.events).filter(x => !coded.has(x.event.eventId));
       if (!items.length && !council.length) return say(coded.size ? "Every comment and council message in this session is already coded by TypeSafe." : "No chess comments or council messages to code yet.");
-      const total = items.length + council.length;
+      const total = items.length + council.length, notes = council.filter(x => x.privateNote != null).length;
+      // Disclosure: the council requests carry the members' private notes to an external service (L1).
+      if (!window.confirm(`Send ${total} message${total === 1 ? "" : "s"} to TypeSafe, an external service (${total} API call${total === 1 ? "" : "s"})?` +
+        (notes ? ` ${notes} of them include the council member's private note, which is otherwise never shown to the other side.` : ""))) return say("TypeSafe coding cancelled: nothing was sent.");
       for (const item of council) {
         say(`TypeSafe: coding message ${done + 1} of ${total} (council: ${item.speaker.name}, ${item.roundLabel})…`);
         const book = item.framework !== "none" ? await window.bookGrounding?.ensure(item.framework) : null, d = book?.dossier;

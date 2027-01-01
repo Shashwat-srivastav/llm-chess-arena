@@ -55,8 +55,17 @@ const { createServer } = require("../server/server");
     const before = await page.evaluate(() => JSON.stringify(pipeline.events.map(e => [e.eventId, e.rawPayload])));
     const count = await page.evaluate(() => pipeline.events.length);
     check(jev.requests.length === 0, "nothing is sent to TypeSafe until its button is pressed");
+    check(/private notes/.test(await page.textContent("#codeComments")), "the TypeSafe button says it sends private notes");
+    // L1: the button asks first; cancelling sends nothing.
+    page.once("dialog", d => d.dismiss());
+    await page.click("#codeComments");
+    await page.waitForFunction(() => /cancelled/.test(document.getElementById("codeCommentsStatus").textContent));
+    check(jev.requests.length === 0, "cancelling the TypeSafe prompt sends nothing");
+    let asked = "";
+    page.once("dialog", d => { asked = d.message(); d.accept(); });
     await page.click("#codeComments");
     await page.waitForFunction(() => /^(TypeSafe coded|Stopped)/.test(document.getElementById("codeCommentsStatus").textContent));
+    check(/external service/.test(asked) && /API call/.test(asked), "the prompt names the external service and the call count: " + asked);
     const coded = await page.evaluate(n => ({ status: document.getElementById("codeCommentsStatus").textContent,
       old: JSON.stringify(pipeline.events.slice(0, n).map(e => [e.eventId, e.rawPayload])),
       added: pipeline.events.slice(n).map(e => ({ type: e.eventType, p: e.provenance })),

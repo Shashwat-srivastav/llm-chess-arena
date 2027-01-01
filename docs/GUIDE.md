@@ -73,7 +73,7 @@ flowchart LR
 | A copy of this project folder | Yes | There are no npm packages to install. There is no build step. |
 | A web browser | Yes | Use a current browser. |
 | An API key from one model provider | Only for model play | Anthropic, OpenAI, Google Gemini, Mistral, Groq, OpenRouter, or a custom endpoint. |
-| A TypeSafe API key | No | Only for the optional button **Code with TypeSafe (API call)**. |
+| A TypeSafe API key | No | Only for the optional button **Code with TypeSafe (API call; sends private notes)**. |
 | Python (or R) | No | Only for the statistics of the concession probe. |
 
 A key is not necessary for these functions:
@@ -447,7 +447,7 @@ Address: `http://127.0.0.1:8787/docs/council.html`
 | **Download codebook (CSV)** | Downloads `inter-ai-codebook.csv`. | No |
 | **Local language coding (no API)** | On at the start. Codes new council messages with word lists. | No |
 | **Hand-label a sample** | Opens the hand-label page. | No |
-| **Code with TypeSafe (API call)** | This button is optional. It codes chess comments and council messages. `TYPESAFE_API_KEY` is necessary. | Yes (TypeSafe) |
+| **Code with TypeSafe (API call; sends private notes)** | This button is optional. It codes chess comments and council messages, and sends each council member's private note to TypeSafe. It asks before it sends. `TYPESAFE_API_KEY` is necessary. | Yes (TypeSafe) |
 
 #### 4.11 Hand-label page
 
@@ -799,7 +799,8 @@ Result: every 2 seconds, the page codes new council messages, and the registry f
 3. Start the server again.
 4. Refresh the page.
 5. Play a match.
-6. Click **Code with TypeSafe (API call)**.
+6. Click **Code with TypeSafe (API call; sends private notes)**.
+7. Read the prompt. It gives the number of API calls and says how many messages include a private note. Click **OK** to send, or **Cancel** to send nothing.
 
 Result: the text below the **Observation registry** header shows the progress. The results go into separate evaluator events. They do not change model data.
 
