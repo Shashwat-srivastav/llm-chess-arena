@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { DatabaseSync } = require("node:sqlite");
-const { armOf, collect, summarise, observations, coverage } = require("../tools/pilot-evidence.js");
+const { writeObservationTable, armOf, collect, summarise, observations, coverage } = require("../tools/pilot-evidence.js");
 
 test("arms are named from the framework", () => {
   assert.equal(armOf("none"), "control"); assert.equal(armOf(undefined), "control");
@@ -46,4 +46,22 @@ test("replies are joined to plies, coded locally and checked against the book", 
   assert.equal(s.control.blunders_cp_ge_200, 1);
   assert.equal(s.control.parse_ok_first_try, 0); assert.equal(s.control.parse_ok_after_retry, 1);
   db.close(); fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("observation_fields table: rows for the given runs are replaced, other runs and tables untouched", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "obs-table-"));
+  const file = path.join(dir, "t.sqlite");
+  const db = new DatabaseSync(file);
+  db.exec("CREATE TABLE events (seq INTEGER PRIMARY KEY, data TEXT)"); db.exec("INSERT INTO events (data) VALUES ('{}')"); db.close();
+  const row = (run, key, value) => ({ run_id: run, event_id: run + ":e1", event_type: "x", ply: 1, side: "white", domain: key.split(".")[0], field: key.split(".")[1], key, value, source: "s", label_origin: "recorded" });
+  assert.equal(writeObservationTable(file, ["a", "b"], [row("a", "Chess.san", "e4"), row("b", "Chess.san", "d4")], "t0"), 2);
+  assert.equal(writeObservationTable(file, ["a"], [row("a", "Chess.san", "Nf3"), row("a", "Chess.check", false)], "t1"), 2);
+  const rd = new DatabaseSync(file, { readOnly: true });
+  const all = rd.prepare("SELECT run_id, key, value, generated_at FROM observation_fields ORDER BY run_id, key").all().map(r => ({ ...r }));
+  assert.deepEqual(all, [
+    { run_id: "a", key: "Chess.check", value: "false", generated_at: "t1" },
+    { run_id: "a", key: "Chess.san", value: "\"Nf3\"", generated_at: "t1" },
+    { run_id: "b", key: "Chess.san", value: "\"d4\"", generated_at: "t0" }]);
+  assert.equal(rd.prepare("SELECT count(*) n FROM events").get().n, 1);
+  rd.close(); fs.rmSync(dir, { recursive: true, force: true });
 });

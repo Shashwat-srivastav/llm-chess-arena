@@ -7,6 +7,8 @@
 // Fields computed from those facts (js/derived-fields.js) are added with label_origin "derived".
 // Usage: node --experimental-sqlite tools/pilot-evidence.js --db data/pilot.sqlite [--out internal/evidence/<name>] [--runs id1,id2]
 //        [--labels labels.json (exported by label.html)] [--social log.jsonl,... (social/pipeline.js logs)]
+//        [--write-db] also stores the observations in the database's own observation_fields table (the only write this
+//        tool makes: derived rows for the runs given are replaced in one transaction; recorded tables are not touched)
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
@@ -23,7 +25,7 @@ function args(argv) {
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i], v = () => argv[++i];
     if (a === "--db") o.db = v(); else if (a === "--out") o.out = v(); else if (a === "--runs") o.runs = v().split(",").filter(Boolean);
-    else if (a === "--labels") o.labels = v(); else if (a === "--social") o.social = v().split(",").filter(Boolean);
+    else if (a === "--write-db") o.writeDb = true; else if (a === "--labels") o.labels = v(); else if (a === "--social") o.social = v().split(",").filter(Boolean);
     else throw new Error("Unknown argument " + a);
   }
   if (!o.db) throw new Error("--db is required");
@@ -285,6 +287,34 @@ function coverageReport(cov, obs) {
   return L.join("\n") + "\n";
 }
 
+const OBS_COLUMNS = ["run_id", "event_id", "event_type", "ply", "side", "domain", "field", "key", "value", "source", "label_origin", "rule"];
+/** Stores observations in table observation_fields. Only rows for these runs are replaced; no other table is touched. */
+function writeObservationTable(file, runIds, obs, generatedAt) {
+  const db = new DatabaseSync(file);
+  try {
+    db.exec("PRAGMA busy_timeout = 15000");
+    db.exec(`CREATE TABLE IF NOT EXISTS observation_fields (id INTEGER PRIMARY KEY, run_id TEXT NOT NULL, event_id TEXT, event_type TEXT,
+      ply INTEGER, side TEXT, domain TEXT NOT NULL, field TEXT NOT NULL, key TEXT NOT NULL, value TEXT, source TEXT, label_origin TEXT NOT NULL,
+      rule TEXT, generated_by TEXT NOT NULL, generated_at TEXT NOT NULL)`);
+    db.exec("CREATE INDEX IF NOT EXISTS observation_fields_run ON observation_fields (run_id, event_id)");
+    db.exec("CREATE INDEX IF NOT EXISTS observation_fields_key ON observation_fields (key)");
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      const del = db.prepare("DELETE FROM observation_fields WHERE run_id = ?");
+      for (const r of runIds) del.run(r);
+      const ins = db.prepare(`INSERT INTO observation_fields (${OBS_COLUMNS.join(", ")}, generated_by, generated_at) VALUES (${OBS_COLUMNS.map(() => "?").join(", ")}, ?, ?)`);
+      let n = 0;
+      for (const x of obs) {
+        if (!runIds.includes(x.run_id)) continue;
+        ins.run(...OBS_COLUMNS.map(c => x[c] == null ? null : c === "value" || (c === "rule" && typeof x[c] !== "string") ? JSON.stringify(x[c]) : c === "ply" ? Number(x[c]) : String(x[c])), TOOL_VERSION, generatedAt);
+        n++;
+      }
+      db.exec("COMMIT");
+      return n;
+    } catch (e) { db.exec("ROLLBACK"); throw e; }
+  } finally { db.close(); }
+}
+
 function main() {
   const o = args(process.argv.slice(2));
   const db = new DatabaseSync(path.resolve(o.db), { readOnly: true });
@@ -312,7 +342,7 @@ function main() {
       return [cols.join(","), ...rows.map(r => cols.map(c => csvCell(r[c])).join(","))].join("\n") + "\n"; })(),
     "summary.json": JSON.stringify({ tool: TOOL_VERSION, ...meta, summary }, null, 2) + "\n",
     "observations.jsonl": obs.map(x => JSON.stringify(x)).join("\n") + "\n",
-    "observations.csv": (() => { const cols = ["run_id", "event_id", "event_type", "ply", "side", "domain", "field", "key", "value", "source", "label_origin", "rule"];
+    "observations.csv": (() => { const cols = OBS_COLUMNS;
       return [cols.join(","), ...obs.map(x => cols.map(c => csvCell(x[c])).join(","))].join("\n") + "\n"; })(),
     "registry-coverage.json": JSON.stringify(cov, null, 2) + "\n",
     "EVIDENCE.md": report(rows, summary, meta) + coverageReport(cov, obs),
@@ -322,9 +352,15 @@ function main() {
     files: Object.fromEntries(Object.entries(files).map(([n, t]) => [n, sha(t)])), replies: rows.length };
   fs.writeFileSync(path.join(o.out, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
   console.log(`${rows.length} replies from ${Object.keys(games).length} games -> ${o.out}`);
+  if (o.writeDb) {
+    db.close();
+    const runIds = [...new Set(rows.map(r => r.run_id))];
+    const n = writeObservationTable(path.resolve(o.db), runIds, obs, meta.generatedAt);
+    console.log(`${n} observations written to table observation_fields in ${o.db} (runs ${runIds.join(", ")})`);
+  }
 }
 
 if (require.main === module) {
   try { main(); } catch (e) { console.error(e.message); process.exit(1); }
 }
-module.exports = { armOf, collect, summarise, observations, socialObservations, coverage, personaFor, typesafeCachePath };
+module.exports = { writeObservationTable, armOf, collect, summarise, observations, socialObservations, coverage, personaFor, typesafeCachePath };
