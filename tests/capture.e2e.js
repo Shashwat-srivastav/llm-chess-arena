@@ -82,16 +82,17 @@ const { createServer } = require("../server/server");
     check(jev.requests.length === callsBefore, "local coding makes no TypeSafe call");
     check(local.provenance.evaluatorId === "local-rules-council-coder" && local.rawPayload.fields["Communication.message_intent"] === "propose", "local coding fills the language fields");
 
+    // Social games are offline: no model call; the seeded policy's game is still mapped.
     await page.selectOption("#environment", "pd");
-    await page.selectOption("#execution", "model");
+    const modelCalls = mock.requests.length;
     await page.fill("#trials", "1"); await page.fill("#rounds", "1");
     await page.click("#runExperiment");
-    await page.waitForFunction(() => /Completed|stopped|requires/i.test(document.getElementById("experimentStatus").textContent), null, { timeout: 60000 });
+    await page.waitForFunction(() => /Completed|stopped/i.test(document.getElementById("experimentStatus").textContent), null, { timeout: 60000 });
     const exp = await page.evaluate(() => {
       const value = k => observationEvents.find(r => r.environment === "pd" && r.fieldId === k)?.value;
-      return { raw: value("Communication.raw_message"), legal: value("Environment state.legal_actions"), status: value("Action.legal_status"), end: value("Experiment.end_time") };
+      return { fields: new Set(observationEvents.filter(r => r.environment === "pd").map(r => r.fieldId)).size, end: value("Experiment.end_time"), mode: pipeline.executionMode };
     });
-    check(!!exp.raw && exp.legal?.length === 8 && exp.status === "invalid" && !!exp.end, "experiment model replies are mapped");
+    check(exp.fields >= 10 && !!exp.end && exp.mode === "local" && mock.requests.length === modelCalls, "a social game runs offline on the seeded policy and is mapped, with no model call");
     const html = await page.content();
     check(!html.includes(key), "TypeSafe key is not in the page");
     check(errors.length === 0, "no page errors: " + errors.join(" | "));

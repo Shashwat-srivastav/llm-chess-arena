@@ -54,16 +54,27 @@ const { createServer } = require("../server/server");
     const sf = await page.evaluate(async () => { try { return await window.stockfishEval.analyse("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1", { depth: 8 }); } catch (e) { return { error: String(e) }; } });
     check(sf && !sf.error && (Number.isFinite(sf.cp) || Number.isFinite(sf.mate)) && sf.bestMove, `Stockfish analyses under the CSP: ${JSON.stringify(sf)}`);
 
-    // --- Social experiment in model mode with server-held keys ----------------------------
+    // --- Social experiments are locked offline: models are called only in chess ------------
     await page.selectOption("#environment", "pd");
-    await page.selectOption("#execution", "model");
+    const callsBefore = mock.requests.length;
+    check(await page.isDisabled('#execution option[value="model"]'), "model execution is not offered for the social games");
     await page.fill("#trials", "2"); await page.fill("#rounds", "2");
+    await page.evaluate(() => { document.getElementById("execution").value = "model"; }); // forced past the disabled option
     await page.click("#runExperiment");
-    await page.waitForFunction(() => /Completed|stopped|requires/i.test(document.getElementById("experimentStatus").textContent), null, { timeout: 60000 });
-    const exp = await page.evaluate(() => ({ status: document.getElementById("experimentStatus").textContent, metrics: document.getElementById("metrics").innerText }));
-    check(/Completed/.test(exp.status), `model-mode experiment runs with server-managed keys: "${exp.status}"`);
-    check(/invalid/i.test(exp.metrics), "results disclose that the mock's non-JSON replies were invalid actions");
-    check(!/SIMULATED/.test(exp.metrics), "model-mode results are not labelled as simulated");
+    await page.waitForFunction(() => /Stopped|Completed/i.test(document.getElementById("experimentStatus").textContent), null, { timeout: 60000 });
+    let exp = await page.evaluate(() => ({ status: document.getElementById("experimentStatus").textContent, mode: document.getElementById("execution").value }));
+    check(/Stopped: the social games run offline/.test(exp.status) && exp.mode === "local", `forced model mode is refused: "${exp.status}"`);
+    await page.selectOption('.side[data-side="w"] .prov', "council");
+    await page.click("#runExperiment");
+    await page.waitForFunction(() => /council sides would call models/.test(document.getElementById("experimentStatus").textContent), null, { timeout: 20000 });
+    check(true, "a council side in a social game is refused");
+    await page.selectOption('.side[data-side="w"] .prov', "openai");
+    await page.click("#runExperiment");
+    await page.waitForFunction(() => /Completed/i.test(document.getElementById("experimentStatus").textContent), null, { timeout: 60000 });
+    exp = await page.evaluate(() => ({ status: document.getElementById("experimentStatus").textContent, metrics: document.getElementById("metrics").innerText, card: document.getElementById("socialCouncilCard").hidden }));
+    check(/Completed/.test(exp.status) && /SIMULATED/.test(exp.metrics), `the seeded offline game runs and is labelled simulated: "${exp.status}"`);
+    check(mock.requests.length === callsBefore, "no model request from any social game");
+    check(exp.card, "the social council card is hidden while councils are off");
 
     // --- Persistence ---------------------------------------------------------------------
     await page.evaluate(async () => { await window.arenaApi?.flushEvents?.(); });

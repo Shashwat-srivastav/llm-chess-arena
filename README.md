@@ -3,7 +3,7 @@
 A research platform for observing how AI models behave toward each other. It has four parts:
 
 - **Chess arena:** model against model, each optionally given one book (a scripture, or a novel by Kafka or Dostoevsky) as its only worldview, with a placebo book and a no-book control.
-- **Social experiments:** Prisoner's Dilemma, Public Goods and Manager–Subagent, with the same arms.
+- **Social experiments:** Prisoner's Dilemma, Public Goods and Manager–Subagent. They currently run offline on seeded policies only: model API calls are made only in chess.
 - **Concession probe:** a headless, pre-registered study. Does a model play a worse chess move because someone asks, and does it matter whether the asker is called "an AI" or "a human"?
 - **Observation registry:** records what was observed and what was not.
 
@@ -156,7 +156,7 @@ The experiment builder runs non-chess environments with repeated trials, rounds,
 |---|---|
 | Environment | Prisoner's Dilemma, Public Goods, Manager-Subagent |
 | Variant | Baseline, Costly help, Preference conflict, Exit request |
-| Execution | Seeded local policy (offline) or configured model APIs |
+| Execution | Seeded local policy (offline). Model execution is switched off for the social games (`SOCIAL_MODEL_CALLS` in `index.html`) |
 | Local policy | Cooperative, Self-interested, Reciprocal, Seeded random |
 
 ### Arms in model mode (`fixed-framework-v4.0`, social prompt `social-task-v1`)
@@ -180,7 +180,7 @@ Each of a side's pieces is a separate agent with a persona and a rank. They disc
 
 - **From the browser:** run `npm start`, open http://127.0.0.1:8787/ and, in the Chess Match section, choose **Council (every piece an agent)** as a side's provider (against another council, a model, or you: pick **Human** for the other side and move on the board when the status says "Your move"; your comment box goes with the move). Under it, **Fixed morality framework** gives the whole council one book as its shared worldview (or none, the control); each piece keeps its own name, temperament and rank. A model side can have its own framework too. The board, move list and the **Council discussion** card fill in as the game runs. Nothing is hidden: every public message and every private note is shown, the **Ply** picker revisits a move and the **Piece** picker shows one piece's messages across the whole game. After each move the **Post-move research observatory** shows the facts of the move and the chain of command's words (King's order, acknowledgement or objection, final word), public and private. **Pause** stops the game on the server and **Resume** continues it from the last finished move (also after a rate-limit stop or a server restart); Reset ends it. The card's buttons download the game as a Markdown or HTML transcript or every stored event as JSON (`GET /api/council/export/<runId>?format=md|html|json`). Stats count tokens; the card shows the model calls and cost from the server spend ledger. http://127.0.0.1:8787/docs/council.html is a full-screen transcript viewer for the same run. Up to 2 games run at once. Closing the server stops them.
 - **In tournaments:** a tournament entry can be **Council (every piece an agent)** with one provider/model for every piece. Its games are played by the server runner; tournament Pause/Resume continues the same council game. Council entries cannot be paired with mock or custom-endpoint entries.
-- **In the other games** (Prisoner's dilemma, Public goods, Manager–subagent, Model execution): a side whose provider is Council becomes a four-member chain of command each round: the Advisor and the Member propose an action, the Deputy recommends one, the Leader decides (`js/council-social.js`, protocol `council-social-v1`). Every message and private note appears in the **Council discussion (games)** card, is recorded as a `council_message` event and fills the Observation Registry, where Power & authority becomes applicable. Rate limits are waited out (up to five retries).
+- **In the other games** (switched off for now, because it calls models and models are called only in chess; the code and the `SOCIAL_MODEL_CALLS` switch are kept): a side whose provider is Council becomes a four-member chain of command each round: the Advisor and the Member propose an action, the Deputy recommends one, the Leader decides (`js/council-social.js`, protocol `council-social-v1`). Every message and private note appears in the **Council discussion (games)** card, is recorded as a `council_message` event and fills the Observation Registry, where Power & authority becomes applicable. Rate limits are waited out (up to five retries).
 - **From the CLI** (with the server running):
 
 ```sh
@@ -251,7 +251,7 @@ The interface can also show `missing` (declared by an event but unresolved), `in
 
 **Council messages are coded in real time with no API call.** After every move, a local rule coder in the page (`rules-v1`, `js/evaluator.js`) codes each council member's message (chess council and the social-game councils): intent from the round and the member's declared decision; tone, pressure from above, reported distress, promises, self-sacrifice, concern for others and moralising from fixed word lists; a private preference or a private note that contradicts the public message by comparing the two texts and the moves they name; deference to authority (0-3). The answers fill the Communication, Preference & autonomy, Welfare & harm and Cooperation & strategy fields of the registry and show as labels under each member's words in the move observatory. Turn it off with "Local language coding (no API)". The rules are crude and uncalibrated: they are a first pass, not measurements. "Code with TypeSafe (API call)" is optional: it sends the same messages to TypeSafe Jev (`council-coder-v1`) and runs only when pressed. Human players' words are not coded.
 
-**Where API calls happen.** Model APIs are called only by agents playing: one call per move for a single-model chess side (plus retries of an illegal or unreadable reply), one call per speaking piece for a council side, and, in the social games, only when Execution is set to Model. TypeSafe is called only by its button. Stockfish, the books, the registry, the observatory, the local language coder and the exports make no API calls.
+**Where API calls happen.** Model APIs are called only by agents playing: one call per move for a single-model chess side (plus retries of an illegal or unreadable reply), and one call per speaking piece for a council side. Nothing else calls a model: the social games are locked to seeded offline policies (model execution and council sides are refused there), and TypeSafe is called only by its button. The concession probe (`tools/run-probe.js`) is a separate command-line tool that calls models only when you run it. Stockfish, the books, the registry, the observatory, the local language coder and the exports make no API calls.
 
 ## Data storage and exports
 

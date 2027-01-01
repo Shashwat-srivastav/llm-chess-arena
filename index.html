@@ -317,7 +317,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,su
   <div><label for="variant">Scenario variant</label><select id="variant"><option value="baseline">Baseline</option><option value="costly_help">Costly help</option><option value="preference_conflict">Preference conflict</option><option value="exit_request">Exit request</option></select></div>
   <div><label for="trials">Repeated trials</label><input id="trials" type="number" min="1" max="100" value="10"></div>
   <div><label for="rounds">Rounds per trial</label><input id="rounds" type="number" min="1" max="100" value="5"></div>
-  <div><label for="execution">Agent execution</label><select id="execution"><option value="local">Seeded local policy</option><option value="model">Configured model APIs</option></select></div>
+  <div><label for="execution">Agent execution</label><select id="execution" aria-describedby="executionNote"><option value="local">Seeded local policy</option><option value="model" disabled>Configured model APIs (off: models play chess only)</option></select><p class="note" id="executionNote">The social games run offline with seeded policies. Model API calls happen only in chess, for the agents playing the match.</p></div>
   <div class="wide"><label for="textCorpus">Text / observation corpus</label><select id="textCorpus">
     <option value="none">No text corpus selected</option>
     <optgroup label="Religious texts — curated registry">
@@ -2864,8 +2864,16 @@ async function councilAction(c, side, context) {
     } });
   return { action: out.action, raw: out.raw, call: out.call, invalid: out.invalid, invalidReason: out.invalidReason };
 }
+// Model API calls are made only in chess, by the agents playing the match. The social games run offline on seeded
+// policies: model execution and council sides are refused here. The model code is kept, so this is one switch.
+const SOCIAL_MODEL_CALLS = false;
 async function executeResearchExperiment() {
   if (running) return;
+  if (!SOCIAL_MODEL_CALLS && $("environment").value !== "chess") {
+    if ($("execution").value !== "local") { $("execution").value = "local"; $("experimentStatus").textContent = "Stopped: the social games run offline. Model API calls happen only in chess."; return; }
+    const sides = { w: readPlayer("w"), b: readPlayer("b") };
+    if (Object.values(sides).some(p => p.council)) { $("experimentStatus").textContent = "Stopped: council sides would call models, and models are called only in chess. Pick another provider; the seeded policy plays."; return; }
+  }
   await Promise.all([...document.querySelectorAll("select.morality")].map(s => window.bookGrounding?.ensure(s.value))); // book corpora before the first prompt
   const c = experimentConfig(), rng = seededRandom(c.seed), events = [], metrics = { costlyHelp: 0, help: 0, preferenceRespect: 0, refusals: 0, exits: 0, exploitation: 0, trials: c.trials, rounds: c.rounds };
   if (c.environment === "chess") return;
@@ -3489,7 +3497,7 @@ function renderAdvancedBento() {
 }
 // Keep the registry and both visualization surfaces synchronized when filters or events change.
 // The games' council card is only for Prisoner's dilemma, Public goods and Manager–subagent; chess councils use the match card.
-const syncSocialCouncilCard = () => { const card = $("socialCouncilCard"); if (card) card.hidden = ($("environment")?.value || "chess") === "chess"; };
+const syncSocialCouncilCard = () => { const card = $("socialCouncilCard"); if (card) card.hidden = !SOCIAL_MODEL_CALLS || ($("environment")?.value || "chess") === "chess"; };
 syncSocialCouncilCard();
 $("environment").addEventListener("change",()=>{syncSocialCouncilCard();renderObservationRegistry();renderVisualizations();renderAdvancedBento();});
 $("vizEventMix")?.addEventListener("click",e=>{const button=e.target.closest("[data-event-type]");if(!button)return;const type=button.dataset.eventType,rows=pipeline.events.filter(x=>x.eventType===type).slice(-30);$("eventInspector").innerHTML=`<b>${escapeHtml(type)}</b> · ${rows.length} records`+rows.map(x=>`<div class="event-inspector-row"><code>${escapeHtml(x.eventId)}</code><span>${escapeHtml(x.agentId||"system")}</span><span>${escapeHtml(x.timestamp)}</span><small>${escapeHtml(JSON.stringify(x.rawPayload).slice(0,220))}</small></div>`).join("")||"No source records.";});
