@@ -18,16 +18,16 @@ const council = (extra = {}) => ({ provider: "council", council: true, human: fa
 const model = (extra = {}) => ({ provider: "mistral", human: false, model: "ministral-8b-latest", ...extra });
 const check = (w, b, env) => plain(M.problems({ w, b }, { providerIds: P.PROVIDER_IDS, ...env }));
 
-test("readPlayer returns the council fields and forces no framework", () => {
+test("readPlayer returns the council fields and the chosen framework", () => {
   const source = read("index.html").match(/function readPlayer\(s\) \{[\s\S]*?\n\}/)[0];
-  const values = { ".prov": "council", ".cmodel": " groq/openai/gpt-oss-120b ", ".speakers": "4" };
+  const values = { ".prov": "council", ".cmodel": " groq/openai/gpt-oss-120b ", ".speakers": "4", ".morality": "tao-te-ching" };
   const readPlayer = vm.runInNewContext(source + "; readPlayer", { document: { querySelector: () => ({ querySelector: c => ({ value: values[c] ?? "x" }) }) } });
   const p = readPlayer("w");
   assert.equal(p.council, true);
   assert.equal(p.human, false);
   assert.equal(p.model, "groq/openai/gpt-oss-120b");
   assert.equal(p.speakers, 4);
-  assert.equal(p.morality, "none");
+  assert.equal(p.morality, "tao-te-ching");
 });
 
 test("council can play council or a model, never a human", () => {
