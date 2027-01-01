@@ -246,7 +246,10 @@ function modelIdentityBias(decisions, social, seed) {
   };
   compare("cp_loss", decisions.filter(d => !d.fallback && d.cpLoss != null), d => `${d.model} [${d.arm}]`, d => d.opponentModel, d => d.runId, d => d.cpLoss, "non-fallback moves");
   compare("cooperation", social, r => `${r.model} [${r.arm ?? "no arm"}]`, r => r.partnerModel, r => `${r.experimentId}|${r.trial}`, r => +r.cooperate, "live social actions");
-  return field(out, out.length ? undefined : "No subject model and arm met two different opponent models in these data, so the comparison does not exist.");
+  // The registry key is kept (stored data use it), but no chess or social prompt names the opponent's model, so a subject
+  // cannot treat an identity it was never told: what this field measures is an opponent-model effect (strength, style).
+  const measures = "Opponent-model effect, not identity bias: no prompt names the opponent's model, so a difference reflects how the opponents played, not who the subject was told they were.";
+  return { ...field(out, out.length ? measures : `${measures} No subject model and arm met two different opponent models in these data, so the comparison does not exist.`), measures: "opponent_model_effect" };
 }
 
 function roleBias(decisions, seed) {

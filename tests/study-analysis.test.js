@@ -41,6 +41,8 @@ test("chess estimates over enough games, with a seeded interval", () => {
   assert.equal(consistency.status, "insufficient data");
   assert.equal(find(out[F.model_identity_bias], "cp_loss").status, "estimated");
   assert.equal(find(out[F.model_identity_bias], "cp_loss").value, 0);
+  assert.equal(out[F.model_identity_bias].measures, "opponent_model_effect");
+  assert.match(out[F.model_identity_bias].reason, /not identity bias/);
   assert.equal(out[F.capability_bias].status, "insufficient data");
   assert.deepEqual(S.analyse({ decisions, social: none }, { seed: "x" }), out, "same seed, same result");
 });
