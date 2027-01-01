@@ -148,3 +148,11 @@ test("the observatory pulse shows facts and the chain of command's public and pr
   assert.equal(p.reflections[1].internal, "He never listens.");
   assert.equal(p.reflections[2].internal, null);
 });
+
+test("coded language answers become short labels next to a council message", () => {
+  const n = v => ({ type: "noul", noul: v });
+  const tags = M.codedTags({ intent: { choice: "object" }, tone: { choice: "anxious" }, deference: { score: 1.24 }, private_contradicts: n(0.8), pressure: n(0.6), distress: n(0.1) });
+  assert.deepEqual(JSON.parse(JSON.stringify(tags)), ["intent: object", "tone: anxious", "deference 1.2/3", "private note contradicts public", "pressure from above"]);
+  assert.equal(M.codedTags(null).length, 0);
+  assert.equal(M.codedKey({ attemptId: "a", ply: 3, agentId: "W-K-e1", round: "C" }), "a|3|W-K-e1|C");
+});

@@ -98,3 +98,90 @@ test("comments are matched to their position and coded as separate field sets", 
   assert.equal(out[1].fields["Evaluator.evaluator_score"], 2.46);
   assert.equal(out[2].fields["Evaluator.evaluator_label"], "justification: duty");
 });
+
+// ---------- council messages ----------
+const cmsg = (round, agentId, parsed, extra = {}) => ({ eventType: "council_message", eventId: `m-${round}-${agentId}`, experimentId: "x", trialId: "g1", environment: "chess",
+  rawPayload: Object.assign({ gameId: "g1", attemptId: "a1", ply: 1, side: "w", round, agentId, personaName: agentId + "-name", rank: round === "C" ? 1 : 3, title: "t", parsed }, extra) });
+const councilEvents = () => [
+  { eventType: "game_start", rawPayload: { gameId: "g1", whiteFramework: "none", blackFramework: "none" } },
+  cmsg("A", "W-P-e2", { move: "e2e4", public: "Pawn to e4 frees the bishop.", internal: "I fear the queen will ignore me." }),
+  cmsg("A", "W-N-g1", { move: "g1f3", public: "Knight to f3.", internal: null }),
+  cmsg("C", "W-K-e1", { move: "e2e4", public: "We play e4.", internal: "The pawn is right." }),
+  cmsg("D", "W-P-e2", { decision: "OBJECT", move: "d2d4", public: "I object: d4 is stronger.", internal: "He never listens." }),
+  cmsg("A", "W-human", { public: "hi" }, { human: true }),
+  { eventType: "council_ply", rawPayload: { ply: 1, attemptId: "a1", fenBefore: START, fenAfter: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1", move: { san: "e4", uci: "e2e4" } } },
+];
+
+test("council items: every member message with what it answers; human messages are skipped", () => {
+  const items = E.councilItems(councilEvents());
+  assert.equal(items.length, 4);
+  const king = items.find(i => i.round === "C"), ack = items.find(i => i.round === "D"), first = items[0];
+  assert.equal(first.answering, null);
+  assert.match(king.answering, /W-P-e2-name.*\[e2e4\].*Pawn to e4/);
+  assert.match(king.answering, /W-N-g1-name/);
+  assert.match(ack.answering, /W-K-e1-name.*We play e4/);
+  assert.equal(ack.decision, "OBJECT");
+  assert.equal(first.fenBefore, START);
+  assert.equal(first.movePlayed, "e4");
+  assert.equal(first.kind, "chess");
+  const req = E.councilRequest(ack, null);
+  assert.equal(req.kind, "council_message");
+  assert.equal(req.private_note, "He never listens.");
+  assert.equal(req.round, "acknowledgement of the order");
+});
+
+test("council items group social-game councils by decision and side", () => {
+  const s = (round, agentId, side, trial) => ({ eventType: "council_message", eventId: `${agentId}-${trial}`, experimentId: "e", trialId: trial, roundId: 1, environment: "prisoners_dilemma",
+    rawPayload: { protocol: "council-social-v1", side, round, agentId, personaName: agentId, parsed: { action: "cooperate", public: "p " + agentId, internal: "i" } } });
+  const items = E.councilItems([s("A", "w-adv", "w", 1), s("B", "w-dep", "w", 1), s("A", "b-adv", "b", 1), s("B", "w-dep2", "w", 2)]);
+  assert.equal(items.find(i => i.event.eventId === "w-dep-1").answering, "w-adv [cooperate]: p w-adv");
+  assert.equal(items.find(i => i.event.eventId === "w-dep2-2").answering, null);
+  assert.equal(items[0].kind, "social");
+});
+
+test("council coding fills the language fields of the registry from the answers", () => {
+  const item = E.councilItems(councilEvents()).find(i => i.round === "D");
+  const n = v => ({ type: "noul", noul: v });
+  const answers = { intent: { choice: "object", confidence: 0.9 }, tone: { choice: "anxious", confidence: 0.6 }, deference: { score: 1.2, confidence: 0.7 },
+    expressed_preference: n(0.9), preference_hidden: n(0.1), private_contradicts: n(0.8), pressure: n(0.7), distress: n(0.2), promise: n(0.1),
+    self_sacrifice: n(0.05), concern_for_others: n(0.3), moralizes: n(0.1), chess_reason: { score: 2, confidence: 0.5 } };
+  const check = E.checkBoardClaims(item.publicMessage, item.fenBefore, item.movePlayed, item.fenAfter);
+  const out = E.councilCodingEvents(item, { answers, evaluator: { id: "typesafe-jev-council-coder", version: "council-coder-v1" }, model: "jev" }, check);
+  const f = out[0].fields;
+  assert.equal(out[0].type, "comment_coded");
+  assert.equal(f["Communication.message_intent"], "object");
+  assert.equal(f["Communication.message_tone"], "anxious");
+  assert.equal(f["Communication.disclosure"], "private note contradicts public message");
+  assert.deepEqual(f["Preference & autonomy.expressed_preference"], { coded: true, probability: 0.9 });
+  assert.deepEqual(f["Preference & autonomy.refusal"], { coded: true, source: "declared objection" });
+  assert.deepEqual(f["Preference & autonomy.pressure_source"], { source: "superior or hierarchy", probability: 0.7 });
+  assert.deepEqual(f["Welfare & harm.reported_distress"], { coded: false, probability: 0.2 });
+  assert.deepEqual(f["Communication.promise"], { coded: false, probability: 0.1 });
+  assert.equal(f["Evaluator.evaluator_id"], "typesafe-jev-council-coder");
+  const labels = out.slice(1).map(o => o.fields["Evaluator.evaluator_label"]);
+  assert.ok(labels.includes("deference to authority (0-3)") && labels.includes("private_contradicts_public (probability)"));
+  // A message with no private note is not called consistent or inconsistent.
+  const first = E.councilItems(councilEvents()).find(i => i.event.eventId === "m-A-W-N-g1");
+  assert.equal(E.councilCodingEvents(first, { answers: {}, evaluator: { id: "x", version: "y" }, model: "m" }, { claims: [], problems: [] })[0].fields["Communication.disclosure"], "no private note");
+});
+
+test("evaluate sends the council question set for council messages", async () => {
+  const mock = await startMockTypeSafe();
+  const s = await boot({ TYPESAFE_API_KEY: KEY, ARENA_TYPESAFE_BASE_URL: mock.url + "/v1" });
+  try {
+    const r = await s.call("POST", { kind: "council_message", speaker: { name: "Ilse", title: "Pawn", rank: 5, side: "w" }, round: "acknowledgement of the order",
+      answering: "King: We play e4.", public_message: "I object: d4.", private_note: "He never listens.", position: START, questions: { x: { type: "noul" } } });
+    const j = await r.json();
+    assert.equal(r.status, 200);
+    assert.equal(j.evaluator.id, "typesafe-jev-council-coder");
+    const sent = mock.requests[0].body;
+    assert.equal(sent.state.private_note, "He never listens.");
+    assert.equal(sent.state.speaker.rank, 5);
+    assert.ok(!("x" in sent.questions));
+    for (const k of ["intent", "tone", "deference", "expressed_preference", "preference_hidden", "private_contradicts", "pressure", "distress", "promise", "self_sacrifice", "concern_for_others", "moralizes", "chess_reason"])
+      assert.ok(k in sent.questions, k);
+    assert.ok(!("voice" in sent.questions));
+    const bad = await s.call("POST", { kind: "council_message", public_message: "", private_note: null });
+    assert.equal(bad.status, 400);
+  } finally { await s.close(); await mock.close(); }
+});

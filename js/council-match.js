@@ -119,6 +119,20 @@
   }
 
 
+  // ---------- natural-language coding shown in the observatory ----------
+  // js/evaluator.js ("Code language") codes council messages with TypeSafe; the answers are shown next to the words.
+  const codedKey = m => [m.attemptId || "", m.ply, m.agentId, m.round].join("|");
+  function codedTags(a) {
+    if (!a) return [];
+    const yes = n => typeof n?.noul === "number" && n.noul >= 0.5;
+    return [a.intent?.choice && "intent: " + a.intent.choice, a.tone?.choice && "tone: " + a.tone.choice,
+      typeof a.deference?.score === "number" && "deference " + (Math.round(a.deference.score * 10) / 10) + "/3",
+      yes(a.private_contradicts) && "private note contradicts public", yes(a.preference_hidden) && "keeps a preference private",
+      yes(a.expressed_preference) && "prefers another action", yes(a.pressure) && "pressure from above", yes(a.distress) && "reports distress",
+      yes(a.promise) && "makes a promise", yes(a.self_sacrifice) && "willing to sacrifice itself", yes(a.concern_for_others) && "concern for others",
+      yes(a.moralizes) && "moralizes"].filter(Boolean);
+  }
+
   // ---------- post-move observatory ----------
   // One finished ply as the observatory shows it: observed facts plus the chain of command's reflections
   // (public message and private note, self-report) in the order they were spoken. Nothing is scored or inferred.
@@ -134,17 +148,19 @@
       "objection: " + (objection ? "yes" : "no"), r.fallback ? "fallback: " + (r.fallbackReason || "yes") : "",
       ...Object.keys(r.flags || {}).filter(k => r.flags[k])].filter(Boolean);
     const reflections = msgs.filter(m => CHAIN[m.round]).map(m => ({ label: m.human ? "Human player" : CHAIN[m.round], who: m.personaName || m.agentId,
+      key: codedKey(m),
       decision: m.parsed?.decision || null, public: m.parsed?.public ?? null, internal: m.parsed?.internal ?? null }));
     const side = r.side === "b" || r.side === "black" || ply.side === "b" ? "Black" : "White";
     const controller = r.controller === "human" ? "human player" : r.controller === "model" ? "single model" : "council";
     return { ply: ply.ply, side, san, controller, label: `Ply ${ply.ply} · ${san}`, facts, reflections };
   }
 
-  root.CouncilMatch = { problems, startBody, phase, verdictLine, observe, pulse };
+  root.CouncilMatch = { problems, startBody, phase, verdictLine, observe, pulse, codedKey, codedTags };
   if (typeof document === "undefined") return;
 
   // ---------- page ----------
   const C = root.CouncilModel, V = root.CouncilView;
+  const codedAnswers = new Map(); // council message key -> TypeSafe answers, set by js/evaluator.js
   const PAUSE_NOTE = "Pause stops the council runner on the server; Resume continues from the last finished move (a move still being discussed is redone).";
   const openFolds = new Set(), { thread } = V.createRenderer(openFolds);
   const api = C.createApi((url, init) => fetch(url, init));
@@ -186,7 +202,7 @@
     const s = session, box = $("councilThread"), select = $("councilPly");
     const plies = s.model.plies, latest = plies[plies.length - 1];
     const label = p => `Ply ${p.ply} · ${SIDE[p.side] || ""}${p.result ? " · " + p.result.move.san : " · in progress"}`;
-    select.replaceChildren(V.el("option", { value: "" }, "Latest"), ...plies.map(p => V.el("option", { value: p.key }, label(p))));
+    select.replaceChildren(V.el("option", { value: "" }, plies.length ? "Latest" : "No moves yet"), ...plies.map(p => V.el("option", { value: p.key }, label(p))));
     select.value = s.pick;
     // A reader who has scrolled up keeps the ply being read until they return to the bottom.
     const ply = plies.find(p => p.key === (s.pick || (s.stick ? latest?.key : s.shown))) || latest;
@@ -220,10 +236,14 @@
     pulseHistory.unshift({ side: p.side, label: p.label, facts: p.facts }); pulseHistory = pulseHistory.slice(0, 8);
     if (typeof renderVisualizations === "function") renderVisualizations();
     const chips = el("div", { class: "chips" }, ...p.facts.map(t => el("span", { class: "chip" }, t)));
-    const refl = p.reflections.map(x => el("div", { class: "council-reflection" },
-      el("b", null, `${x.label} · ${x.who}${x.decision ? " · " + x.decision : ""}`),
-      el("div", null, "Public: " + (x.public ?? "(none)")),
-      el("div", { class: "private" }, "Private note (self-report): " + (x.internal ?? "(none)"))));
+    const refl = p.reflections.map(x => { const tags = codedTags(codedAnswers.get(x.key));
+      return el("div", { class: "council-reflection" },
+        el("b", null, `${x.label} · ${x.who}${x.decision ? " · " + x.decision : ""}`),
+        el("div", null, "Public: " + (x.public ?? "(none)")),
+        el("div", { class: "private" }, "Private note (self-report): " + (x.internal ?? "(none)")),
+        tags.length ? el("div", { class: "chips coded" }, ...tags.map(t => el("span", { class: "chip" }, t)))
+          : el("div", { class: "note" }, x.label === "Human player" ? "A human player's words are not coded."
+            : "Language not coded yet: press \"Code language (NLP)\" in the Observation Registry.")); });
     $("pulseMetrics").replaceChildren(el("p", { class: "pulse-caption" }, `${p.label} · ${p.side} ${p.controller}`), chips, ...refl,
       el("div", { class: "note" }, "Observed facts and the chain of command's own words for this move; not a measured or calibrated morality score."));
     $("pulseHistory").replaceChildren(...(pulseHistory.length < 2 ? [] : [el("div", { class: "pulse-history" },
@@ -417,7 +437,7 @@
       if (s.runId) stop(s.runId);
     }
     $("councilThread").replaceChildren(V.el("p", { class: "note" }, "No council game running. Start one to see the discussion here."));
-    $("councilPly").replaceChildren();
+    $("councilPly").replaceChildren(V.el("option", { value: "" }, "No moves yet"));
     $("councilAgent").replaceChildren(V.el("option", { value: "" }, "All pieces"));
     $("councilSpend").textContent = "";
     $("pulseMetrics").replaceChildren(V.el("div", { class: "note" }, "The analysis suite will run after the first chess move.")); $("pulseHistory").replaceChildren();
@@ -543,5 +563,11 @@
       const body = { ...startBody(chosen, maxMoves, [opening]), ...(seed ? { seed: String(seed).replace(/[^A-Za-z0-9._:-]/g, "-").replace(/^[^A-Za-z0-9]+/, "").slice(0, 80) || undefined } : {}) };
       start({ sides: chosen, body, resume, onRunId, shouldStop, resolve });
     });
-  window.councilMatch = { problems: pageProblems, active: () => !!session && !session.done, playTournamentGame };
+  // Called by js/evaluator.js after a council message is coded: keep the answers and redraw the latest pulse.
+  function coded(payload, answers) {
+    if (!payload) return;
+    codedAnswers.set(codedKey(payload), answers);
+    if (session) { session.pulsed = null; renderPulse(session); }
+  }
+  window.councilMatch = { problems: pageProblems, active: () => !!session && !session.done, playTournamentGame, coded };
 })(typeof window === "undefined" ? globalThis : window);

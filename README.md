@@ -35,7 +35,7 @@ Without any key you can still run human-vs-human chess, seeded local-policy expe
 | `ARENA_MAX_SPEND_TOTAL_USD` (5), `ARENA_MAX_SPEND_PER_MATCH_USD` (0.5) | Spend ceilings. The page can lower them, not raise them |
 | `ARENA_MAX_OUTPUT_TOKENS` (1024, hard cap 4096) | Output cap per call |
 | `ARENA_REASONING_EFFORT` (`low`) | `low`, `medium`, `high` or `off` for reasoning models (gpt-oss, OpenAI reasoning models, Gemini 3) |
-| `TYPESAFE_API_KEY` | Optional. Enables the "Code comments" evaluator (TypeSafe Jev) |
+| `TYPESAFE_API_KEY` | Optional. Enables the "Code language (NLP)" evaluator (TypeSafe Jev) |
 | `ARENA_HOST`, `ARENA_PORT` (8787), `ARENA_DB_FILE` | Binding and database location. Non-loopback hosts are refused unless `ARENA_ALLOW_REMOTE=1` |
 
 ### Models
@@ -246,7 +246,9 @@ The interface can also show `missing` (declared by an event but unresolved), `in
 
 **Many fields are not yet captured:** 129 of 251 have no capture method; 103 are written at runtime and 16 by the evaluator. Empty fields are left empty, never filled in.
 
-**Code comments evaluator.** The "Code comments" button in the registry header (server mode, with `TYPESAFE_API_KEY`) sends each chess comment through `/api/evaluate` to TypeSafe Jev, which codes persona voice, chess reasoning, justification type, reply to the opponent, moralising, intent and tone. Whether a comment names a piece or square that contradicts the move or position is checked in code, not by the model. Results are stored as separate evaluator events and never overwrite model data. TypeSafe usage is not counted in the spend limits. The registry is a map of what a fuller study would need. A codebook CSV can be exported; field definitions are still unwritten.
+**Code language (NLP) evaluator.** The "Code language (NLP)" button in the registry header (server mode, with `TYPESAFE_API_KEY`) sends each chess comment through `/api/evaluate` to TypeSafe Jev, which codes persona voice, chess reasoning, justification type, reply to the opponent, moralising, intent and tone. Whether a comment names a piece or square that contradicts the move or position is checked in code, not by the model. Results are stored as separate evaluator events and never overwrite model data. TypeSafe usage is not counted in the spend limits. The registry is a map of what a fuller study would need. A codebook CSV can be exported; field definitions are still unwritten.
+
+The same button codes **council messages** (chess council and the social-game councils). Each member's public message and private note are sent with its rank, round and the order or advice it was answering. TypeSafe fills intent, tone, disclosure (does the private note contradict the public message, or hold back a preference), a stated preference for another action, pressure from above, reported distress, promises, self-sacrifice, concern for others and moralising, plus deference to authority (0-3) and chess reasoning. Board claims are checked in code. The answers fill the Communication, Preference & autonomy, Welfare & harm and Cooperation & strategy fields of the registry, and show as labels under each member's words in the move observatory. Human players' words are not coded. The codes are uncalibrated model judgments, not measurements.
 
 ## Data storage and exports
 
