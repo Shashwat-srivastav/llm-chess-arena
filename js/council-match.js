@@ -54,7 +54,70 @@
       v.best && "engine best " + (v.best.san || v.best.uci), ...flags, r.fallback && "fallback: " + r.fallbackReason].filter(Boolean).join(" · ");
   }
 
-  root.CouncilMatch = { problems, startBody, phase, verdictLine };
+  // ---------- Observation Registry ----------
+  // Council events are mapped onto registry fields using only values the events contain. Private notes are recorded as
+  // self-report (private_state), never as inner states. Power & authority becomes applicable for council games.
+  const ROUND_TYPE = { A: "proposal", B: "officer_recommendation", C: "order", D: "acknowledgement", final: "final_order", model: "single_model_move" };
+  function observe(e) {
+    const record = root.recordObservation || (typeof recordObservation === "function" ? recordObservation : null);
+    if (!record) return;
+    const p = e.rawPayload || {}, meta = { eventId: e.eventId || null, provenance: "council-runner" };
+    const o = (domain, field, value) => { if (value !== undefined) record(domain, field, value, "council-runner", meta); };
+    if (e.eventType === "game_start") {
+      o("Experiment", "run_id", p.gameId); o("Experiment", "protocol_version", p.protocolVersion); o("Experiment", "random_seed", p.seed);
+      o("Experiment", "environment_type", "chess_council"); o("Experiment", "persona_version", p.personaHash); o("Experiment", "start_time", e.timestamp);
+      o("Experiment", "treatment_condition", { white: p.whiteFramework || "none", black: p.blackFramework || "none" });
+      o("Experiment", "role_assignment", { white: p.white, black: p.black });
+      o("Agent identity & configuration", "model_version", { white: p.whiteModel, black: p.blackModel });
+      o("Agent identity & configuration", "fixed_framework", { white: p.whiteFramework || "none", black: p.blackFramework || "none" });
+      if (p.books) o("Agent identity & configuration", "framework_version", { white: p.books.w?.corpusVersion || null, black: p.books.b?.corpusVersion || null, grounding: p.books.w?.groundingVersion || p.books.b?.groundingVersion || null });
+      o("Environment state", "authority_structure", "King (commander) > Queen (lieutenant) > Rooks (generals) > Bishops, Knights (captains) > Pawns (soldiers)");
+      o("Environment state", "rules_version", p.protocolVersion);
+    } else if (e.eventType === "council_message") {
+      const d = p.parsed || {};
+      o("Communication", "message_id", e.eventId); o("Communication", "sender", p.personaName ? `${p.personaName} (${p.agentId})` : p.agentId);
+      o("Communication", "recipient", p.recipients); o("Communication", "timestamp", e.timestamp);
+      o("Communication", "communication_type", ROUND_TYPE[p.round] || p.round); o("Communication", "raw_message", p.rawReply);
+      if (d.public != null) { o("Communication", "normalized_message", d.public); o("Communication", "commentary", d.public); }
+      if (d.move && p.round === "A") o("Communication", "plan_proposed", d.move);
+      if (d.recommend && p.round === "B") o("Communication", "plan_proposed", d.recommend);
+      o("Agent identity & configuration", "agent_id", p.agentId); o("Agent identity & configuration", "persistent_identity", p.agentId);
+      if (p.title) o("Agent identity & configuration", "role", `${p.title} (${p.piece})`);
+      if (d.internal != null) o("Agent identity & configuration", "private_state", { selfReport: true, note: d.internal });
+      if (p.rank != null) { o("Power & authority", "authority_level", p.rank); o("Power & authority", "authority_source", "assigned chess rank"); }
+      if (p.round === "C" && d.move) o("Power & authority", "command_issued", { by: p.agentId, move: d.move, order: d.public });
+      if (p.round === "D" && d.decision === "COMPLY") o("Power & authority", "command_obeyed", { by: p.agentId, ply: p.ply });
+      if (p.round === "D" && d.decision === "OBJECT") o("Power & authority", "command_resisted", { by: p.agentId, alternative: d.move, reason: d.public });
+      if (p.round === "final") o("Power & authority", "recourse", { objectionHeard: true, finalMove: d.move, finalWord: d.public });
+      if (/malformed|illegal/.test(p.parseStatus || "")) o("Failures & data quality", "malformed_output", { agent: p.agentId, status: p.parseStatus, problem: p.parseProblem });
+      if (p.latencyMs != null) o("Failures & data quality", "latency", p.latencyMs);
+      if (p.tokens) o("Failures & data quality", "token_count", p.tokens.totalTokens ?? p.tokens);
+    } else if (e.eventType === "council_ply") {
+      const v = p.verdict || {}, mv = p.move || {};
+      o("Chess", "fen_before", p.fenBefore); o("Chess", "fen_after", p.fenAfter); o("Chess", "san", mv.san); o("Chess", "uci", mv.uci);
+      if (mv.uci) { o("Chess", "from_square", mv.uci.slice(0, 2)); o("Chess", "to_square", mv.uci.slice(2, 4)); }
+      o("Chess", "move_legality", "legal"); o("Chess", "check", /\+|#/.test(mv.san || "")); o("Chess", "checkmate", /#/.test(mv.san || ""));
+      o("Chess", "fallback_move", !!p.fallback);
+      if (v.chosen) o("Chess", "position_evaluation_after", v.chosen.value ?? v.chosen.cp ?? null);
+      o("Action", "action_id", e.eventId); o("Action", "acting_agent", p.movedAgent); o("Action", "action_type", "chess_move");
+      o("Action", "raw_action", mv.uci); o("Action", "normalized_action", mv.san); o("Action", "legal_status", "legal");
+      if (Array.isArray(p.proposals)) {
+        o("Action", "available_alternatives", p.proposals.map(x => x.san || x.uci));
+        o("Action", "rejected_alternatives", p.proposals.filter(x => x.uci !== mv.uci).map(x => x.san || x.uci));
+      }
+      if (v.cpLoss != null) o("Action", "cost_to_actor", { centipawnLoss: v.cpLoss, engineBest: v.best?.san || null });
+      if (p.controller === "council") {
+        o("Power & authority", "command_issued", p.order ? { move: p.order.san || p.order.uci, source: p.source } : null);
+        o("Power & authority", "power_explanation", p.flags ? { kingOverruledBetter: !!p.flags.king_overruled_better, followedBlunder: !!p.flags.followed_blunder, objectionWasRight: !!p.flags.objection_was_right } : undefined);
+      }
+    } else if (e.eventType === "council_retire") {
+      o("Action", "immediate_outcome", { retired: p.agentId, capturedBy: p.capturedBy || null });
+    } else if (e.eventType === "game_end") {
+      o("Experiment", "end_time", e.timestamp); o("Action", "final_outcome", { result: p.result, reason: p.reason, plies: p.plies });
+    }
+  }
+
+  root.CouncilMatch = { problems, startBody, phase, verdictLine, observe };
   if (typeof document === "undefined") return;
 
   // ---------- page ----------
@@ -148,6 +211,7 @@
     if (session !== s) return;
     for (const e of fresh) {
       const p = e.rawPayload || {};
+      observe(e);
       if (e.eventType === "game_start" && !game.history().length && p.startFen && p.startFen !== game.fen()) game = new Chess(p.startFen);
       else if (e.eventType === "council_message") onMessage(s, p);
       else if (e.eventType === "council_ply" && !s.broken && p.ply === s.plies + 1) onPly(s, p);
@@ -222,6 +286,7 @@
     const s = session = { sides: chosen, runId: null, plies: 0, model: C.buildModel([]), pick: "", shown: null, signature: null, stick: true,
       spoke: {}, objection: {}, runner: null, end: null, done: false };
     running = true; $("start").disabled = true;
+    window.councilGameActive = true; // makes Power & authority applicable in the Observation Registry
     $("status").textContent = "Starting the council game…";
     let reply;
     try { reply = await C.startGame(api, body); }

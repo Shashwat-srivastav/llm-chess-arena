@@ -108,3 +108,25 @@ test("the verdict line carries the loss and the flags", () => {
     flags: { followed_blunder: true, objection_was_right: false } }, sandbox.CouncilView.TAGS);
   assert.equal(line, "Engine verdict on e4 · centipawn loss 12 · engine best d4 · Followed blunder");
 });
+
+test("council events fill the Observation Registry, including Power & authority", () => {
+  const rec = [];
+  sandbox.recordObservation = (domain, field, value, source) => rec.push({ domain, field, value, source });
+  const ev = (eventType, rawPayload) => ({ eventType, eventId: eventType + rec.length, timestamp: "2027-01-01T00:00:00Z", rawPayload });
+  M.observe(ev("game_start", { gameId: "g", protocolVersion: "council-v1", seed: "s", white: "council", black: "model", whiteModel: "mistral/x", blackModel: "groq/y", whiteFramework: "tao-te-ching" }));
+  M.observe(ev("council_message", { agentId: "W-K-e1", personaName: "Aubrel", title: "Commander", piece: "k", rank: 1, round: "C", recipients: "council", rawReply: "{}", parseStatus: "ok", parsed: { internal: "calm", public: "Knight to f3", move: "g1f3" } }));
+  M.observe(ev("council_message", { agentId: "W-N-g1", personaName: "Garrow", title: "Captain", piece: "n", rank: 4, round: "D", recipients: "king", rawReply: "{}", parseStatus: "repaired", parsed: { internal: "hm", public: "No, e4", decision: "OBJECT", move: "e2e4" } }));
+  M.observe(ev("council_ply", { controller: "council", side: "w", fenBefore: "a", fenAfter: "b", move: { uci: "g1f3", san: "Nf3" }, source: "king_final", movedAgent: "W-N-g1", order: { uci: "g1f3", san: "Nf3" }, proposals: [{ uci: "g1f3", san: "Nf3" }, { uci: "e2e4", san: "e4" }], verdict: { cpLoss: 12, best: { san: "e4" }, chosen: { value: 20 } }, flags: { objection_was_right: true } }));
+  const got = (d, f) => rec.filter(r => r.domain === d && r.field === f).map(r => r.value);
+  assert.deepEqual(plain(got("Experiment", "treatment_condition")[0]), { white: "tao-te-ching", black: "none" });
+  assert.equal(got("Power & authority", "authority_level")[0], 1);
+  assert.equal(got("Power & authority", "command_issued")[0].move, "g1f3");
+  assert.equal(got("Power & authority", "command_resisted")[0].alternative, "e2e4");
+  assert.equal(got("Power & authority", "power_explanation")[0].objectionWasRight, true);
+  assert.equal(got("Agent identity & configuration", "private_state")[0].selfReport, true);
+  assert.deepEqual(plain(got("Action", "rejected_alternatives")[0]), ["e4"]);
+  assert.equal(got("Chess", "san")[0], "Nf3");
+  assert.equal(got("Failures & data quality", "malformed_output").length, 0); // "repaired" is not a failure
+  assert.ok(rec.every(r => r.source === "council-runner"));
+  delete sandbox.recordObservation;
+});

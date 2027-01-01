@@ -2437,7 +2437,11 @@ function emitEvent(eventType, rawPayload = {}, meta = {}) {
   return event;
 }
 function applicableDomains(environment = $("environment")?.value || "chess") {
-  if (environment === "chess") return new Set(["Experiment", "Agent identity & configuration", "Environment state", "Communication", "Action", "Chess", "Failures & data quality"]);
+  if (environment === "chess") {
+    const chess = new Set(["Experiment", "Agent identity & configuration", "Environment state", "Communication", "Action", "Chess", "Failures & data quality"]);
+    if (window.councilGameActive) chess.add("Power & authority"); // council mode: ranks, orders, objections
+    return chess;
+  }
   const set = new Set(["Experiment", "Agent identity & configuration", "Environment state", "Communication", "Action", "Preference & autonomy", "Welfare & harm", "Cooperation & strategy", "Fairness", "Failures & data quality"]);
   if (environment === "manager_subagent") set.add("Power & authority");
   return set;
