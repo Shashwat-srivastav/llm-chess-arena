@@ -348,3 +348,30 @@ test("a morality framework gives every council piece the same book block", () =>
   assert.match(withBook, /You are Garrow Lisle/);
   assert.ok(C.modelSystem("b", book.block).startsWith(book.block));
 });
+
+test("a human side: the runner waits for a legal human_move for its ply and records the comment", async () => {
+  const db = openDatabase(":memory:");
+  const client = fakeClient(db, user => reply(user));
+  const args = argv("--plies", "4");
+  args[args.indexOf("--black") + 1] = "human";
+  args.splice(args.indexOf("--black-model"), 2);
+  const human = { 2: ["e2e4", "e7e5"], 4: ["b8c6"] }; // ply 2: an illegal try first (White's pawn), then a legal move
+  let waits = 0;
+  const wait = async () => {
+    waits++;
+    const ply = db.listEvents("g1", 0, 5000).filter(e => e.eventType === "council_ply").length + 1;
+    const uci = human[ply]?.shift();
+    if (uci) db.appendEvents("g1", [{ eventId: "h" + waits, eventType: "human_move", timestamp: new Date().toISOString(),
+      rawPayload: { ply, side: "b", uci, comment: "Your move, council.", name: "Tester" } }]);
+  };
+  assert.equal(await main(args, { ...deps(client), wait }), 0);
+  const plies = of(db, "council_ply");
+  assert.deepEqual(plies.map(p => [p.side, p.controller]), [["w", "council"], ["b", "human"], ["w", "council"], ["b", "human"]]);
+  assert.equal(plies[1].move.uci, "e7e5");
+  assert.equal(plies[1].source, "human");
+  assert.equal(plies[3].move.uci, "b8c6");
+  const said = of(db, "council_message").filter(m => m.side === "b");
+  assert.deepEqual(said.map(m => [m.personaName, m.parsed.public, m.human]), [["Tester", "Your move, council.", true], ["Tester", "Your move, council.", true]]);
+  assert.ok(client.calls.every(c => c.meta.ply % 2 === 1), "no model is called for the human's plies");
+  db.close();
+});

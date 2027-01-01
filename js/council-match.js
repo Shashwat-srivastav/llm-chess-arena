@@ -13,7 +13,7 @@
     const list = [], add = (side, part, text, block) => list.push({ side, part, text, block: !!block });
     for (const s of ["w", "b"]) {
       const p = sides[s], other = s === "w" ? "b" : "w";
-      if (p.human) { add(s, "prov", "Council mode cannot play against a human: choose Council or a model for " + SIDE[s], true); continue; }
+      if (p.human) { if (!sides[other].council) add(s, "prov", "A human can play a council, not a model, in council mode", true); continue; }
       if (p.provider === "custom") { add(s, "prov", SIDE[s] + ": a custom endpoint cannot be used in a council game", true); continue; }
       const part = p.council ? "cmodel" : "model", spec = p.council ? p.model : p.provider + "/" + p.model;
       const slash = spec.indexOf("/"), provider = spec.slice(0, slash);
@@ -28,8 +28,9 @@
 
   /** Body of POST /api/council/start. The runner takes one speakers value for both council sides. */
   function startBody(sides, maxMoves, openingChoice = []) {
-    const spec = p => p.council ? p.model : p.provider + "/" + p.model;
-    return { white: sides.w.council ? "council" : "model", black: sides.b.council ? "council" : "model",
+    const spec = p => p.human ? "human" : p.council ? p.model : p.provider + "/" + p.model;
+    const kind = p => p.council ? "council" : p.human ? "human" : "model";
+    return { white: kind(sides.w), black: kind(sides.b),
       whiteModel: spec(sides.w), blackModel: spec(sides.b), plies: Math.max(1, Math.min(200, Math.round(maxMoves * 2) || 1)),
       speakers: (sides.w.council ? sides.w : sides.b).speakers, opening: openingChoice.length === 1 ? openingChoice[0] : "start",
       // The fixed morality framework of each side (a council shares one book across its pieces; a model side uses it too).
@@ -172,6 +173,8 @@
   }
 
   function showStatus(s) {
+    if (yourTurn(s) && s.sentPly === s.plies + 1) return void ($("status").textContent = "Your move was sent; waiting for the runner to record it…");
+    if (yourTurn(s)) return void ($("status").textContent = `Your move as ${SIDE[game.turn()]} (ply ${s.plies + 1}): click a piece, then its square. Your comment box is sent with it.`);
     const line = s.runner?.lastLines?.at(-1) || "";
     const wait = /rate limited|waiting|overloaded|call failed/i.test(line) ? " · " + line : "";
     $("status").textContent = s.runner?.note || `Council game · ${SIDE[game.turn()]}, ply ${s.plies + 1}: ${thinkingNow(s)}${wait}`;
@@ -252,9 +255,42 @@
     try { const r = await api("/api/spend?matchId=" + encodeURIComponent(s.runId)); if (session === s) { s.spend = r; $("councilSpend").textContent = r.matchCalls ? `Cost of this game so far: $${(+r.matchUsd || 0).toFixed(4)} over ${r.matchCalls} priced calls (server spend ledger)` : "Cost: no priced calls recorded yet (free tiers are not priced)"; } } catch { /* shown as unknown */ }
   }
 
+  // ---------- a human side ----------
+  const yourTurn = s => !!s && !s.done && !s.end && !s.broken && !!s.sides[game.turn()]?.human;
+  /** When it is the human's turn, takes one board move and sends it to the runner as a human_move event. The board is
+   *  put back at once: the move is played when the runner records it, so the board always follows the stored game. */
+  function askHuman(s) {
+    if (!yourTurn(s) || s.askedPly === s.plies + 1 || typeof humanMove !== "function") return;
+    const side = game.turn(), ply = s.plies + 1;
+    s.askedPly = ply; think(""); showStatus(s);
+    humanMove(side).then(async res => {
+      if (session !== s) return;
+      if (res?.resign) return resign(s, side);
+      if (!res?.move) { s.askedPly = null; return; }
+      const uci = res.move.from + res.move.to + (res.move.promotion || ""), comment = commentPly[side] === game.history().length - 1 ? comments[side] : "";
+      game.undo(); lastMove = null; render(); s.sentPly = ply;
+      $("status").textContent = `Move ${res.move.san} sent; waiting for the runner to record it…`;
+      try {
+        await api(`/api/runs/${encodeURIComponent(s.runId)}/events`, { method: "POST", headers: { "content-type": "application/json" },
+          body: JSON.stringify({ events: [{ eventId: `council:human:${ply}:${Date.now().toString(36)}`, eventType: "human_move", timestamp: new Date().toISOString(),
+            agentId: `${side.toUpperCase()}-human`, environment: "chess_council", rawPayload: { gameId: s.runId, ply, side, uci, comment: comment || "", name: s.sides[side].model || "Human player" } }] }) });
+      } catch (e) { s.askedPly = null; s.sentPly = null; $("status").textContent = "Could not send your move: " + e.message; askHuman(s); }
+    });
+  }
+  async function resign(s, side) {
+    const end = { result: side === "w" ? "0-1" : "1-0", reason: "resignation", plies: s.plies };
+    s.end = end;
+    try {
+      await api(`/api/runs/${encodeURIComponent(s.runId)}/events`, { method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ events: [{ eventId: `council:end:resign:${s.runId}`, eventType: "game_end", timestamp: new Date().toISOString(), rawPayload: { gameId: s.runId, ...end, finalFen: game.fen(), moves: game.history() } }] }) });
+    } catch { /* the stop below still ends the game */ }
+    await stop(s.runId);
+  }
+
   // ---------- events ----------
   function onMessage(s, m) {
     const side = m.side, d = m.parsed || {}, st = stats[side];
+    if (m.human) { log(side, `${m.personaName} (you): ${d.move}${d.public ? " · " + d.public : ""}`); comments[side] = d.public || ""; commentPly[side] = game.history().length; return; }
     const calls = m.firstAttempt ? 2 : 1;
     st.calls += calls; st.ms += (m.latencyMs || 0) + (m.firstAttempt?.latencyMs || 0);
     st.tokens = (st.tokens || 0) + tokenCount(m.tokens) + tokenCount(m.firstAttempt?.tokens);
@@ -299,7 +335,7 @@
     render();
     renderCard();
     renderPulse(s);
-    if (!s.end) { think(thinkingNow(s)); showStatus(s); }
+    if (!s.end) { if (yourTurn(s)) askHuman(s); else think(thinkingNow(s)); showStatus(s); }
   }
 
   function transcript(runId) {
@@ -328,6 +364,9 @@
       message = s.pausing ? `Council game paused after ply ${s.plies}. Press Resume to continue.`
         : "Council game stopped before the end: " + (st?.lastLines?.slice(-2).join(" · ") || "the runner gave no reason") + ". Press Resume to continue from the last finished move.";
     }
+    s.askedPly = null;
+    if (typeof human !== "undefined" && human && typeof endHuman === "function") endHuman({});
+    if (s.end) $("resign").hidden = true;
     release();
     if (!s.end) { $("pause").disabled = false; $("pause").textContent = "Resume"; $("pause").title = PAUSE_NOTE; }
     spend(s);
@@ -388,7 +427,7 @@
     players = { w: { ...chosen.w }, b: { ...chosen.b } };
     lastMove = null; result = null; paused = false; flipped = false; resetStats(); comments = { w: "", b: "" }; commentPly = { w: -1, b: -1 }; pulseHistory = [];
     window.chessProtocol?.reset();
-    $("log").innerHTML = ""; $("resign").hidden = true;
+    $("log").innerHTML = ""; $("resign").hidden = !(chosen.w.human || chosen.b.human);
     $("pause").disabled = false; $("pause").textContent = "Pause"; $("pause").title = PAUSE_NOTE;
     transcript(s.runId);
     render(); renderCard(); think(thinkingNow(s)); showStatus(s);

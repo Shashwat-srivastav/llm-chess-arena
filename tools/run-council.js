@@ -46,7 +46,8 @@ function parseArgs(argv) {
     else throw new Fatal("Unknown flag " + a);
   }
   for (const side of ["white", "black"]) {
-    if (!["council", "model"].includes(o[side])) throw new Fatal(`--${side} must be council or model`);
+    if (!["council", "model", "human"].includes(o[side])) throw new Fatal(`--${side} must be council, model or human`);
+    if (o[side] === "human") { o[side + "Model"] = "human"; continue; } // moves come from the page as human_move events
     if (!o[side + "Model"]) throw new Fatal(`--${side}-model provider/model is required`);
     try { parseModel(o[side + "Model"]); } catch (e) { throw new Fatal(e.message); }
   }
@@ -130,6 +131,7 @@ function dryRun(o, Chess, state, log) {
   const ctx = { Chess, game: state.game, roster: state.roster, sans: [], ply: 1, seed: o.seed, cap: o.speakers, turns: new Map(), previous: null,
     legal: state.game.moves({ verbose: true }) };
   let system, user, who;
+  if (kind === "human") { log("First move is the human player's: no model call."); return; }
   if (kind === "model") { system = C.modelSystem(side, o.books[side].block); user = C.userModel(ctx); who = C.SIDES[side] + " model"; }
   else {
     const [first] = C.selectSpeakers(ctx);
@@ -152,7 +154,29 @@ function dryRun(o, Chess, state, log) {
   log("Dry run: nothing was sent.");
 }
 
-/** deps (for tests): {log, client, engine, defaultPersonas}. */
+
+/** The human player's move: waits for a human_move event for this ply that is legal here, then records any comment
+ *  as a public message (round "model", so it shows like a single-player side). Stopping the runner ends the wait. */
+async function humanTurn(client, runId, state, side, ply, emit, wait = ms => new Promise(r => setTimeout(r, ms))) {
+  const legal = state.game.moves({ verbose: true });
+  for (;;) {
+    const events = await loadEvents(client, runId);
+    for (const e of events) {
+      const p = e.rawPayload || {};
+      if (e.eventType !== "human_move" || p.ply !== ply || p.side !== side || typeof p.uci !== "string") continue;
+      const chosen = legal.find(m => C.uciOf(m) === p.uci);
+      if (!chosen) continue;
+      const comment = typeof p.comment === "string" ? p.comment.slice(0, 360) : "";
+      await emit({ round: "model", order: 0, ply, side, agentId: `${side.toUpperCase()}-human`, personaName: p.name ? String(p.name).slice(0, 60) : "Human player",
+        recipients: "council", parsed: { move: p.uci, public: comment || null }, parseStatus: "ok", human: true });
+      return { side, speakers: [], tactical: [], officers: [], proposals: [], order: null, orderedAgent: null, objection: null,
+        chosen, source: "human", fallback: false, fallbackReason: null };
+    }
+    await wait(1000);
+  }
+}
+
+/** deps (for tests): {log, client, engine, defaultPersonas, wait}. */
 async function main(argv, deps = {}) {
   const o = parseArgs(argv);
   const log = deps.log || (line => console.log(line));
@@ -190,7 +214,7 @@ async function main(argv, deps = {}) {
   try {
     while (!over && state.ply < o.plies) {
       const ply = state.ply + 1, side = state.game.turn(), kind = side === "w" ? o.white : o.black;
-      const spec = parseModel(side === "w" ? o.whiteModel : o.blackModel);
+      const spec = kind === "human" ? null : parseModel(side === "w" ? o.whiteModel : o.blackModel);
       // A provider failure is tried once more; rate limits are already waited out by the client.
       const call = async ({ system, user, meta }) => {
         const payload = { ...spec, system, user, params: PARAMS, maxOutputTokens: MAX_OUTPUT_TOKENS, runId: o.runId, matchId: o.runId, meta: { runId: o.runId, ...meta } };
@@ -207,7 +231,8 @@ async function main(argv, deps = {}) {
           hear(state, m);
           return post([event("council_message", `council:msg:${ply}:${m.order}:${attemptId}`, ply, m.agentId, m.recipients === "king" ? `${side.toUpperCase()}-K-e${side === "w" ? 1 : 8}` : null, m)]);
         } };
-      const turn = kind === "council" ? await C.runCouncil(ctx) : await C.runModelTurn(ctx);
+      const turn = kind === "council" ? await C.runCouncil(ctx) : kind === "human" ? await humanTurn(client, o.runId, state, side, ply, ctx.emit, deps.wait)
+        : await C.runModelTurn(ctx);
       const fenBefore = state.game.fen();
       const judged = await C.verdict(engine, fenBefore, turn, o.depth);
       const san = uci => new Chess(fenBefore).move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] })?.san || null;
@@ -260,4 +285,4 @@ if (require.main === module) {
   main(process.argv.slice(2)).then(code => process.exit(code), e => { console.error(e instanceof Fatal ? e.message : e); process.exit(1); });
 }
 
-module.exports = { main, parseArgs, loadPersonas, loadEvents, restore, newState, gameResult };
+module.exports = { main, humanTurn, parseArgs, loadPersonas, loadEvents, restore, newState, gameResult };

@@ -30,14 +30,16 @@ test("readPlayer returns the council fields and the chosen framework", () => {
   assert.equal(p.morality, "tao-te-ching");
 });
 
-test("council can play council or a model, never a human", () => {
+test("council can play council, a model or a human", () => {
   assert.equal(check(model(), model()), null, "no council side: the page's own checks apply");
   assert.deepEqual(check(council(), council()), []);
   assert.deepEqual(check(council(), model()), []);
   assert.deepEqual(check(model(), council()), []);
-  const human = check(council(), { provider: "human", human: true, model: "You" });
-  assert.equal(human[0].block, true);
-  assert.match(human[0].text, /cannot play against a human/);
+  const you = { provider: "human", human: true, model: "You" };
+  assert.deepEqual(check(council(), you), []);
+  assert.deepEqual(check(you, council()), []);
+  assert.deepEqual(plain(M.startBody({ w: you, b: council() }, 2)).white, "human");
+  assert.deepEqual(plain(M.startBody({ w: you, b: council() }, 2)).whiteModel, "human");
   assert.equal(check(council(), model({ provider: "custom" }))[0].block, true);
   assert.equal(check(council(), model(), { serverMode: false })[0].block, true);
 });

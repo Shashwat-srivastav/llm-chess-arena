@@ -29,8 +29,10 @@ function createCouncilGames({ spawn = childProcess.spawn, env, redact, HttpError
     const books = frameworkIds();
     for (const [name, v] of [["whiteFramework", whiteFramework], ["blackFramework", blackFramework]])
       if (v !== "none" && !books.includes(v)) throw bad(`${name} must be none or one of: ${books.join(", ")}`);
-    for (const [name, v] of [["white", white], ["black", black]]) if (v !== "council" && v !== "model") throw bad(`${name} must be council or model`);
-    for (const [name, v] of [["whiteModel", whiteModel], ["blackModel", blackModel]]) {
+    for (const [name, v] of [["white", white], ["black", black]]) if (!["council", "model", "human"].includes(v)) throw bad(`${name} must be council, model or human`);
+    if (white !== "council" && black !== "council") throw bad("at least one side must be a council");
+    for (const [name, v, kind] of [["whiteModel", whiteModel, white], ["blackModel", blackModel, black]]) {
+      if (kind === "human") continue;
       if (typeof v !== "string" || !MODEL_SPEC_RE.test(v)) throw bad(name + " must be written provider/model");
       const slash = v.indexOf("/"), provider = v.slice(0, slash);
       // The runner has no way to pass a custom endpoint URL, so "custom" cannot be used here.
@@ -42,7 +44,7 @@ function createCouncilGames({ spawn = childProcess.spawn, env, redact, HttpError
     const openings = loadOpenings().map(o => o.id);
     if (!openings.includes(opening)) throw bad("opening must be one of: " + openings.join(", "));
     if (seed !== undefined && (typeof seed !== "string" || !SEED_RE.test(seed))) throw bad("seed may only use letters, digits and . _ : - (80 at most)");
-    const args = ["--white", white, "--black", black, "--white-model", whiteModel, "--black-model", blackModel,
+    const args = ["--white", white, "--black", black, "--white-model", white === "human" ? "human" : whiteModel, "--black-model", black === "human" ? "human" : blackModel,
       "--plies", String(plies), "--speakers", String(speakers), "--opening", opening,
       "--white-framework", whiteFramework, "--black-framework", blackFramework];
     if (seed !== undefined) args.push("--seed", seed);
