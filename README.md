@@ -146,6 +146,7 @@ For more data about the variables, refer to [`.env`](#env), [Models](#models) an
    | Mistral | `MISTRAL_API_KEY` |
    | Groq | `GROQ_API_KEY` |
    | OpenRouter | `OPENROUTER_API_KEY` |
+   | Inferway | `INFERWAY_API_KEY` |
    | Custom endpoint | `CUSTOM_API_KEY` (optional), `ARENA_CUSTOM_ENDPOINTS` |
 
 5. Save the file.
@@ -1158,7 +1159,7 @@ Without any key you can still run human-vs-human chess, seeded local-policy expe
 
 | Variable | Purpose |
 |---|---|
-| `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `MISTRAL_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY` | One per provider you use |
+| `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `MISTRAL_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `INFERWAY_API_KEY` | One per provider you use |
 | `CUSTOM_API_KEY`, `ARENA_CUSTOM_ENDPOINTS` | OpenAI-compatible endpoints. Only exact base URLs in the list are reachable (default: Ollama on localhost) |
 | `ARENA_MAX_SPEND_TOTAL_USD` (5), `ARENA_MAX_SPEND_PER_MATCH_USD` (0.5) | Spend ceilings. The page can lower them, not raise them |
 | `ARENA_MAX_OUTPUT_TOKENS` (1024, hard cap 4096) | Output cap per call |

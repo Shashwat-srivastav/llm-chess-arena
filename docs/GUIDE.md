@@ -127,6 +127,7 @@ For more data about the variables, refer to [`.env`](#env), [Models](#models) an
    | Mistral | `MISTRAL_API_KEY` |
    | Groq | `GROQ_API_KEY` |
    | OpenRouter | `OPENROUTER_API_KEY` |
+   | Inferway | `INFERWAY_API_KEY` |
    | Custom endpoint | `CUSTOM_API_KEY` (optional), `ARENA_CUSTOM_ENDPOINTS` |
 
 5. Save the file.

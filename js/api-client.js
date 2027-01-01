@@ -24,6 +24,7 @@
       "groq/openai/gpt-oss-120b": { inputPerMTok: 0.15, outputPerMTok: 0.75 },
       "groq/openai/gpt-oss-20b": { inputPerMTok: 0.075, outputPerMTok: 0.3 },
       "groq/qwen/qwen3.8-27b": { inputPerMTok: 0, outputPerMTok: 0, _note: "free tier on this account (2026-12-31): not billed; enter real prices if you move to a paid plan" },
+      "inferway/qwen/qwen4-35b-a3b-uncensored": { inputPerMTok: 0, outputPerMTok: 0, _note: "free tier (1.5M tokens/day, checked 2027-01-01); uncensored fine-tune, for pipeline trials only; enter real prices if you pay" },
       "gemini/gemini-3.8-flash": { inputPerMTok: 0, outputPerMTok: 0, _note: "free tier on this account (2026-12-31): not billed; enter real prices if you move to a paid plan" },
       "gemini/gemini-3.5-flash": { inputPerMTok: 0, outputPerMTok: 0, _note: "free tier on this account (2026-12-31): not billed; enter real prices if you move to a paid plan" },
       "gemini/gemini-3.5-flash-lite": { inputPerMTok: 0, outputPerMTok: 0, _note: "free tier on this account (2026-12-31): not billed; enter real prices if you move to a paid plan" },

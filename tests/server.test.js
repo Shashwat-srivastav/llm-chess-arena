@@ -16,10 +16,10 @@ const { loadClient } = require("./load-client");
 const FAKE_KEYS = {
   ANTHROPIC_API_KEY: "sk-ant-FAKE-anthropic-0123456789abcdef", OPENAI_API_KEY: "sk-FAKE-openai-0123456789abcdef",
   GEMINI_API_KEY: "AIzaFAKEgemini0123456789abcdef", MISTRAL_API_KEY: "FAKE-mistral-0123456789abcdef",
-  GROQ_API_KEY: "gsk_FAKEgroq0123456789abcdef", OPENROUTER_API_KEY: "sk-or-FAKE-openrouter-0123456789", CUSTOM_API_KEY: "FAKE-custom-0123456789abcdef",
+  GROQ_API_KEY: "gsk_FAKEgroq0123456789abcdef", OPENROUTER_API_KEY: "sk-or-FAKE-openrouter-0123456789", INFERWAY_API_KEY: "FAKE-inferway-0123456789abcdef", CUSTOM_API_KEY: "FAKE-custom-0123456789abcdef",
 };
 const DEFAULT_MODELS = { anthropic: "claude-sonnet-5-5", openai: "gpt-5-mini", gemini: "gemini-3.8-flash", mistral: "ministral-14b-latest",
-  groq: "openai/gpt-oss-120b", openrouter: "anthropic/claude-sonnet-5-5", custom: "llama3.1" };
+  groq: "openai/gpt-oss-120b", openrouter: "anthropic/claude-sonnet-5-5", inferway: "qwen/qwen4-35b-a3b-uncensored", custom: "llama3.1" };
 
 let mock, app, base, token, tmp, env;
 
@@ -29,6 +29,7 @@ function makeEnv(dbFile, extra = {}) {
     ARENA_ANTHROPIC_BASE_URL: mock.url + "/anthropic/v1", ARENA_OPENAI_BASE_URL: mock.url + "/openai/v1",
     ARENA_GEMINI_BASE_URL: mock.url + "/gemini/v1beta", ARENA_MISTRAL_BASE_URL: mock.url + "/mistral/v1",
     ARENA_GROQ_BASE_URL: mock.url + "/groq/v1", ARENA_OPENROUTER_BASE_URL: mock.url + "/openrouter/v1",
+    ARENA_INFERWAY_BASE_URL: mock.url + "/inferway/v1",
     ARENA_CUSTOM_ENDPOINTS: mock.url + "/custom/v1",
     ARENA_MAX_SPEND_TOTAL_USD: "1", ARENA_MAX_SPEND_PER_MATCH_USD: "0.05",
   }, extra);
