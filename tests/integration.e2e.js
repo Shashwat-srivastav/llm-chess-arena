@@ -87,6 +87,16 @@ const { createServer } = require("../server/server");
     const runs = await page.evaluate(() => window.runStore.listRuns());
     check(runs.length >= 1, `runs persisted to the server DB (${runs.length})`);
     if (shots) { await page.screenshot({ path: path.join(shots, "integration-served.png"), fullPage: false }); }
+    // A chess comment with a checkable claim gets Communication.message_accuracy from the board check, with no API call.
+    const acc = await page.evaluate(async () => {
+      const meta = { agentId: "w", experimentId: "acc-test", environment: "chess", source: "test", component: "acc" };
+      emitEvent("move_requested", { side: "w", turn: 1, fenBefore: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1" }, meta);
+      const c = emitEvent("commentary_generated", { comment: "My queen on e5 will decide this.", commentType: "public" }, meta);
+      await new Promise(r => setTimeout(r, 2600));
+      const ev = pipeline.events.find(e => e.eventType === "board_claims_checked" && e.rawPayload?.sourceEventId === c.eventId);
+      return { value: ev?.rawPayload?.message_accuracy, recorded: observationEvents.some(r => r.fieldId === "Communication.message_accuracy" && r.sourceEventIds?.at(-1) === ev?.eventId) };
+    });
+    check(acc.value === "contradicts board" && acc.recorded, `a false board claim is recorded as message_accuracy without TypeSafe (${JSON.stringify(acc)})`);
     // The observation store grows with the writes, not their square: 2,000 writes of one field by 2,000 events.
     const growth = await page.evaluate(() => {
       const before = observationEvents.length, t0 = performance.now();

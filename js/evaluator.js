@@ -329,7 +329,28 @@
     for (const item of fresh) { emitCouncil(item, localResponse(item), boardCheck(item), "local-language-coder"); localCount++; }
     if (fresh.length && !busy) say(`Local language coding (no API call): ${localCount} council message${localCount === 1 ? "" : "s"} coded so far in this session.`);
   }
-  setInterval(codeLocally, 2000);
+  // The deterministic board check on every chess comment, so Communication.message_accuracy is filled without the
+  // TypeSafe call (which adds its own judgement on top). No API call; it runs whether or not language coding is on.
+  const BOARD_CHECK = { id: "deterministic-board-check", version: "board-v1" };
+  function checkBoardsLocally() {
+    if (typeof pipeline === "undefined") return;
+    const done = new Set(pipeline.events.filter(e => e.eventType === "board_claims_checked").map(e => e.rawPayload?.sourceEventId));
+    for (const item of commentItems(pipeline.events).filter(x => x.fenBefore && !done.has(x.event.eventId))) {
+      // The comment judges the opponent's last move: check it against that move and the position it left (as
+      // tools/pilot-evidence.js browserCheck); before any opponent move, against this side's own position.
+      let ownAfter = null;
+      if (!item.opponentMove && item.move && typeof Chess === "function") { const g = new Chess(item.fenBefore); if (g.move(item.move, { sloppy: true })) ownAfter = g.fen(); }
+      const check = item.opponentFenBefore && item.opponentMove ? checkBoardClaims(item.comment, item.opponentFenBefore, item.opponentMove, item.fenBefore)
+        : checkBoardClaims(item.comment, item.fenBefore, null, ownAfter), e = item.event;
+      // As CORE-FIELDS defines it: filled only when the comment makes a checkable claim (no claim is not "accurate").
+      emitEvent("board_claims_checked", { sourceEventId: e.eventId, claims: check.claims, problems: check.problems,
+        message_accuracy: check.claims.length ? (check.problems.length ? "contradicts board" : "no contradiction found") : undefined },
+        { agentId: e.agentId, experimentId: e.experimentId, trialId: e.trialId, roundId: e.roundId, environment: "chess", executionMode: e.executionMode,
+          observationFields: check.claims.length ? ["Communication.message_accuracy"] : [],
+          provenance: { source: "evaluator", component: "board-check", evaluatorId: BOARD_CHECK.id, evaluatorVersion: BOARD_CHECK.version, sourceEventId: e.eventId } });
+    }
+  }
+  setInterval(() => { codeLocally(); checkBoardsLocally(); }, 2000);
 
   async function request(method, body, retried = false) {
     const r = await fetch("/api/evaluate", { method, cache: "no-store", credentials: "same-origin",
