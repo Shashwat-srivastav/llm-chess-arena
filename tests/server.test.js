@@ -294,7 +294,7 @@ test("GET /api/model-calls/<id> returns the full record with meta, config hash, 
   assert.equal(row.config_hash, sha(P.configHashInput({ provider: "mistral", model: "ministral-14b-latest", system: "SYS",
     history: [{ role: "user", content: key }], user: "my key is " + key + ", a skillfully-played line", params: { temperature: 1 } })));
   assert.equal(row.model_alias_floating, true); assert.ok(!Number.isNaN(Date.parse(row.server_started_at)));
-  assert.ok(row.app_commit === null || /^[0-9a-f]{40}$/.test(row.app_commit));
+  assert.ok(row.app_commit === null || /^[0-9a-f]{40}(-dirty)?$/.test(row.app_commit));
   assert.ok(!JSON.stringify(row).includes(key));
   const pinned = await (await modelCall("gemini", { matchId: "pinned" })).json();
   assert.equal((await record(pinned.callId)).model_alias_floating, false);

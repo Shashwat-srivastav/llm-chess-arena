@@ -226,15 +226,28 @@ async function main(argv, deps = {}) {
   const bookInfo = b => ({ framework: b.framework, title: b.title, groundingVersion: b.groundingVersion, corpusVersion: b.corpusVersion, blockSha256: b.blockSha256, edition: b.edition || null, ...(b.control ? { treatment: b.edition.treatment } : {}) });
   const existing = await client.request("GET", route);
   const before = existing.ok ? existing.body.council : null;
+  const logged = existing.ok ? await loadEvents(client, o.runId) : [];
+  const codeVersion = require("../server/code-version.js").codeVersion();
+  // Resuming must give the model the same text: the book blocks (and, in browser mode, the page's system text) are
+  // compared with the first segment's by hash. A code change is allowed but recorded on the resumed segment.
+  const firstStart = logged.find(e => e.eventType === "game_start")?.rawPayload || null;
+  if (firstStart) for (const s of ["w", "b"]) {
+    const was = firstStart.books?.[s], now = bookInfo(o.books[s]);
+    for (const k of ["blockSha256", "groundingVersion", "corpusVersion"])
+      if (was && (was[k] ?? null) !== (now[k] ?? null)) throw new Fatal(`Run ${o.runId}: the ${s === "w" ? "white" : "black"} book's ${k} changed since the run started (${was[k]} → ${now[k]}); resuming would mix two treatments. Use a new --run-id`);
+  }
   const unset = { modelPrompt: "council" };
   if (before) for (const name of new Set([...Object.keys(config), "modelPrompt", "retries", "onFail"]))
     if ((before[name] ?? (name.endsWith("Framework") ? "none" : unset[name])) !== (config[name] ?? unset[name])) throw new Fatal(`Run ${o.runId} was started with a different ${name}; use the original or a new --run-id`);
   await client.must("PUT", route, { kind: "council", status: "running", experimentId: C.PROTOCOL, council: { ...config, plies: o.plies } });
-  const logged = await loadEvents(client, o.runId);
   restore(state, logged);
   const forfeited = logged.find(e => e.eventType === "game_end" && e.rawPayload?.reason === "forfeit");
   const pages = o.modelPrompt !== "browser" ? {} : Object.fromEntries(["w", "b"].filter(s => (s === "w" ? o.white : o.black) === "model")
     .map(s => [s, B.loadBrowserChess(o[s === "w" ? "whiteFramework" : "blackFramework"], { Chess, seed: o.seed })]));
+  for (const [s, p] of Object.entries(pages)) {
+    const was = firstStart?.browser?.[s]?.systemSha256;
+    if (was && was !== p.systemSha256) throw new Fatal(`Run ${o.runId}: the ${s === "w" ? "white" : "black"} page's system text changed since the run started; resuming would mix two treatments. Use a new --run-id`);
+  }
   const engine = deps.engine || await createEngine();
   const attemptId = `${Date.now().toString(36)}-${crypto.randomBytes(3).toString("hex")}`;
 
@@ -246,7 +259,11 @@ async function main(argv, deps = {}) {
   // Browser-mode events: the browser's own event names, payloads and declared observation fields (environment "chess").
   const browserEvent = (ply, eventType, suffix, agentId, payload, observationFields = []) => ({ ...event(eventType, `browser:${suffix}:${ply}:${attemptId}`, ply, agentId, null, payload),
     environment: "chess", observationFields, provenance: { source: "council-runner", component: "browser-chess" } });
-  await post([event("game_start", "council:start", 0, null, null, { ...config, plies: o.plies, startFen: state.startFen, personas, engine: engine.version || null,
+  // The first segment's start keeps the id "council:start"; each resumed segment records its own game_resumed event
+  // (same payload), so its code version and attempt are not dropped as a duplicate id.
+  const segment = firstStart ? ["game_resumed", `council:resume:${attemptId}`] : ["game_start", "council:start"];
+  await post([event(segment[0], segment[1], state.ply, null, null, { ...config, plies: o.plies, startFen: state.startFen, personas, engine: engine.version || null, codeVersion,
+    ...(firstStart ? { resumedAtPly: state.ply, firstCodeVersion: firstStart.codeVersion ?? null, codeChanged: (firstStart.codeVersion ?? null) !== codeVersion } : {}),
     books: { w: bookInfo(o.books.w), b: bookInfo(o.books.b) },
     ...(o.modelPrompt === "browser" ? { browser: Object.fromEntries(Object.entries(pages).map(([s, p]) => [s, { protocol: p.protocol, framework: p.framework,
       systemSha256: p.systemSha256, passageSelection: p.selection, edition: p.edition, groundingVersion: p.groundingVersion }])) } : {}) }),

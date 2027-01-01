@@ -54,11 +54,8 @@ function loadConfig(env) {
   };
 }
 
-/** Commit of the running code, or null outside a git checkout. Uncommitted edits are not reflected. */
-function appCommit() {
-  try { return execFileSync("git", ["rev-parse", "HEAD"], { cwd: ROOT, stdio: ["ignore", "pipe", "ignore"], timeout: 5000 }).toString().trim() || null; }
-  catch { return null; }
-}
+/** Commit of the running code ("-dirty" when tracked files have uncommitted edits), or null outside a git checkout. */
+const appCommit = require("./code-version.js").codeVersion;
 
 class HttpError extends Error {
   constructor(status, name, message, extra) { super(message); this.status = status; this.name = name; this.extra = extra; }

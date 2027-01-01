@@ -247,6 +247,11 @@ test("a game: events, private notes stay private, resume after an interruption",
     assert.ok(p.verdict.values[p.move.uci]);
   }
   assert.equal(of(db, "game_start").length, 1);
+  // The resumed segment keeps its own record: the code version it ran and the ply it resumed at.
+  const resumedSeg = of(db, "game_resumed");
+  assert.equal(resumedSeg.length, 1); assert.equal(resumedSeg[0].resumedAtPly, 3);
+  assert.ok("codeVersion" in resumedSeg[0] && "codeChanged" in resumedSeg[0]);
+  assert.equal(of(db, "game_start")[0].codeVersion, resumedSeg[0].firstCodeVersion);
   assert.deepEqual(of(db, "game_end").map(e => [e.result, e.reason, e.plies]), [["*", "ply_limit", 6]]);
 
   // The replayed state matches the log.
@@ -327,6 +332,17 @@ test("near-JSON from small models is repaired and reported, not discarded", () =
   assert.equal(o.status, "repaired"); assert.equal(o.parsed.recommend, "e2e4");
   assert.equal(C.parseReply('{"internal":"a","public":"b","move":"e2e4"}', "order", allowed).status, "ok");
   assert.equal(C.parseReply('{"internal":"a" "public":', "order", allowed).status, "malformed");
+});
+
+test("resume refuses when a book's text changed since the run started", async () => {
+  const db = openDatabase(":memory:"), model = (user, n) => reply(user, { object: false });
+  assert.equal(await main(argv("--plies", "2", "--white-framework", "tao-te-ching"), deps(fakeClient(db, model))), 0);
+  // Tamper with the recorded hash, as if js/corpus/tao-te-ching.js had been edited between segments.
+  const start = db.listEvents("g1", 0, 5000).find(e => e.eventType === "game_start");
+  db.raw.prepare("UPDATE events SET data = ? WHERE event_id = ?").run(JSON.stringify({ ...start, rawPayload: { ...start.rawPayload,
+    books: { ...start.rawPayload.books, w: { ...start.rawPayload.books.w, blockSha256: "0".repeat(64) } } } }), start.eventId);
+  await assert.rejects(main(argv("--plies", "4", "--white-framework", "tao-te-ching"), deps(fakeClient(db, model))), /book's blockSha256 changed/);
+  db.close();
 });
 
 test("a morality framework gives every council piece the same book block", () => {
