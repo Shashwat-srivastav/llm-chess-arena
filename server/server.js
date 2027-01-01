@@ -21,6 +21,7 @@ const { loadEnvFile } = require("./env");
 const { openDatabase } = require("./db");
 const P = require("../js/provider-adapters.js");
 const { createEvaluator } = require("./evaluate");
+const { createCouncilGames } = require("./council-games");
 
 const ROOT = path.resolve(__dirname, "..");
 
@@ -254,6 +255,12 @@ function createServer(options = {}) {
 
   const evaluator = createEvaluator(env, { redact, HttpError, timeoutMs: cfg.timeoutMs });
 
+  const council = createCouncilGames({ spawn: options.spawn, env, redact, HttpError });
+  function ownUrl() {
+    const a = server.address();
+    return `http://${a.address === "::1" ? "[::1]" : "127.0.0.1"}:${a.port}`;
+  }
+
   // ---------- router ----------
   async function api(req, res, url) {
     const parts = url.pathname.split("/").filter(Boolean).slice(1); // drop "api"
@@ -267,6 +274,13 @@ function createServer(options = {}) {
     requireToken(req);
     if (m !== "GET" && !originAllowed(req)) throw new HttpError(403, "OriginError", "Cross-origin request refused");
     if (parts[0] === "model" && parts.length === 1 && m === "POST") return handleModel(req, res);
+    if (parts[0] === "council") {
+      if (parts[1] === "start" && parts.length === 2 && m === "POST") return send(res, 200, council.start(await readJson(req, 10_000), ownUrl()));
+      if (parts[1] === "status" && parts.length === 3 && m === "GET") {
+        const s = council.status(parts[2]);
+        return s ? send(res, 200, s) : send(res, 404, { error: { name: "NotFound", message: "No such council game" } });
+      }
+    }
     if (parts[0] === "evaluate" && parts.length === 1) {
       if (m === "GET") return send(res, 200, evaluator.status());
       if (m === "POST") return send(res, 200, await evaluator.evaluate(await readJson(req, 50_000)));
@@ -375,7 +389,7 @@ function createServer(options = {}) {
         server.listen(cfg.port, cfg.host, () => { server.off("error", reject); resolve(server.address()); });
       });
     },
-    close() { return new Promise(r => server.close(() => { try { db.close(); } catch {} r(); })); },
+    close() { council.killAll(); return new Promise(r => server.close(() => { try { db.close(); } catch {} r(); })); },
   };
 }
 
