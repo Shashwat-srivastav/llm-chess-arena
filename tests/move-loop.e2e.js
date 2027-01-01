@@ -130,6 +130,11 @@ const { createServer } = require("../server/server");
     });
     check(held.maxInFlight === 1, `Pause, Reset then Start: the paused loop stays stopped (max ${held.maxInFlight} turns at once)`);
 
+    // Settings that game_started records are locked during a match and freed by Reset.
+    const locks = await page.evaluate(() => { lockMatchSettings(true); const during = MATCH_SETTINGS.every(id => $(id).disabled);
+      document.getElementById("reset").click(); return { during, after: MATCH_SETTINGS.every(id => !$(id).disabled) }; });
+    check(locks.during && locks.after, "match settings are locked while a match runs and unlocked by Reset");
+
     // M18: the social games' model path is switched off in the page (models are called only in chess). It is kept, so it
     // is exercised here with the switch on and the local mock provider: no real API is called.
     const socialBefore = mock.requests.length;

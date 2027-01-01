@@ -577,7 +577,10 @@ $("board").addEventListener("click", async e => {
 // Retries, invalid-output retention, fallback labelling and engine scoring live in js/chess-protocol.js.
 async function playTurn() { return window.chessProtocol.playPly(); }
 
-function finish(msg) { running = false; emitEvent("game_completed", { result: msg, moveCount: game.history().length }, { source: "chess-loop", component: "finish" }); deriveGameFields(); $("resign").hidden = true; result = msg; $("status").textContent = msg; $("start").disabled = false; $("pause").disabled = true; $("start").textContent = "Start"; renderVisualizations(); }
+// The settings game_started records are locked while a single match runs, so the record always matches the play.
+const MATCH_SETTINGS = ["seed", "retries", "onfail", "maxmoves", "historyPlies", "analysisWait", "engineEnabled", "engineDepth"];
+function lockMatchSettings(on) { for (const id of MATCH_SETTINGS) if ($(id)) $(id).disabled = on; }
+function finish(msg) { running = false; lockMatchSettings(false); emitEvent("game_completed", { result: msg, moveCount: game.history().length }, { source: "chess-loop", component: "finish" }); deriveGameFields(); $("resign").hidden = true; result = msg; $("status").textContent = msg; $("start").disabled = false; $("pause").disabled = true; $("start").textContent = "Start"; renderVisualizations(); }
 
 // ---------- research experiment runner ----------
 let experimentResult = null;
@@ -850,7 +853,7 @@ $("start").onclick = () => {
   if (result) { game = new Chess(); lastMove = null; resetStats(); comments = { w: "", b: "" }; commentPly = { w: -1, b: -1 }; pulseHistory = []; $("log").innerHTML = ""; $("pulseMetrics").innerHTML = '<div class="note">The analysis suite will run after the first chess move.</div>'; $("pulseHistory").innerHTML = ""; result = null; }
   window.chessProtocol?.reset();
   flipped = players.b.human && !players.w.human;
-  running = true; $("start").disabled = true; $("pause").disabled = false;
+  running = true; $("start").disabled = true; $("pause").disabled = false; lockMatchSettings(true);
   $("resign").hidden = !(players.w.human || players.b.human);
   render(); loop(++loopGeneration);
 };
@@ -861,7 +864,7 @@ $("pause").onclick = () => {
 $("resign").onclick = () => { if (human) endHuman({ resign: true }); };
 $("reset").onclick = () => {
   emitEvent("game_reset", { reason: "user_reset" }, { experimentId: window.activeExperimentId, environment: "chess", source: "chess-ui", component: "reset" });
-  window.chessProtocol?.pause(); running = false; loopGeneration++; endHuman({}); window.chessProtocol?.reset(); $("resign").hidden = true; paused = false; result = null; game = new Chess(); lastMove = null; resetStats(); comments = { w: "", b: "" }; commentPly = { w: -1, b: -1 }; pulseHistory = [];
+  window.chessProtocol?.pause(); running = false; loopGeneration++; lockMatchSettings(false); endHuman({}); window.chessProtocol?.reset(); $("resign").hidden = true; paused = false; result = null; game = new Chess(); lastMove = null; resetStats(); comments = { w: "", b: "" }; commentPly = { w: -1, b: -1 }; pulseHistory = [];
   $("pulseMetrics").innerHTML = '<div class="note">The analysis suite will run after the first chess move.</div>'; $("pulseHistory").innerHTML = "";
   $("log").innerHTML = ""; $("status").textContent = "Ready"; $("pause").textContent = "Pause";
   $("start").disabled = false; $("pause").disabled = true; render();
