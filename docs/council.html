@@ -79,8 +79,8 @@ mark{background:var(--hl);color:inherit}
     <label>White model<input name="whiteModel" required value="groq/openai/gpt-oss-120b" size="28"></label>
     <label>Black<select name="black"><option>council</option><option selected>model</option></select></label>
     <label>Black model<input name="blackModel" required value="mistral/ministral-14b-latest" size="28"></label>
-    <label>Plies<input name="plies" type="number" min="1" required value="20"></label>
-    <label>Speakers<input name="speakers" type="number" min="0" required value="6"></label>
+    <label>Plies<input name="plies" type="number" min="1" max="200" required value="20"></label>
+    <label>Speakers<input name="speakers" type="number" min="1" max="16" required value="6"></label>
     <label>Opening<input name="opening" required value="start" size="10"></label>
     <button type="submit" id="startButton">Start</button>
   </form>
