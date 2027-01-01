@@ -16,7 +16,8 @@ const SEED_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/;
 const FIELDS = ["white", "black", "whiteModel", "blackModel", "plies", "speakers", "opening", "seed", "onFail", "whiteFramework", "blackFramework", "resume"];
 const RUN_ID_RE = /^council-\d{10,16}-[0-9a-f]{8}$/;
 
-function createCouncilGames({ spawn = childProcess.spawn, env, redact, HttpError }) {
+/** onChange: called after a game starts, ends or is stopped (the server tells the restart watcher). */
+function createCouncilGames({ spawn = childProcess.spawn, env, redact, HttpError, onChange = () => {} }) {
   const games = new Map();
   const bad = message => new HttpError(400, "BadRequest", message);
   const running = () => [...games.values()].filter(g => g.state === "running");
@@ -96,9 +97,11 @@ function createCouncilGames({ spawn = childProcess.spawn, env, redact, HttpError
       game.exitCode = code;
       game.state = code === 0 ? "finished" : "failed";
       game.child = null;
+      onChange();
     };
     child.on("error", e => { game.lines.push(redact("Could not run the council runner: " + e.message)); finish(null); });
     child.on("close", finish);
+    onChange();
     return { runId, resumed: !!resume };
   }
 
@@ -115,6 +118,7 @@ function createCouncilGames({ spawn = childProcess.spawn, env, redact, HttpError
       g.child.kill();
       g.state = "stopped";
       g.child = null;
+      onChange();
     }
     return { state: g.state };
   }

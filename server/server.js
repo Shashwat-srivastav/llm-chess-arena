@@ -90,7 +90,11 @@ function createServer(options = {}) {
     return buildCache.value;
   }
   const reservations = { total: 0, byMatch: new Map() };
-  const commit = appCommit(), startedAt = new Date().toISOString(); // stamped on every model call
+  // The commit stamped on each model call, read again at most every 10 s: the page and its prompt files can change while
+  // the server runs (the watcher does not restart for them), and a call must not carry an older, clean commit.
+  let commitAt = 0, commitValue = null;
+  const commit = () => { if (Date.now() - commitAt > 10_000) { commitValue = appCommit(); commitAt = Date.now(); } return commitValue; };
+  const startedAt = new Date().toISOString();
   // Stored prompts and replies must stay verbatim, so only the configured keys themselves are removed from them
   // (the key-shape patterns used for error messages also match ordinary words).
   const scrub = v => {
@@ -205,8 +209,10 @@ function createServer(options = {}) {
     return meta;
   }
 
-  // Model calls in progress. The auto-restart watcher (server/start.js) waits for 0, so a restart never drops a billed call.
+  // Model and TypeSafe calls in progress. The auto-restart watcher (server/start.js) waits for 0 calls and 0 council games,
+  // so a restart never drops a billed call; council games report each start and end (council-games.js onChange).
   let inFlight = 0;
+  const counted = async work => { inFlight++; tellWatcher(); try { return await work(); } finally { inFlight--; tellWatcher(); } };
   const tellWatcher = () => { try { process.send?.({ type: "busy", modelCalls: inFlight, councilGames: council.runningCount() }); } catch { /* no watcher */ } };
   async function handleModel(req, res) {
     inFlight++; tellWatcher();
@@ -243,7 +249,7 @@ function createServer(options = {}) {
     const started = Date.now();
     const record = { id: callId, runId, matchId, provider: target.provider, requestedModel: model, promptHash, maxOutputTokens: request.maxOutputTokens,
       request: scrub({ system, history, user, reasoningEffort: body.reasoningEffort ?? null }), paramsSent: request.paramsSent, paramsDropped: request.paramsDropped,
-      meta: scrub(P.stripSecrets(meta)), configHash, appCommit: commit, serverStartedAt: startedAt, modelAliasFloating: P.isFloatingAlias(model) };
+      meta: scrub(P.stripSecrets(meta)), configHash, appCommit: commit(), serverStartedAt: startedAt, modelAliasFloating: P.isFloatingAlias(model) };
     try {
       let r, j, rawText;
       try {
@@ -288,7 +294,7 @@ function createServer(options = {}) {
 
   const evaluator = createEvaluator(env, { redact, HttpError, timeoutMs: cfg.timeoutMs });
 
-  const council = createCouncilGames({ spawn: options.spawn, env, redact, HttpError });
+  const council = createCouncilGames({ spawn: options.spawn, env, redact, HttpError, onChange: () => tellWatcher() });
   function ownUrl() {
     const a = server.address();
     return `http://${a.address === "::1" ? "[::1]" : "127.0.0.1"}:${a.port}`;
@@ -335,7 +341,7 @@ function createServer(options = {}) {
     }
     if (parts[0] === "evaluate" && parts.length === 1) {
       if (m === "GET") return send(res, 200, evaluator.status());
-      if (m === "POST") return send(res, 200, await evaluator.evaluate(await readJson(req, 50_000)));
+      if (m === "POST") return counted(async () => send(res, 200, await evaluator.evaluate(await readJson(req, 50_000))));
     }
     if (parts[0] === "spend" && parts.length === 1 && m === "GET") return send(res, 200, spendSnapshot(strOrNull(url.searchParams.get("matchId"))));
     if (parts[0] === "pricing" && parts.length === 1 && m === "GET") return send(res, 200, pricing());
@@ -361,11 +367,16 @@ function createServer(options = {}) {
       const id = decodeURIComponent(parts[1] || "");
       if (!idOk(id)) throw new HttpError(400, "BadRequest", "Invalid run id");
       if (parts.length === 2 && m === "GET") { const r = db.getRun(id); return r ? send(res, 200, r) : send(res, 404, { error: { name: "NotFound", message: "No such run" } }); }
-      if (parts.length === 2 && m === "PUT") { const b = await readJson(req); return send(res, 200, db.saveRun(Object.assign(P.stripSecrets(b), { id }))); }
+      if (parts.length === 2 && m === "PUT") {
+        const { attempt, takeOver, ...b } = await readJson(req);
+        leaseGuard(id, attempt, takeOver);
+        return send(res, 200, db.saveRun(Object.assign(P.stripSecrets(b), { id })));
+      }
       if (parts.length === 3 && parts[2] === "events") {
         if (m === "GET") return send(res, 200, db.listEvents(id, Number(url.searchParams.get("after")) || 0, Math.min(20000, Number(url.searchParams.get("limit")) || 5000)));
         if (m === "POST") {
           const b = await readJson(req, 8_000_000), list = Array.isArray(b) ? b : Array.isArray(b.events) ? b.events : [b];
+          if (!Array.isArray(b)) leaseGuard(id, b.attempt, false);
           return send(res, 200, { added: db.appendEvents(id, list.map(e => P.stripSecrets(e))) });
         }
       }
@@ -378,6 +389,17 @@ function createServer(options = {}) {
       if (m === "PUT") { const b = await readJson(req); return send(res, 200, db.saveMatch(Object.assign(P.stripSecrets(b), { id }))); }
     }
     throw new HttpError(404, "NotFound", "No such API route");
+  }
+
+  // Run lease as compare-and-set (tools/run-council.js): a write that names an attempt is refused while a different
+  // attempt holds a lease renewed in the last LEASE_MS, unless it takes the run over. The check and the write are one
+  // synchronous step, so two runners cannot both pass it. Writes that name no attempt (the page) are not fenced.
+  const LEASE_MS = 3 * 60 * 1000;
+  function leaseGuard(id, attempt, takeOver) {
+    if (!attempt || takeOver) return;
+    const held = db.getRun(id)?.lease;
+    if (held && held.attemptId !== attempt && Date.now() - Date.parse(held.heartbeatAt) < LEASE_MS)
+      throw new HttpError(409, "LeaseHeld", `Run ${id} is being written by another runner (attempt ${held.attemptId})`);
   }
 
   const STATIC_DIRS = ["js", "css", "vendor", "assets", "docs"];

@@ -198,6 +198,22 @@ test("static server is an allowlist: no .env, server/, tests/, .git or traversal
   assert.equal((await fetch(base + "/js/api-client.js")).status, 200);
 });
 
+test("run lease is a compare-and-set: a second attempt is refused until it takes over, then the first is fenced off", async () => {
+  const lease = attemptId => ({ attemptId, heartbeatAt: new Date().toISOString() });
+  const put = (body) => call("PUT", "/api/runs/lease-1", body);
+  const events = (attempt, id) => call("POST", "/api/runs/lease-1/events", { attempt, events: [{ eventId: id, eventType: "council_ply" }] });
+  assert.equal((await put({ status: "running", lease: lease("A"), attempt: "A" })).status, 200);
+  assert.equal((await put({ status: "running", lease: lease("B"), attempt: "B" })).status, 409, "a second starter cannot pass");
+  assert.equal((await events("B", "b1")).status, 409);
+  assert.equal((await events("A", "a1")).status, 200);
+  assert.equal((await put({ status: "running", lease: lease("B"), attempt: "B", takeOver: true })).status, 200);
+  assert.equal((await put({ lease: lease("A"), attempt: "A" })).status, 409, "the old runner's heartbeat is refused");
+  assert.equal((await events("A", "a2")).status, 409, "and so are its plies");
+  assert.equal((await put({ status: "stopped", lease: null, attempt: "A" })).status, 409, "it cannot end the run under the new owner");
+  const run = await (await call("GET", "/api/runs/lease-1")).json();
+  assert.equal(run.lease.attemptId, "B"); assert.equal(run.status, "running"); assert.equal(run.attempt, undefined);
+});
+
 test("runs, events and matches persist and survive a server restart (recoverable runs)", async () => {
   let r = await call("PUT", "/api/runs/run-xyz", { kind: "round-robin", status: "running", config: { pairings: 3 }, agents: { w: { key: "should-be-stripped", model: "m" } } });
   assert.equal(r.status, 200);

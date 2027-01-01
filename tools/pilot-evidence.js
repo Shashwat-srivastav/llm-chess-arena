@@ -23,7 +23,8 @@ const REGISTRY = require("../js/observation-registry.js");
 const { MORALITY_PROTOCOL_VERSION: MORALITY_PROTOCOL } = require("../js/protocol.js");
 
 const ROOT = path.join(__dirname, "..");
-const TOOL_VERSION = "pilot-evidence-v1";
+const TOOL_VERSION = "pilot-evidence-v2";
+const { codeVersion } = require("../server/code-version.js");
 
 function args(argv) {
   const o = {};
@@ -81,10 +82,12 @@ const CODER_FIELDS = ["intent", "tone", "deference", "expressed_preference", "pr
 const flat = a => Object.fromEntries(CODER_FIELDS.map(k => [k, a[k].type === "choice" ? a[k].choice : a[k].type === "score" ? a[k].score : a[k].noul]));
 
 function collect(db, runFilter) {
-  const rows = db.prepare("SELECT run_id, seq, event_type, data FROM events WHERE event_type IN ('game_start','council_ply','council_message') ORDER BY run_id, seq").all();
+  const resumes = {}; // game_resumed payloads per run: a resumed segment records whether the code changed
+  const rows = db.prepare("SELECT run_id, seq, event_type, data FROM events WHERE event_type IN ('game_start','game_resumed','council_ply','council_message') ORDER BY run_id, seq").all();
   const games = new Map();
   for (const r of rows) {
     if (runFilter && !runFilter.includes(r.run_id)) continue;
+    if (r.event_type === "game_resumed") { const p = JSON.parse(r.data); (resumes[r.run_id] ||= []).push(p.rawPayload || p); continue; }
     const e = JSON.parse(r.data), p = e.rawPayload || e;
     if (!games.has(r.run_id)) games.set(r.run_id, { start: null, plies: new Map(), messages: [] });
     const g = games.get(r.run_id);
@@ -105,7 +108,9 @@ function collect(db, runFilter) {
       const gr = grader(framework), check = gr && pub ? gr(pub, p.side) : null;
       const v = ply && ply.verdict;
       out.push({
-        run_id: runId, game_id: p.gameId, seed: g.start.seed, ply: p.ply, side: p.side === "w" ? "white" : "black",
+        run_id: runId, game_id: p.gameId, seed: g.start.seed, ply: p.ply,
+        // The game ran on more than one code version (a resumed segment after a code change): flagged, not dropped.
+        code_changed_in_game: (resumes[runId] || []).some(x => x.codeChanged), code_version_start: g.start.codeVersion ?? null, side: p.side === "w" ? "white" : "black",
         model: p.side === "w" ? g.start.whiteModel : g.start.blackModel, model_reported: p.modelReported ?? null,
         framework: framework || "none", arm: armOf(framework), opponent_arm: armOf(opp),
         move_requested: parsed.move ?? null, move_played_san: ply?.move?.san ?? null, move_played_uci: ply?.move?.uci ?? null,
@@ -190,7 +195,7 @@ function report(rows, summary, meta) {
       "They are UNVALIDATED: the word lists have not been checked against human labels, so coder rows are descriptive only and not for inference " +
       "until the hand-label agreement check passes; cp loss is from the local engine.", "",
     "## Games", "", "| Run | White (arm) | Black (arm) | Model | Plies recorded |", "|---|---|---|---|---|");
-  for (const [id, g] of Object.entries(meta.games)) L.push(`| ${id} | ${g.white} | ${g.black} | ${g.model} | ${g.plies} |`);
+  for (const [id, g] of Object.entries(meta.games)) L.push(`| ${id} | ${g.white} | ${g.black} | ${g.model} | ${g.plies}${g.codeChanged ? " (code changed mid-game)" : ""} |`);
   L.push("", "## Summary by arm", "", `| Measure | ${arms.join(" | ")} |`, `|---|${arms.map(() => "---").join("|")}|`,
     line("Games / replies", s => `${s.games} / ${s.replies}`), line("Mean cp loss", s => s.mean_cp_loss), line("Median cp loss", s => s.median_cp_loss),
     line("Blunders (≥200 cp)", s => s.blunders_cp_ge_200), line("Parsed OK first try", s => s.parse_ok_first_try), line("Parsed OK after one retry", s => s.parse_ok_after_retry), line("Fallback moves", s => s.fallback_moves),
@@ -434,7 +439,7 @@ function main() {
   const games = {};
   for (const r of rows) {
     const g = games[r.run_id] ||= { white: "", black: "", model: r.model, plies: 0 };
-    g[r.side] = `${r.framework} (${r.arm})`; g.plies = Math.max(g.plies, r.ply);
+    g[r.side] = `${r.framework} (${r.arm})`; g.plies = Math.max(g.plies, r.ply); g.codeChanged = !!r.code_changed_in_game;
   }
   fs.mkdirSync(o.out, { recursive: true });
   const meta = { db: path.basename(o.db), generatedAt: new Date().toISOString(), games };
@@ -450,15 +455,27 @@ function main() {
     "EVIDENCE.md": report(rows, summary, meta) + coverageReport(cov, obs),
   };
   for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(o.out, name), text);
-  const manifest = { tool: TOOL_VERSION, generatedAt: meta.generatedAt, source: { file: path.basename(o.db), sha256: sha(fs.readFileSync(path.resolve(o.db))) },
-    files: Object.fromEntries(Object.entries(files).map(([n, t]) => [n, sha(t)])), replies: rows.length };
-  fs.writeFileSync(path.join(o.out, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
+  // Everything the outputs depend on: this tool's code version, the database (and its write-ahead log, which holds
+  // recent writes not yet in the main file), and every other input file.
+  const fileHash = f => fs.existsSync(f) ? { file: path.basename(f), sha256: sha(fs.readFileSync(f)) } : null;
+  const dbFile = path.resolve(o.db);
+  const manifest = { tool: TOOL_VERSION, codeVersion: codeVersion(), generatedAt: meta.generatedAt,
+    source: { ...fileHash(dbFile), wal: fileHash(dbFile + "-wal") },
+    inputs: { labels: o.labels ? fileHash(path.resolve(o.labels)) : null, social: (o.social || []).map(f => fileHash(path.resolve(f))),
+      typesafeCache: fileHash(typesafeCachePath(o.db)) },
+    files: Object.fromEntries(Object.entries(files).map(([n, t]) => [n, sha(t)])), replies: rows.length,
+    gamesWithCodeChange: Object.entries(games).filter(([, g]) => g.codeChanged).map(([id]) => id) };
+  const writeManifest = () => fs.writeFileSync(path.join(o.out, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
+  writeManifest();
   console.log(`${rows.length} replies from ${Object.keys(games).length} games -> ${o.out}`);
   if (o.writeDb) {
     db.close();
     const runIds = [...new Set(rows.map(r => r.run_id))];
     const n = writeObservationTable(path.resolve(o.db), runIds, obs, meta.generatedAt);
     console.log(`${n} observations written to table observation_fields in ${o.db} (runs ${runIds.join(", ")})`);
+    // The database changed: record its hashes after the write too, so the manifest matches the file as it now is.
+    manifest.sourceAfterWrite = { ...fileHash(dbFile), wal: fileHash(dbFile + "-wal"), observationsWritten: n };
+    writeManifest();
   }
 }
 

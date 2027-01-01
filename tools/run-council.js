@@ -265,9 +265,6 @@ async function main(argv, deps = {}) {
   const held = existing.ok ? existing.body.lease : null;
   if (!o.takeOver && existing.ok && existing.body.status === "running" && held && Date.now() - Date.parse(held.heartbeatAt) < LEASE_MS)
     throw new Fatal(`Run ${o.runId} is being written by another runner (attempt ${held.attemptId}, last heartbeat ${held.heartbeatAt}). Wait ${LEASE_MS / 60000} minutes after it stops, or pass --take-over if you are sure it has ended`);
-  await client.must("PUT", route, { kind: "council", status: "running", experimentId: C.PROTOCOL, council: { ...config, plies: o.plies }, lease: lease() });
-  const heartbeat = setInterval(() => { Promise.resolve().then(() => client.must("PUT", route, { lease: lease() })).catch(() => {}); }, 60 * 1000);
-  heartbeat.unref?.();
   restore(state, logged);
   const forfeited = logged.find(e => e.eventType === "game_end" && e.rawPayload?.reason === "forfeit");
   const pages = o.modelPrompt !== "browser" ? {} : Object.fromEntries(["w", "b"].filter(s => (s === "w" ? o.white : o.black) === "model")
@@ -283,7 +280,17 @@ async function main(argv, deps = {}) {
     eventId, sessionId: "council-" + attemptId, experimentId: C.PROTOCOL, trialId: o.runId, roundId: ply, timestamp: new Date().toISOString(), eventType,
     agentId, recipientAgentId, environment: ENVIRONMENT, executionMode: "model", rawPayload: { gameId: o.runId, ...rawPayload }, observationFields: [],
     provenance: { source: "council-runner", component: "run-council" }, quality: { status: "valid", issues: [] } });
-  const post = events => client.must("POST", route + "/events", { events });
+  // Every write names this attempt; the server refuses it (409) while another attempt holds a fresh lease, so a runner
+  // that was taken over stops at its next write instead of interleaving plies with the new one.
+  let leaseLost = null;
+  const post = events => { if (leaseLost) throw new Fatal(leaseLost); return client.must("POST", route + "/events", { events, attempt: attemptId }); };
+  // The lease is taken only now, after the local steps that can fail (restore, engine, page checks), so a runner that
+  // fails early does not leave the run locked.
+  await client.must("PUT", route, { kind: "council", status: "running", experimentId: C.PROTOCOL, council: { ...config, plies: o.plies }, lease: lease(),
+    attempt: attemptId, takeOver: !!o.takeOver });
+  const heartbeat = setInterval(() => { Promise.resolve().then(() => client.must("PUT", route, { lease: lease(), attempt: attemptId }))
+    .catch(e => { if (/\b409\b/.test(e.message)) leaseLost = `Run ${o.runId}: another runner took the run over; this one stops.`; }); }, 60 * 1000);
+  heartbeat.unref?.();
   // Browser-mode events: the browser's own event names, payloads and declared observation fields (environment "chess").
   const browserEvent = (ply, eventType, suffix, agentId, payload, observationFields = []) => ({ ...event(eventType, `browser:${suffix}:${ply}:${attemptId}`, ply, agentId, null, payload),
     environment: "chess", observationFields, provenance: { source: "council-runner", component: "browser-chess" } });
@@ -386,7 +393,8 @@ async function main(argv, deps = {}) {
     { ...end, plies: state.ply, finalFen: state.game.fen(), moves: state.sans }),
     ...(o.modelPrompt === "browser" ? [browserEvent(state.ply, "game_completed", "completed", null, { result: end.result, termination: end.reason, moveCount: state.ply, matchId: o.runId, openingId: o.opening })] : [])]);
   clearInterval(heartbeat);
-  await client.must("PUT", route, { status: stopped ? "stopped" : "completed", lease: null });
+  // A runner that lost its lease leaves the run's status and lease to the runner that holds it.
+  if (!leaseLost) await client.must("PUT", route, { status: stopped ? "stopped" : "completed", lease: null, attempt: attemptId }).catch(e => { if (!/\b409\b/.test(e.message)) throw e; });
   log(stopped ? `Stopped after ply ${state.ply}: ${stopped}\nRe-run with --run-id ${o.runId} and the same settings to resume.`
     : `${end.result} (${end.reason}) after ${state.ply} plies`);
   return stopped ? 1 : 0;

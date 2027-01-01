@@ -159,3 +159,17 @@ test("closing the server kills the games still running", async () => {
   assert.ok(live.every(c => c.killed));
   assert.ok(!spawned[0].child.killed, "a finished game is left alone");
 });
+
+test("the restart watcher hears when a council game starts, ends or is stopped, not only around model calls", async () => {
+  const { createCouncilGames } = require("../server/council-games");
+  class E extends Error { constructor(status, name, message) { super(message); this.status = status; } }
+  const seen = [], kids = [];
+  const games = createCouncilGames({ spawn: (...a) => { const c = fakeSpawn(...a); kids.push(c); return c; }, env: {}, redact: s => s, HttpError: E,
+    onChange: () => seen.push(games.runningCount()) });
+  const a = games.start({ ...GOOD }, "http://127.0.0.1:1"), b = games.start({ ...GOOD }, "http://127.0.0.1:1");
+  assert.deepEqual(seen, [1, 2], "each start is reported at once, before any model call");
+  await exit(kids[0], 0);
+  games.stop(b.runId);
+  assert.deepEqual(seen, [1, 2, 1, 0], "an end and a stop are reported, so the watcher is not left waiting");
+  assert.ok(a.runId && b.runId);
+});

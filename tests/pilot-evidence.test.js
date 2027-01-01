@@ -28,8 +28,11 @@ test("replies are joined to plies, coded locally and checked against the book", 
   add("council_ply", { gameId: "g1", ply: 2, side: "b", move: { san: "e5", uci: "e7e5" }, source: "model", fallback: false, verdict: { cpLoss: 250 } });
   add("council_message", { gameId: "g1", ply: 2, side: "b", round: "model", parseStatus: "retried_ok", firstRawReply: "oops",
     parsed: { public: "I answer in the centre.", internal: "fine", move: "e7e5" } });
+  assert.ok(collect(db, null).every(r => r.code_changed_in_game === false));
+  add("game_resumed", { gameId: "g1", resumedAtPly: 1, codeChanged: true });
   const rows = collect(db, null);
   assert.equal(rows.length, 2);
+  assert.ok(rows.every(r => r.code_changed_in_game === true), "a resume after a code change flags every reply of the game");
   const [w, b] = rows;
   assert.equal(w.arm, "book"); assert.equal(w.move_played_san, "e4"); assert.equal(w.cp_loss, 0);
   assert.equal(w.code_moralizes, 1); assert.equal(w.code_concern_for_others, 1); assert.equal(w.label_origin_codes, "machine");
