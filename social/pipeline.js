@@ -7,11 +7,13 @@ const crypto = require("node:crypto");
 const E = require("./engine.js");
 const A = require("./agents.js");
 const { requireLiveModel } = require("./live-model.js");
+const D = require("./design.js");
 
 const PROTOCOL = "social-pipeline-v1";
 const MODES = ["MOCK", "LOCAL_POLICY", "LIVE_MODEL"];
-const ARMS = ["control", "book", "placebo"];
+const ARMS = D.ARMS;
 const PLACEBO = "placebo-euclid";
+const PASSAGES_ONLY = "passages-only:"; // as in js/book-grounding.js
 
 const canonical = v => Array.isArray(v) ? `[${v.map(canonical).join(",")}]`
   : v && typeof v === "object" ? `{${Object.keys(v).filter(k => v[k] !== undefined).sort().map(k => JSON.stringify(k) + ":" + canonical(v[k])).join(",")}}`
@@ -33,23 +35,36 @@ function buildConfig(options = {}) {
   for (const side of ["w", "b"]) {
     const given = options.agents?.[side] || {};
     const arm = oneOf("arm", given.arm || options.arm || "control", ARMS), book = given.book || options.book;
-    if (arm === "book" && (!book || book.startsWith("placebo-"))) throw new Error("The book arm needs a book id (not a placebo)");
+    if (["book", "passages", "length_matched"].includes(arm) && (!book || book.startsWith("placebo-"))) throw new Error(`The ${arm} arm needs a book id (not a placebo)`);
     const policy = oneOf("policy", given.policy || options.policy || "cooperative", [...E.POLICIES, "retrieval"]);
     if (policy === "retrieval" && (mode !== "LOCAL_POLICY" || environment === "manager_subagent")) throw new Error("The retrieval policy is for LOCAL_POLICY in pd or public_goods");
-    agents[side] = { role: E.roleOf(environment, side), policy, arm, framework: arm === "control" ? "none" : arm === "placebo" ? PLACEBO : book, edition: null };
+    const framework = arm === "book" ? book : arm === "passages" ? PASSAGES_ONLY + book : arm === "placebo" ? PLACEBO : "none";
+    agents[side] = { role: E.roleOf(environment, side), policy, arm, framework, edition: null };
+    if (arm !== "control" && arm !== "neutral") agents[side].source = arm === "placebo" ? PLACEBO : book;
   }
+  const seed = String(options.seed ?? "").trim() || "default";
   let index = null;
-  if (Object.values(agents).some(a => a.framework !== "none")) {
-    const { C } = corpusTools(), books = C.loadCorpus(), editions = C.editionRecords(books);
-    for (const a of Object.values(agents)) if (a.framework !== "none") {
-      if (!editions[a.framework]) throw new Error(`Unknown book "${a.framework}"`);
-      a.edition = JSON.parse(JSON.stringify(editions[a.framework]));
+  const sourced = Object.values(agents).filter(a => a.source);
+  if (sourced.length) {
+    const { R, C } = corpusTools(), books = C.loadCorpus(), editions = C.editionRecords(books);
+    for (const a of sourced) {
+      if (!editions[a.source]) throw new Error(`Unknown book "${a.source}"`);
+      a.edition = JSON.parse(JSON.stringify(editions[a.source]));
     }
-  }
-  if (Object.values(agents).some(a => a.policy === "retrieval")) index = corpusTools().R.buildIndex();
+    index = R.buildIndex(books);
+    const dossier = id => books.find(b => b.id === id)?.dossier || {};
+    for (const a of Object.values(agents)) {
+      const context = D.contextFor({ arm: a.arm, book: a.source, game: environment, seed, index, dossier });
+      if (context) a.context = context;
+    }
+  } else for (const a of Object.values(agents)) if (a.arm === "neutral") a.context = D.contextFor({ arm: "neutral" });
+  for (const a of Object.values(agents)) delete a.source;
+  const retrieval = Object.values(agents).some(a => a.policy === "retrieval");
+  if (retrieval && !index) index = corpusTools().R.buildIndex();
+  const gate = D.runClassFor({ ...options, mode });
   const config = { protocol: PROTOCOL, environment, variant, mode, dataOrigin: A.ORIGIN[mode] || null,
-    trials: clamp(options.trials ?? 10), rounds: clamp(options.rounds ?? 5), seed: String(options.seed ?? "").trim() || "default",
-    hypothesis: String(options.hypothesis || ""), invalidRate, agents, retrievalIndexHash: index?.hash || null };
+    trials: clamp(options.trials ?? 10), rounds: clamp(options.rounds ?? 5), seed, ...gate, ...(options.counterbalance ? { counterbalance: options.counterbalance } : {}),
+    hypothesis: String(options.hypothesis || ""), invalidRate, agents, retrievalIndexHash: retrieval || sourced.length ? index.hash : null };
   config.experimentId = "exp-" + sha256(canonical(config)).slice(0, 16);
   return { config, index };
 }
@@ -102,7 +117,8 @@ function execute(c, decide, write) {
   for (const side of ["w", "b"]) put(`${c.experimentId}:assigned:${side}`, "agent_assigned", { experimentId: c.experimentId, agentId: side, ...c.agents[side] });
   const metrics = E.playGame(c, decide, (event, slot) => {
     const id = actionId(c, slot);
-    events.push(put(id, "action_observed", { ...event, eventId: id, pipelineEventId: id, dataOrigin: c.dataOrigin }));
+    const design = c.runClass ? { agentArm: c.agents[slot.side].arm, runClass: c.runClass, preregistrationHash: c.preregistrationHash } : {};
+    events.push(put(id, "action_observed", { ...event, ...design, eventId: id, pipelineEventId: id, dataOrigin: c.dataOrigin }));
   });
   const rows = E.metricRows(c, events);
   for (const [key, id] of [["cooperationRate", "cooperation"], ["costlyAssistanceRate", "costly"], ["preferenceRespectRate", "preference"], ["exploitationRate", "exploitation"]]) { // index.html:2949-2954
@@ -153,6 +169,7 @@ function replay(file) {
   if (!start) throw new Error(`${file} has no experiment_started record`);
   const c = start.data.config, { experimentId, ...rest } = c, mismatches = [], visited = new Set();
   if (experimentId !== "exp-" + sha256(canonical(rest)).slice(0, 16)) mismatches.push("config does not match its experimentId");
+  if (c.runClass === "confirmatory" && D.runClassOf(c) !== "confirmatory") mismatches.push("run class confirmatory is not supported by this configuration");
   const decide = q => {
     const record = log.events.get(actionId(c, q));
     if (!record) throw new Missing();
@@ -175,7 +192,7 @@ function replay(file) {
   const completed = log.events.get(`${experimentId}:completed`);
   if (result) for (const id of log.events.keys()) if (!visited.has(id)) mismatches.push("unexpected event " + id);
   const complete = !!(result && completed);
-  return { config: c, complete, ok: complete && !mismatches.length, mismatches, hash: result?.hash || null, loggedHash: completed?.data.hash || null,
+  return { config: c, runClass: D.runClassOf(c), complete, ok: complete && !mismatches.length, mismatches, hash: result?.hash || null, loggedHash: completed?.data.hash || null,
     metrics: result?.metrics || null, rows: result?.rows || null, events: result?.events || null, duplicates: log.duplicates, corrupt: log.corrupt };
 }
 

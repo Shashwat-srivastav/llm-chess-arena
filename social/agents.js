@@ -37,7 +37,7 @@ function retrieve(c, index, side) {
   const R = require("../tools/retrieval-lib.js");
   const { framework } = c.agents[side];
   if (framework === "none") return null;
-  const query = RETRIEVAL_RULE.query[c.environment], result = R.search(index, query, { works: [framework] });
+  const query = RETRIEVAL_RULE.query[c.environment], result = R.search(index, query, { works: [framework.replace("passages-only:", "")] });
   const tokens = result.hits.flatMap(h => R.tokenize(`${h.text} ${h.gloss || ""}`)), count = list => tokens.filter(t => list.includes(t)).length;
   return { query, status: result.status, indexHash: result.indexHash, passages: result.hits.map(h => ({ id: h.id, textSha256: h.textSha256 })),
     rule: RETRIEVAL_RULE.version, give: count(RETRIEVAL_RULE.give), keep: count(RETRIEVAL_RULE.keep) };
