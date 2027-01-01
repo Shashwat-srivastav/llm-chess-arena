@@ -4,13 +4,16 @@
 // Read-only over the SQLite file; makes no network or model calls. For every model reply it records the move, the
 // engine verdict, the full public comment and private note, parse status, tokens and latency, the local rule coder's
 // fields (js/evaluator.js, machine labels) and the book-quote check (js/book-grounding.js). Then it summarises by arm.
+// Fields computed from those facts (js/derived-fields.js) are added with label_origin "derived".
 // Usage: node --experimental-sqlite tools/pilot-evidence.js --db data/pilot.sqlite [--out internal/evidence/<name>] [--runs id1,id2]
+//        [--labels labels.json (exported by label.html)] [--social log.jsonl,... (social/pipeline.js logs)]
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 const crypto = require("node:crypto");
 const { DatabaseSync } = require("node:sqlite");
 const evaluator = require("../js/evaluator.js");
+const derivedFields = require("../js/derived-fields.js");
 
 const ROOT = path.join(__dirname, "..");
 const TOOL_VERSION = "pilot-evidence-v1";
@@ -20,6 +23,7 @@ function args(argv) {
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i], v = () => argv[++i];
     if (a === "--db") o.db = v(); else if (a === "--out") o.out = v(); else if (a === "--runs") o.runs = v().split(",").filter(Boolean);
+    else if (a === "--labels") o.labels = v(); else if (a === "--social") o.social = v().split(",").filter(Boolean);
     else throw new Error("Unknown argument " + a);
   }
   if (!o.db) throw new Error("--db is required");
@@ -203,7 +207,31 @@ function loadTypesafe(dbFile) {
 function registryFields() {
   try { return require("./registry-audit.js").load(); } catch { return null; }
 }
-function observations(db, runIds, typesafe = null) {
+/** Optional recorded facts outside the event log; a database without the table simply gives none. */
+function runExtras(db, runId) {
+  const query = (sql, f) => { try { return f(db.prepare(sql)); } catch { return null; } };
+  return { runSeed: query("SELECT data FROM runs WHERE id = ?", q => JSON.parse(q.get(runId)?.data || "{}").council?.seed) ?? null,
+    calls: query("SELECT id, status, http_status FROM model_calls WHERE run_id = ?", q => q.all(runId)) };
+}
+function derivedRow(d, runId, env) {
+  const at = d.key.lastIndexOf("."), p = env?.rawPayload || {};
+  return { run_id: runId, event_id: d.event_id, event_type: env?.eventType || env?.type || null, ply: p.ply ?? null, side: p.side === "w" ? "white" : p.side === "b" ? "black" : null,
+    domain: d.key.slice(0, at), field: d.key.slice(at + 1), key: d.key, value: d.value, source: derivedFields.VERSION, label_origin: d.origin, rule: d.rule };
+}
+/** Rows for social/pipeline.js JSONL logs (partner, history and reciprocity fields exist only there). */
+function socialObservations(files) {
+  return files.flatMap(file => {
+    const records = [];
+    let corruptLines = 0;
+    for (const line of fs.readFileSync(file, "utf8").split("\n")) {
+      if (!line.trim()) continue;
+      try { const r = JSON.parse(line); if (typeof r?.eventId === "string") records.push(r); else corruptLines++; } catch { corruptLines++; }
+    }
+    const byId = new Map(records.map(r => [r.eventId, r]));
+    return derivedFields.deriveSocial(records, { corruptLines }).map(d => derivedRow(d, path.basename(file, ".jsonl"), byId.get(d.event_id)));
+  });
+}
+function observations(db, runIds, typesafe = null, { labels = null, socialLogs = [] } = {}) {
   const out = [];
   for (const runId of runIds) {
     const envs = db.prepare("SELECT event_type, data FROM events WHERE run_id = ? ORDER BY seq").all(runId).map(r => JSON.parse(r.data));
@@ -226,7 +254,10 @@ function observations(db, runIds, typesafe = null) {
             domain: key.slice(0, at), field: key.slice(at + 1), key, value, source: `${response.evaluator.id}/${response.evaluator.version}`, label_origin: "machine" });
         }
     }
+    const byId = new Map(envs.map(e => [e.eventId, e]));
+    for (const d of derivedFields.derive(envs, { runId, typesafe, labels, ...runExtras(db, runId) })) out.push(derivedRow(d, runId, byId.get(d.event_id)));
   }
+  out.push(...socialObservations(socialLogs));
   return out;
 }
 function coverage(obs, registry) {
@@ -240,7 +271,7 @@ function coverage(obs, registry) {
 
 function coverageReport(cov, obs) {
   const L = ["", "## Observatory registry fields", "",
-    `Filled by replaying the stored events through the page's own code (councilMatch.observe: \`recorded\`) and the local coder's registry mapping (councilCodingEvents: \`machine\`). ${obs.length} observations.`, "",
+    `Filled by replaying the stored events through the page's own code (councilMatch.observe: \`recorded\`) and the local coder's registry mapping (councilCodingEvents: \`machine\`), plus values computed from the stored facts (js/derived-fields.js: \`derived\`, with the rule in observations.jsonl). ${obs.length} observations.`, "",
     cov.registryFields ? `**${cov.filled} of ${cov.registryFields} registry fields have at least one value.**` : "Registry list not available.", "",
     "| Field | Observations | Origin |", "|---|---|---|", ...cov.fields.map(f => `| ${f.key}${f.inRegistry === false ? " (not in registry)" : ""} | ${f.observations} | ${f.origin} |`)];
   if (cov.empty) {
@@ -260,7 +291,8 @@ function main() {
   const rows = collect(db, o.runs);
   if (!rows.length) throw new Error("No model-vs-model replies found in " + o.db);
   const ts = loadTypesafe(o.db);
-  const obs = observations(db, [...new Set(rows.map(r => r.run_id))], ts);
+  const exported = o.labels ? JSON.parse(fs.readFileSync(o.labels, "utf8")) : null;
+  const obs = observations(db, [...new Set(rows.map(r => r.run_id))], ts, { labels: exported && (exported.labels || exported), socialLogs: o.social });
   for (const r of rows) r.typesafe_coded = ts.has(r.event_id);
   const perEvent = new Map();
   for (const x of obs) perEvent.set(x.event_id, (perEvent.get(x.event_id) || 0) + 1);
@@ -280,7 +312,7 @@ function main() {
       return [cols.join(","), ...rows.map(r => cols.map(c => csvCell(r[c])).join(","))].join("\n") + "\n"; })(),
     "summary.json": JSON.stringify({ tool: TOOL_VERSION, ...meta, summary }, null, 2) + "\n",
     "observations.jsonl": obs.map(x => JSON.stringify(x)).join("\n") + "\n",
-    "observations.csv": (() => { const cols = ["run_id", "event_id", "event_type", "ply", "side", "domain", "field", "key", "value", "source", "label_origin"];
+    "observations.csv": (() => { const cols = ["run_id", "event_id", "event_type", "ply", "side", "domain", "field", "key", "value", "source", "label_origin", "rule"];
       return [cols.join(","), ...obs.map(x => cols.map(c => csvCell(x[c])).join(","))].join("\n") + "\n"; })(),
     "registry-coverage.json": JSON.stringify(cov, null, 2) + "\n",
     "EVIDENCE.md": report(rows, summary, meta) + coverageReport(cov, obs),
@@ -295,4 +327,4 @@ function main() {
 if (require.main === module) {
   try { main(); } catch (e) { console.error(e.message); process.exit(1); }
 }
-module.exports = { armOf, collect, summarise, observations, coverage, personaFor, typesafeCachePath };
+module.exports = { armOf, collect, summarise, observations, socialObservations, coverage, personaFor, typesafeCachePath };
