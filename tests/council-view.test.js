@@ -15,8 +15,9 @@ const { loadChess } = require("../tools/find-positions.js");
 const events = require("./fixtures/council-events.json");
 const page = fs.readFileSync(path.join(__dirname, "..", "docs", "council.html"), "utf8");
 const script = id => page.match(new RegExp(`<script id="${id}">([\\s\\S]*?)</script>`))[1];
+const shared = fs.readFileSync(path.join(__dirname, "..", "js", "council-view.js"), "utf8");
 const sandbox = {};
-vm.runInNewContext(script("model"), sandbox);
+vm.runInNewContext(shared, sandbox);
 const C = sandbox.CouncilModel;
 const messages = events.filter(e => e.eventType === "council_message").map(e => e.rawPayload);
 const plain = v => JSON.parse(JSON.stringify(v)); // values from the vm have another realm's prototypes
@@ -88,8 +89,10 @@ test("viewer search and agent filter; hidden private notes are not searched", ()
 test("viewer has no HTML sinks and no external requests", () => {
   assert.doesNotMatch(page, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(/);
   assert.doesNotMatch(page, /(src|href)=["']https?:/);
-  assert.match(page, /private note \(self-report\)/);
-  assert.match(page, /x-arena-token/);
+  assert.doesNotMatch(shared, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(/);
+  assert.match(page, /<script src="\.\.\/js\/council-view\.js"><\/script>/);
+  assert.match(shared, /private note \(self-report\)/);
+  assert.match(shared, /x-arena-token/);
   new vm.Script(script("view"));
 });
 
@@ -203,6 +206,18 @@ test("live mode stops after a failed runner, and a missing status route is expla
   const old = fakeServer([events], { "/api/council/status/fix": [404, { error: { message: "No such API route" } }] });
   await old.run();
   assert.match(old.log.find(s => s.note).note, /restarted|Restart the server/);
+});
+
+test("the match section offers council play instead of a separate council page", () => {
+  const app = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
+  assert.doesNotMatch(app, /councilArena|<iframe/);
+  assert.match(app, /<option value="council">Council \(every piece an agent\)<\/option>/);
+  assert.match(app, /Each piece is its own agent with a persona and rank; the King decides\./);
+  for (const id of ["councilCard", "councilPly", "councilNotes", "councilThread", "councilTranscript"]) assert.ok(app.includes(`id="${id}"`), id);
+  assert.ok(app.indexOf('id="councilCard"') < app.indexOf('<div id="log">'), "the card is above the event log");
+  assert.match(app, /<script src="js\/council-view\.js"><\/script>\s*<script src="js\/council-match\.js"><\/script>/);
+  const match = fs.readFileSync(path.join(__dirname, "..", "js", "council-match.js"), "utf8");
+  assert.doesNotMatch(match, /playTurn|callModel|loop\(\)/, "a council game never runs the app's own move loop");
 });
 
 test("start posts the form with the session token and explains a 404", async () => {

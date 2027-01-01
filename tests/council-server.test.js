@@ -100,6 +100,24 @@ test("two games at most; a non-zero exit is failed; unknown runId is 404", async
   assert.equal((await call("GET", "/api/council/status/council-unknown")).status, 404);
 });
 
+test("stop kills the runner of one game, frees its slot and keeps the state of an ended one", async () => {
+  await exit(spawned.at(-1).child, 0);
+  const { runId } = await (await start(GOOD)).json();
+  const { child } = spawned.at(-1);
+  assert.equal((await call("POST", `/api/council/stop/${runId}`, undefined, {})).status, 401);
+  assert.equal((await call("POST", `/api/council/stop/${runId}`, undefined, { "x-arena-token": token, origin: "http://evil.example" })).status, 403);
+  assert.ok(!child.killed);
+  const stopped = await call("POST", `/api/council/stop/${runId}`);
+  assert.equal(stopped.status, 200);
+  assert.deepEqual(await stopped.json(), { state: "stopped" });
+  assert.ok(child.killed);
+  await exit(child, null); // the killed process closing does not turn it into "failed"
+  assert.equal((await status(runId)).state, "stopped");
+  assert.equal((await start(GOOD)).status, 200);
+  assert.deepEqual(await (await call("POST", `/api/council/stop/${runId}`)).json(), { state: "stopped" });
+  assert.equal((await call("POST", "/api/council/stop/council-unknown")).status, 404);
+});
+
 test("closing the server kills the games still running", async () => {
   const live = spawned.slice(-2).map(s => s.child);
   await app.close();

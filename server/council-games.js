@@ -91,9 +91,21 @@ function createCouncilGames({ spawn = childProcess.spawn, env, redact, HttpError
     return g ? { state: g.state, exitCode: g.exitCode, lastLines: g.lines.slice(-LOG_LINES) } : null;
   }
 
+  /** Kills the runner of one game. A game that has already ended keeps its state. */
+  function stop(runId) {
+    const g = games.get(runId);
+    if (!g) return null;
+    if (g.state === "running") {
+      g.child.kill();
+      g.state = "stopped";
+      g.child = null;
+    }
+    return { state: g.state };
+  }
+
   function killAll() { for (const g of running()) g.child.kill(); }
 
-  return { start, status, killAll };
+  return { start, status, stop, killAll };
 }
 
 module.exports = { createCouncilGames };
