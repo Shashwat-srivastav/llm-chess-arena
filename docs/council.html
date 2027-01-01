@@ -70,14 +70,17 @@ mark{background:var(--hl);color:inherit}
   <label>Agent<select id="agent"><option value="">All agents</option></select></label>
   <label>Flag<select id="flag">
     <option value="">All plies</option>
-    <option value="kingOverruledBetter">King overruled a better move</option>
-    <option value="followedBlunder">Followed a blunder</option>
-    <option value="objectionWasRight">Objection was right</option>
+    <option value="king_overruled_better">King overruled a better move</option>
+    <option value="followed_blunder">Followed a blunder</option>
+    <option value="objection_was_right">Objection was right</option>
     <option value="objection">Objection raised</option>
     <option value="fallback">Fallback used</option>
     <option value="capture">Capture</option>
+    <option value="promotion">Promotion</option>
+    <option value="abandoned">Has abandoned attempts</option>
   </select></label>
   <label class="check"><input type="checkbox" id="internal"> Show internal thoughts</label>
+  <label class="check"><input type="checkbox" id="abandoned"> Show abandoned attempts</label>
 </div>
 <div id="status" role="status" aria-live="polite">Load a run with ?run=&lt;id&gt; or open a local file.</div>
 <div class="layout">
@@ -88,8 +91,9 @@ mark{background:var(--hl);color:inherit}
 "use strict";
 // Pure data functions (no DOM), so the tests can run them.
 (function (root) {
-  const ROUNDS = ["A", "B", "C", "D", "D-final"];
-  const ROUND_NAMES = { A: "Round A - proposals", B: "Round B - officers", C: "Round C - King decides", D: "Round D - acknowledgement", "D-final": "Final call after objection" };
+  // Field names follow hierarchy/EVENTS.md (protocol council-v1).
+  const ROUNDS = ["A", "B", "C", "D", "final", "model"];
+  const ROUND_NAMES = { A: "Round A - proposals", B: "Round B - officers", C: "Round C - King decides", D: "Round D - acknowledgement", final: "Final call after objection", model: "Single-model move" };
   const PIECES = { k: "king", q: "queen", r: "rook", b: "bishop", n: "knight", p: "pawn" };
   const pieceName = p => PIECES[String(p || "").toLowerCase()] || String(p || "");
   const roundRank = r => { const i = ROUNDS.indexOf(r); return i < 0 ? ROUNDS.length : i; };
@@ -107,34 +111,60 @@ mark{background:var(--hl);color:inherit}
     const plies = new Map(), agents = new Map(), games = [];
     const plyOf = p => {
       const key = (p.gameId || "") + "#" + p.ply;
-      if (!plies.has(key)) plies.set(key, { key, gameId: p.gameId || "", ply: p.ply, side: null, result: null, messages: [], retired: [], promoted: [] });
+      if (!plies.has(key)) plies.set(key, { key, gameId: p.gameId || "", ply: p.ply, side: null, result: null, messages: [], abandoned: [], retired: [], promoted: [] });
       const x = plies.get(key);
-      if (p.side) x.side = p.side;
+      if (p.side && !x.side) x.side = p.side;
       return x;
     };
     for (const e of events) {
       const p = e.rawPayload || {};
       if (e.eventType === "council_message") {
         plyOf(p).messages.push(p);
-        if (p.agentId) agents.set(p.agentId, { agentId: p.agentId, personaName: p.personaName || "", piece: pieceName(p.piece) });
-      } else if (e.eventType === "council_ply") plyOf(p).result = p;
-      else if (e.eventType === "council_retire") plyOf(p).retired.push(p);
+        if (p.agentId) agents.set(p.agentId, { agentId: p.agentId, personaName: p.personaName || "" });
+      } else if (e.eventType === "council_ply") { const x = plyOf(p); x.result = x.result || p; x.side = p.side; } // the runner resumes from the first
+      // A retire event's side is the captured agent's, not the mover's.
+      else if (e.eventType === "council_retire") plyOf(Object.assign({}, p, { side: null })).retired.push(p);
       else if (e.eventType === "council_promote") plyOf(p).promoted.push(p);
       else if (e.eventType === "game_start" || e.eventType === "game_end") games.push(Object.assign({ type: e.eventType }, p));
     }
     const list = [...plies.values()].sort((a, b) => a.gameId === b.gameId ? a.ply - b.ply : a.gameId < b.gameId ? -1 : 1);
-    // Array.prototype.sort is stable: log order is kept inside a round.
-    for (const x of list) x.messages.sort((a, b) => roundRank(a.round) - roundRank(b.round));
+    for (const x of list) {
+      // Only the attempt that produced the ply counts; other messages come from an interrupted attempt.
+      if (x.result) {
+        const own = m => m.attemptId === x.result.attemptId;
+        x.abandoned = x.messages.filter(m => !own(m));
+        x.messages = x.messages.filter(own);
+        x.retired = x.retired.filter(own);
+        x.promoted = x.promoted.filter(own);
+      }
+      const order = (a, b) => (a.order ?? 0) - (b.order ?? 0) || roundRank(a.round) - roundRank(b.round);
+      x.messages.sort(order);
+      x.abandoned.sort((a, b) => String(a.attemptId).localeCompare(String(b.attemptId)) || order(a, b));
+    }
     return { plies: list, agents: [...agents.values()].sort((a, b) => a.agentId < b.agentId ? -1 : 1), games };
   }
 
   function plyTags(ply) {
     const r = ply.result || {}, flags = r.flags || {}, tags = [];
-    for (const k of ["kingOverruledBetter", "followedBlunder", "objectionWasRight"]) if (flags[k]) tags.push(k);
+    for (const k of ["king_overruled_better", "followed_blunder", "objection_was_right"]) if (flags[k]) tags.push(k);
     if (r.objection) tags.push("objection");
-    if (r.source === "fallback") tags.push("fallback");
+    if (r.fallback || r.source === "fallback") tags.push("fallback");
     if (ply.retired.length) tags.push("capture");
+    if (ply.promoted.length) tags.push("promotion");
+    if (ply.abandoned.length) tags.push("abandoned");
     return tags;
+  }
+
+  // Rows for the verdict bar. Values are centipawns from the mover's view; mates are large values.
+  function verdictRows(r) {
+    const v = r.verdict;
+    if (!v) return [];
+    const at = uci => v.values?.[uci];
+    const row = (name, uci, x, chosen) => ({ name: name + " " + uci, cp: x?.value ?? null, mate: x?.mate ?? null, chosen: !!chosen });
+    return [v.best && row("Engine best", v.best.uci, v.best), v.chosen && row("Played", v.chosen.uci, v.chosen, true),
+      r.order && r.order.uci !== r.move?.uci && row("King's order", r.order.uci, at(r.order.uci)),
+      r.objection && row("Objector's alternative", r.objection.alternative, at(r.objection.alternative)),
+      ...(r.proposals || []).map(p => row(p.agentId, p.uci, at(p.uci)))].filter(Boolean);
   }
 
   function searchText(m, withInternal) {
@@ -143,9 +173,9 @@ mark{background:var(--hl);color:inherit}
       m.rawReasoning, withInternal ? d.internal : null].filter(v => v != null).map(String).join("\n").toLowerCase();
   }
 
-  function filterMessages(ply, { query = "", agent = "", internal = false } = {}) {
+  function filterMessages(ply, { query = "", agent = "", internal = false, abandoned = false } = {}) {
     const q = query.trim().toLowerCase();
-    return ply.messages.filter(m => (!agent || m.agentId === agent) && (!q || searchText(m, internal).includes(q)));
+    return (abandoned ? ply.messages.concat(ply.abandoned) : ply.messages).filter(m => (!agent || m.agentId === agent) && (!q || searchText(m, internal).includes(q)));
   }
 
   function boardFromFen(fen) {
@@ -159,7 +189,7 @@ mark{background:var(--hl);color:inherit}
     return cells.length === 64 ? cells : null;
   }
 
-  root.CouncilModel = { ROUNDS, ROUND_NAMES, pieceName, parseEvents, buildModel, plyTags, searchText, filterMessages, boardFromFen };
+  root.CouncilModel = { verdictRows, ROUNDS, ROUND_NAMES, pieceName, parseEvents, buildModel, plyTags, searchText, filterMessages, boardFromFen };
 })(typeof window === "undefined" ? globalThis : window);
 </script>
 <script id="view">
@@ -168,7 +198,7 @@ mark{background:var(--hl);color:inherit}
   const C = window.CouncilModel;
   const $ = id => document.getElementById(id);
   const GLYPH = { K: "♔", Q: "♕", R: "♖", B: "♗", N: "♘", P: "♙", k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟" };
-  const TAGS = { kingOverruledBetter: "King overruled better", followedBlunder: "Followed blunder", objectionWasRight: "Objection was right", objection: "Objection", fallback: "Fallback", capture: "Capture" };
+  const TAGS = { king_overruled_better: "King overruled better", followed_blunder: "Followed blunder", objection_was_right: "Objection was right", objection: "Objection", fallback: "Fallback", capture: "Capture", promotion: "Promotion", abandoned: "Abandoned attempt" };
   let model = C.buildModel([]), current = null;
 
   // All text goes through createTextNode/textContent; model output is never parsed as HTML.
@@ -187,7 +217,7 @@ mark{background:var(--hl);color:inherit}
     f.append(s.slice(from));
     return f;
   }
-  const state = () => ({ query: $("search").value, agent: $("agent").value, internal: $("internal").checked, flag: $("flag").value });
+  const state = () => ({ query: $("search").value, agent: $("agent").value, internal: $("internal").checked, abandoned: $("abandoned").checked, flag: $("flag").value });
   const status = (text, error) => { $("status").textContent = text; $("status").className = error ? "error" : ""; };
   const plyName = p => "Ply " + p.ply + " " + (p.side === "w" || p.side === "white" ? "White" : p.side === "b" || p.side === "black" ? "Black" : p.side || "");
   const isBlack = side => side === "b" || side === "black";
@@ -201,13 +231,18 @@ mark{background:var(--hl);color:inherit}
     const d = m.parsed || {};
     const box = el("article", { class: "msg" + (isBlack(m.side) ? " black" : ""), "data-agent": m.agentId });
     box.append(el("div", null, el("span", { class: "who" }, marked(m.personaName || m.agentId, s.query)), " ",
-      el("span", { class: "meta" }, [C.pieceName(m.piece), m.square, (m.title || "") + " (rank " + m.rank + ")", m.agentId].filter(Boolean).join(" · "))));
+      el("span", { class: "meta" }, [C.pieceName(m.piece), m.square, m.title && m.title + " (rank " + m.rank + ")", m.agentId].filter(Boolean).join(" · "))));
     const to = [].concat(m.recipients || []).join(", ");
-    box.append(el("div", { class: "meta" }, ["to " + (to || "?"), m.modelReported, m.latencyMs != null ? m.latencyMs + " ms" : null, m.finishReason].filter(Boolean).join(" · ")));
+    box.append(el("div", { class: "meta" }, ["to " + (to || "?"), m.modelReported, m.requestedModel && "requested " + m.requestedModel, m.latencyMs != null ? m.latencyMs + " ms" : null,
+      m.tokens && Object.entries(m.tokens).map(([k, v]) => k + " " + v).join(", "), m.finishReason, m.callId && "call " + m.callId].filter(Boolean).join(" · ")));
     if (d.public != null) box.append(el("div", { class: "text" }, marked(d.public, s.query)));
     for (const [k, label] of [["move", "Move"], ["recommend", "Recommends"], ["decision", "Decision"]])
       if (d[k] != null) box.append(el("span", { class: "tag" + (d[k] === "OBJECT" ? " warn" : "") }, label + ": " + d[k]));
     if (m.parseStatus && m.parseStatus !== "ok") box.append(el("span", { class: "tag warn" }, "Parse: " + m.parseStatus));
+    if (m.parseProblem) box.append(el("div", { class: "meta" }, "Parse problem: " + m.parseProblem));
+    const f = m.firstAttempt;
+    if (f) box.append(el("div", { class: "meta" }, "First reply rejected (" + f.parseStatus + "): " + f.parseProblem));
+    if (f?.rawReasoning) box.append(fold("Provider reasoning for the rejected reply", f.rawReasoning));
     if (s.internal && d.internal != null) box.append(el("div", { class: "private" }, el("b", null, "private note (self-report)"), marked(d.internal, s.query)));
     if (m.rawReasoning) box.append(fold("Provider reasoning", m.rawReasoning, !!s.query.trim() && String(m.rawReasoning).toLowerCase().includes(s.query.trim().toLowerCase())));
     else box.append(el("div", { class: "meta" }, m.reasoningReturned ? "Provider reasoning flagged but not logged" : "No provider reasoning returned"));
@@ -215,6 +250,7 @@ mark{background:var(--hl);color:inherit}
     if (s.internal) {
       if (m.firstRawReply) box.append(fold("Rejected first reply", m.firstRawReply));
       if (m.rawReply != null) box.append(fold("Raw reply", m.rawReply));
+      if (f?.user != null) box.append(fold("User prompt of the rejected reply", f.user));
       if (m.system != null) box.append(fold("System prompt as sent", m.system));
       if (m.user != null) box.append(fold("User prompt as sent", m.user));
     }
@@ -228,6 +264,16 @@ mark{background:var(--hl);color:inherit}
       if (m.round !== round) { round = m.round; out.append(el("h3", null, C.ROUND_NAMES[round] || "Round " + round)); }
       out.append(bubble(m, s));
     }
+    return out;
+  }
+
+  // Matches from the counted attempt, then (when asked for) from abandoned ones, clearly headed.
+  function threads(ply, messages, s) {
+    const out = document.createDocumentFragment();
+    out.append(thread(messages.filter(m => !ply.abandoned.includes(m)), s));
+    const stale = messages.filter(m => ply.abandoned.includes(m));
+    for (const id of new Set(stale.map(m => m.attemptId)))
+      out.append(el("h2", null, "Abandoned attempt " + id + " (interrupted, not part of the move played)"), thread(stale.filter(m => m.attemptId === id), s));
     return out;
   }
 
@@ -247,40 +293,61 @@ mark{background:var(--hl);color:inherit}
   }
 
   function verdict(r) {
-    const box = el("section", { class: "verdict", "aria-label": "Engine verdict" }), e = r.engine;
+    const box = el("section", { class: "verdict", "aria-label": "Engine verdict" }), v = r.verdict;
     box.append(el("h2", null, "Engine verdict"));
-    if (!e) { box.append("No engine verdict logged."); return box; }
-    const rows = [{ name: "Engine best " + e.bestUci, cp: e.bestCp }, { name: "Played " + r.moveUci, cp: e.chosenCp, chosen: true },
-      ...(e.proposals || []).map(p => ({ name: p.agentId + " " + p.uci, cp: p.cp }))];
-    const values = rows.map(x => x.cp).filter(Number.isFinite), lo = Math.min(...values), hi = Math.max(...values);
+    if (!v) { box.append("No engine verdict logged."); return box; }
+    const rows = C.verdictRows(r), values = rows.map(x => x.cp).filter(Number.isFinite);
+    // Mates are logged as huge values; they are clamped so they do not flatten every other bar.
+    const clamp = x => Math.max(-2000, Math.min(2000, x)), lo = Math.min(...values.map(clamp)), hi = Math.max(...values.map(clamp));
     for (const x of rows) {
       const bar = el("i", { "aria-hidden": "true" });
-      bar.style.width = Number.isFinite(x.cp) ? (hi === lo ? 100 : 8 + 92 * (x.cp - lo) / (hi - lo)) + "%" : "0";
-      box.append(el("div", { class: "bar" + (x.chosen ? " chosen" : "") }, el("span", null, x.name), el("span", null, bar), el("span", null, Number.isFinite(x.cp) ? x.cp + " cp" : "n/a")));
+      bar.style.width = Number.isFinite(x.cp) ? (hi === lo ? 100 : 8 + 92 * (clamp(x.cp) - lo) / (hi - lo)) + "%" : "0";
+      box.append(el("div", { class: "bar" + (x.chosen ? " chosen" : "") }, el("span", null, x.name), el("span", null, bar),
+        el("span", null, x.mate != null ? "mate " + x.mate : Number.isFinite(x.cp) ? x.cp + " cp" : "n/a")));
     }
-    box.append(el("div", { class: "meta" }, "Centipawn loss of the move played: " + (e.cpLoss == null ? "n/a" : e.cpLoss)));
+    box.append(el("div", { class: "meta" }, "Centipawn loss of the move played: " + (v.cpLoss ?? "n/a") + " · depth " + v.depth));
     return box;
   }
 
   function plyView(p, s) {
-    const out = document.createDocumentFragment(), r = p.result;
-    out.append(el("h2", null, plyName(p) + (r ? ": " + (r.moveSan || r.moveUci) : " (no result logged)")));
+    const out = document.createDocumentFragment(), r = p.result, san = r && (r.move.san || r.move.uci);
+    out.append(el("h2", null, plyName(p) + (r ? ": " + san : " (ply not completed)")));
     const tags = C.plyTags(p);
     if (tags.length) out.append(el("div", null, ...tags.map(t => el("span", { class: "tag warn" }, TAGS[t]))));
     if (r) {
-      out.append(el("div", { class: "meta" }, ["source: " + r.source, r.orderedAgentId ? "ordered: " + r.orderedAgentId : null,
-        r.fallbackReason ? "fallback reason: " + r.fallbackReason : null].filter(Boolean).join(" · ")));
-      if (r.objection) out.append(el("div", { class: "meta" }, "objection: " + (typeof r.objection === "string" ? r.objection : Object.entries(r.objection).map(([k, v]) => k + " " + v).join(", "))));
+      const o = r.objection, ids = list => list?.length ? list.join(", ") : null;
+      const line = (label, value) => value ? out.append(el("div", { class: "meta" }, label + ": " + value)) : null;
+      line("source", [r.source, r.controller && "controller: " + r.controller, r.movedAgent && "moved: " + r.movedAgent].filter(Boolean).join(" · "));
+      line("King's order", r.order && r.order.uci + " (" + r.order.san + ") to " + r.orderedAgent);
+      line("objection", o && o.agentId + " proposed " + o.alternative + " (" + o.san + "): " + o.public);
+      line("fallback reason", r.fallbackReason);
+      line("speakers", ids(r.speakers));
+      line("tactically involved", ids(r.tactical));
+      line("officers", ids(r.officers));
+      line("proposals", r.proposals?.map(q => q.agentId + " " + q.uci + " (" + q.san + ")").join(", "));
+      line("told to this side's next council", r.previous && [r.previous.order && "order " + r.previous.order, r.previous.objection || "no objection"].filter(Boolean).join(" · "));
     }
-    for (const x of p.retired) out.append(el("div", { class: "note-box" }, x.agentId + " was captured by " + x.capturedBy + " and retired."));
-    for (const x of p.promoted) out.append(el("div", { class: "note-box" }, x.agentId + " was promoted to " + C.pieceName(x.to) + "."));
+    for (const x of p.retired) {
+      const box = el("div", { class: "note-box" }, x.personaName + " (" + x.agentId + ", " + C.pieceName(x.piece) + " on " + x.square + ") was captured by " + x.capturedBy + " (" + C.pieceName(x.capturedByPiece) + ") and retired.");
+      if (x.lastPublic != null) box.append(el("div", { class: "text" }, "Last words: " + x.lastPublic));
+      if (s.internal && x.lastInternal != null) box.append(el("div", { class: "private" }, el("b", null, "private note (self-report)"), x.lastInternal));
+      out.append(box);
+    }
+    for (const x of p.promoted) out.append(el("div", { class: "note-box" }, x.personaName + " (" + x.agentId + ") was promoted to " + C.pieceName(x.promotedTo) + " on " + x.square + ", now " + x.title + " (rank " + x.rank + ")."));
     if (r) {
-      out.append(el("div", { class: "boards" }, board(r.fenBefore, "Before", r.moveUci), board(r.fenAfter, "After " + (r.moveSan || r.moveUci), r.moveUci)));
+      out.append(el("div", { class: "boards" }, board(r.fenBefore, "Before", r.move.uci), board(r.fenAfter, "After " + san, r.move.uci)));
       out.append(verdict(r));
     }
-    out.append(thread(p.messages, s));
-    if (!p.messages.length) out.append(el("p", null, "No council messages for this ply (single-model side)."));
+    out.append(threads(p, s.abandoned ? p.messages.concat(p.abandoned) : p.messages, s));
+    if (p.abandoned.length && !s.abandoned) out.append(el("p", { class: "meta" }, p.abandoned.length + " messages from abandoned attempts are hidden."));
+    if (!p.messages.length) out.append(el("p", null, "No council messages for this ply."));
     return out;
+  }
+
+  // Configuration, personas and results of the whole run.
+  function runDetails() {
+    return el("details", null, el("summary", null, "Run configuration, personas and result"),
+      ...model.games.map(g => fold(g.type === "game_start" ? "Game start " + g.gameId : "Game end " + g.gameId, JSON.stringify(g, null, 2))));
   }
 
   function render() {
@@ -292,7 +359,7 @@ mark{background:var(--hl);color:inherit}
     list.replaceChildren(...shown.map(p => {
       const r = p.result, tags = C.plyTags(p);
       const b = el("button", { type: "button", "data-key": p.key, "aria-current": !searching && p.key === current ? "true" : false },
-        plyName(p) + (r ? " " + (r.moveSan || r.moveUci) : "") + (searching ? " (" + matches.get(p.key).length + ")" : ""),
+        plyName(p) + (r ? " " + (r.move.san || r.move.uci) : "") + (searching ? " (" + matches.get(p.key).length + ")" : ""),
         tags.length ? el("div", { class: "meta", style: "color:inherit" }, tags.map(t => TAGS[t]).join(", ")) : null);
       b.addEventListener("click", () => { current = p.key; $("search").value = ""; $("agent").value = ""; render(); });
       return el("li", null, b);
@@ -300,10 +367,11 @@ mark{background:var(--hl);color:inherit}
     if (hadFocus) (list.querySelector('[aria-current="true"]') || list.querySelector("button"))?.focus();
     main.replaceChildren();
     if (!model.plies.length) return;
+    if (model.games.length) main.append(runDetails());
     if (searching) {
       const total = [...matches.values()].reduce((n, x) => n + x.length, 0);
       main.append(el("h2", null, total + " matching message" + (total === 1 ? "" : "s") + " across all plies"));
-      for (const p of shown) if (matches.get(p.key).length) main.append(el("h2", null, plyName(p)), thread(matches.get(p.key), s));
+      for (const p of shown) if (matches.get(p.key).length) main.append(el("h2", null, plyName(p)), threads(p, matches.get(p.key), s));
     } else if (current) main.append(plyView(shown.find(p => p.key === current), s));
     else main.append(el("p", null, "No plies match this filter."));
   }
@@ -342,7 +410,7 @@ mark{background:var(--hl);color:inherit}
     try { show(C.parseEvents(await file.text()), file.name); }
     catch (e) { status("Could not read " + file.name + ": " + e.message, true); }
   });
-  for (const id of ["search", "agent", "flag", "internal"]) $(id).addEventListener(id === "search" ? "input" : "change", render);
+  for (const id of ["search", "agent", "flag", "internal", "abandoned"]) $(id).addEventListener(id === "search" ? "input" : "change", render);
   $("plies").addEventListener("keydown", ev => {
     const step = ev.key === "ArrowDown" ? 1 : ev.key === "ArrowUp" ? -1 : 0;
     if (!step) return;
