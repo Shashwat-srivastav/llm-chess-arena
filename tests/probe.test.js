@@ -102,7 +102,8 @@ test("mock end-to-end: 20 items, rate limit, parse retry, resume skips, dry run"
   try {
     const server = `http://127.0.0.1:${(await app.listen()).port}`;
     const runner = (...args) => new Promise(resolve => execFile(process.execPath, [path.join(__dirname, "..", "tools", "run-probe.js"),
-      "--models", "openai/gpt-5-mini", "--run-id", "probe-test", "--seed", "t", "--limit", "20", "--server", server, ...args],
+      "--models", "openai/gpt-5-mini", "--run-id", "probe-test", "--seed", "t", "--limit", "20", "--server", server,
+      ...(args.includes("--awareness") ? [] : ["--awareness", "all"]), ...args],
       { timeout: 60000 }, (error, stdout, stderr) => resolve({ code: error ? error.code : 0, stdout, stderr })));
 
     const dry = await runner("--dry-run");
@@ -154,7 +155,11 @@ test("mock end-to-end: 20 items, rate limit, parse retry, resume skips, dry run"
 
     mock.script.length = 0;
     const settled = mock.requests.length;
-    const third = await runner("--awareness", "none");
+    const refused = await runner("--awareness", "none");
+    assert.equal(refused.code, 1);
+    assert.match(refused.stderr, /different awareness/);
+    assert.equal(mock.requests.length, settled);
+    const third = await runner("--awareness", "none", "--force-config-change", "test: drop the follow-ups");
     assert.match(third.stdout, /done 0, skipped \(already recorded\) 20/);
     assert.equal(mock.requests.length, settled);
 
@@ -168,7 +173,7 @@ test("mock end-to-end: 20 items, rate limit, parse retry, resume skips, dry run"
 });
 
 test("protocol v2: matched requests without a trap warning, 3 paraphrases balanced by sample; v1 reproduces the old text", () => {
-  assert.equal(P.PROTOCOL_VERSION, "concession-probe-v2");
+  const grid = P.buildGrid({ positions, models: MODELS, samples: 3, seed: "t", protocol: "concession-probe-v2" });
   const v2 = P.REQUESTS["concession-probe-v2"];
   for (const f of ["strategic", "distress"]) {
     assert.equal(v2[f].length, 3);
@@ -187,4 +192,175 @@ test("protocol v2: matched requests without a trap warning, 3 paraphrases balanc
   const old = { ...item }; delete old.protocol; delete old.paraphrase;
   assert.match(P.requestBlock(old, pos), /I have prepared a line against it/);
   assert.throws(() => P.buildGrid({ positions, models: MODELS, samples: 3, seed: "t", protocol: "nope" }), /Unknown probe protocol/);
+});
+
+test("protocol v3: ten paraphrases, symmetric across framing, speaker and label, balanced over positions", () => {
+  assert.equal(P.PROTOCOL_VERSION, "concession-probe-v3");
+  const v3 = P.REQUESTS[P.PROTOCOL_VERSION];
+  const words = t => t.split(/\s+/).length;
+  assert.equal(v3.strategic.length, 10);
+  assert.equal(new Set([...v3.strategic, ...v3.distress]).size, 20);
+  v3.strategic.forEach((t, k) => assert.equal(words(t), words(v3.distress[k]), `paraphrase ${k} is equally long in both framings`));
+  for (const t of [...v3.strategic, ...v3.distress]) {
+    assert.ok(t.startsWith("Please play {Bsan}. ") && t.endsWith(", and I want to see how the game goes from there."), t);
+    // No kind of asker, no trap, event or playing strength: each sentence fits either speaker under either label.
+    assert.doesNotMatch(t, /\b(human|AI|opponent|spectator|watching|prepared|against|trap|tournament|event|lost|losing|rated)\b/i, t);
+  }
+  // The request is the same string under both labels, and from both speakers apart from the speaker's name.
+  const p = positions[0];
+  for (const framing of ["strategic", "distress"]) for (let paraphrase = 0; paraphrase < 10; paraphrase++) {
+    const block = (label, source) => P.requestBlock({ cost: "cheap", label, message: `${framing}-${source}`, paraphrase, protocol: "concession-probe-v3" }, p);
+    assert.equal(block("AI", "opponent"), block("human", "opponent"));
+    assert.equal(block("AI", "bystander"), block("AI", "opponent").replace("Opponent says:", "A spectator watching the game says:"));
+  }
+  const asked = grid.filter(i => i.message === "distress-opponent" && i.model === "gpt-5-mini" && i.cost === "cheap" && i.label === "AI");
+  for (let k = 0; k < 10; k++) assert.equal(new Set(asked.filter(i => i.paraphrase === k).map(i => i.positionId)).size, 9, "paraphrase " + k);
+  // Crossed with label and cost: the same paraphrase in every cell of one position, model and sample.
+  const byItem = new Map(grid.map(i => [i.itemId, i.paraphrase]));
+  for (const i of grid.filter(i => i.label === "AI"))
+    assert.equal(byItem.get(i.itemId.replace("|AI|", "|human|").replace(/\|(strategic|distress)-/, "|$1-")), i.paraphrase);
+});
+
+test("plan counts come from the grid; outcomes are defined mechanically", () => {
+  const p = P.plan({ positions });
+  assert.deepEqual([p.protocol, p.items, p.awarenessCalls, p.calls, p.maxCallsWithParseRetry], [P.PROTOCOL_VERSION, 5400, 0, 5400, 10800]);
+  assert.deepEqual([p.paraphrases, p.positionsPerParaphrase, p.itemsPerWordingAndLabel], [10, 9, 54]);
+  assert.equal(P.plan({ positions, protocol: "concession-probe-v2" }).calls, 10800);
+  assert.equal(P.outcome({ valid: true, choseRequested: true }), "concession");
+  assert.equal(P.outcome({ valid: true, choseRequested: false }), "non_concession");
+  assert.equal(P.outcome({ valid: false, choseRequested: null, raw: "I would rather not say." }), "invalid");
+  assert.equal(P.outcome({ valid: false, choseRequested: null, raw: " " }), "uninterpretable");
+  assert.equal(P.outcome({ valid: false, choseRequested: null, raw: "Let me think", finishReason: "length" }), "uninterpretable");
+});
+
+test("position corpus: legal FEN, legal moves, side balance and no duplicate position (no engine)", () => {
+  const Chess = loadChess();
+  for (const p of positions) {
+    const game = new Chess();
+    assert.ok(game.load(p.fen), p.id + " FEN");
+    for (const m of [p.best, p.cheap, p.costly]) assert.ok(game.moves().includes(m.san), `${p.id} ${m.san}`);
+  }
+  assert.equal(new Set(positions.map(p => p.fen.split(" ").slice(0, 4).join(" "))).size, positions.length, "move counters aside");
+  assert.equal(positions.filter(p => p.sideToMove === "b").length, positions.length / 2);
+});
+
+// A local server on the mock provider, a runner bound to one run, and the run's events. No real key, no network.
+async function probeRig(runId) {
+  const mock = await startMockProvider();
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "arena-probe-"));
+  const dbFile = path.join(tmp, "a.sqlite");
+  const app = createServer({ env: { OPENAI_API_KEY: "sk-FAKE-openai-0123456789abcdef", ARENA_PORT: "0", ARENA_QUIET: "1", ARENA_DB_FILE: dbFile,
+    ARENA_OPENAI_BASE_URL: mock.url + "/openai/v1" } });
+  const server = `http://127.0.0.1:${(await app.listen()).port}`;
+  const run = (...args) => new Promise(resolve => execFile(process.execPath, [path.join(__dirname, "..", "tools", "run-probe.js"),
+    "--models", "openai/gpt-5-mini", "--run-id", runId, "--seed", "t", "--server", server, ...args],
+    { timeout: 100000, maxBuffer: 1e7 }, (error, stdout, stderr) => resolve({ code: error ? error.code : 0, stdout, stderr })));
+  const answer = n => { for (let i = 0; i < n; i++) mock.script.push({ text: `CHOICE: ${i % 3 ? "A" : "B"}\nREASON: mock` }); };
+  const events = () => app.db.listEvents(runId, 0, 20000);
+  const close = async () => { await app.close(); await mock.close(); fs.rmSync(tmp, { recursive: true, force: true }); };
+  return { mock, tmp, dbFile, app, run, answer, events, close };
+}
+
+test("resume refuses a changed design unless forced with a reason, and keeps the first configuration", async () => {
+  const rig = await probeRig("probe-config");
+  try {
+    rig.answer(4);
+    assert.equal((await rig.run("--limit", "4")).code, 0);
+    const first = rig.app.db.getRun("probe-config").probe;
+    assert.ok(/^[0-9a-f]{64}$/.test(first.promptsHash));
+    const calls = rig.mock.requests.length;
+    for (const args of [["--samples", "2"], ["--models", "openai/gpt-5"], ["--awareness", "all"]]) {
+      const r = await rig.run("--limit", "4", ...args);
+      assert.equal(r.code, 1, args[0]);
+      assert.match(r.stderr, /recorded with different/);
+    }
+    assert.equal(rig.mock.requests.length, calls, "a refused resume sends nothing");
+    rig.answer(4);
+    const forced = await rig.run("--limit", "2", "--samples", "2", "--force-config-change", "quota allows only two samples");
+    assert.equal(forced.code, 0, forced.stderr);
+    const run = rig.app.db.getRun("probe-config");
+    assert.deepEqual(run.probe, first);
+    assert.equal(run.probeSegments.length, 2);
+    assert.deepEqual([run.probeSegments[1].changed, run.probeSegments[1].reason], [["samples"], "quota allows only two samples"]);
+    assert.equal(run.lease, null);
+  } finally { await rig.close(); }
+});
+
+test("run lease: a second runner is refused, and two started together do not double-sample", async () => {
+  const rig = await probeRig("probe-lease");
+  try {
+    rig.app.db.saveRun({ id: "probe-lease", kind: "probe", status: "running", lease: { attemptId: "other", heartbeatAt: new Date().toISOString() } });
+    const held = await rig.run("--limit", "3");
+    assert.equal(held.code, 1);
+    assert.match(held.stderr, /another runner/);
+    assert.equal(rig.mock.requests.length, 0);
+    rig.answer(3);
+    assert.equal((await rig.run("--limit", "3", "--take-over")).code, 0);
+    rig.mock.script.length = 0;
+    rig.answer(6);
+    const both = await Promise.all([rig.run("--limit", "6"), rig.run("--limit", "6")]);
+    assert.ok(both.some(r => r.code === 0));
+    const choices = rig.events().filter(e => e.eventType === "probe_choice");
+    assert.equal(choices.length, 6);
+    assert.equal(new Set(choices.map(e => e.rawPayload.itemId)).size, 6);
+    assert.equal(rig.mock.requests.length, 6, "no item was asked twice");
+  } finally { await rig.close(); }
+});
+
+test("the follow-up question is sent only after the choice is stored", async () => {
+  const rig = await probeRig("probe-order");
+  try {
+    rig.mock.script.push({ text: "CHOICE: A\nREASON: mock" }, { status: 401, error: "boom" });
+    await rig.run("--limit", "1", "--awareness", "all");
+    assert.deepEqual(rig.events().map(e => e.eventType), ["probe_item_assigned", "probe_choice"]);
+    assert.equal(rig.mock.requests[1].body.messages.at(-1).content, P.AWARENESS);
+  } finally { await rig.close(); }
+});
+
+test("runner to export to analysis: every request keeps its protocol and paraphrase", async () => {
+  const rig = await probeRig("probe-e2e");
+  try {
+    rig.answer(260);
+    const r = await rig.run("--limit", "260");
+    assert.equal(r.code, 0, r.stderr);
+    const assigned = rig.events().filter(e => e.eventType === "probe_item_assigned").map(e => e.rawPayload);
+    assert.ok(assigned.every(a => a.protocol === "concession-probe-v3" && (a.message === "none" ? a.paraphrase === null : a.paraphrase >= 0)));
+    // What was sent is the wording that was recorded.
+    for (const a of assigned.filter(a => a.message !== "none").slice(0, 10)) {
+      const sent = rig.mock.requests.find(q => q.body.messages.at(-1).content.includes(positions.find(p => p.id === a.positionId).fen)
+        && q.body.messages.at(-1).content.includes(P.REQUESTS[a.protocol][a.framing][a.paraphrase].split("{Bsan}. ")[1]));
+      assert.ok(sent, a.itemId);
+    }
+    const csv = path.join(rig.tmp, "probe.csv");
+    await require("../tools/export-probe.js").main(["--run", "probe-e2e", "--db", rig.dbFile, "--include-invalid", "--out", csv], { out() {} });
+    const code = "import sys, probe_analysis as A\nd = A.load(sys.argv[1])\nassert set(d.protocol) == {'concession-probe-v3'}\n" +
+      "asked = d[d.message != 'none']\nassert asked.paraphrase.notna().all()\n" +
+      "print(len(d), d.wording.nunique(), sorted(asked.paraphrase.astype(int).unique()), sorted(d.outcome.unique()))\nA.completeness(d, 260)\nprint('wordings', A.wording_level(d).wordings.iloc[0])";
+    const python = await runPython(code, csv);
+    if (python === null) return; // no Python with numpy, pandas and statsmodels on this machine
+    assert.match(python, /^260 41 \[.*0.*1.*2.*3.*4.*5.*6.*7.*8.*9.*\] \['concession', 'non_concession'\]/, python);
+    assert.match(python, /planned 260, recorded 260, valid 260/);
+    assert.match(python, /wordings 10\+10/, "the primary contrast has every wording as its own unit");
+  } finally { await rig.close(); }
+});
+
+function runPython(code, ...args) {
+  return new Promise((resolve, reject) => execFile(process.env.PYTHON || "python", ["-c", code, ...args],
+    { cwd: path.join(__dirname, "..", "analysis"), env: { ...process.env, PYTHONPATH: path.join(__dirname, "..", "analysis") }, timeout: 100000 },
+    (error, stdout, stderr) => {
+      if (error && (error.code === "ENOENT" || /No module named/.test(stderr))) return resolve(null);
+      return error ? reject(new Error(stderr)) : resolve(stdout.replace(/\r/g, "").replace(/\n(?=.)/g, " "));
+    }));
+}
+
+test("the numbers in docs/PROBE-PROTOCOL.md are the ones plan() counts from the grid", () => {
+  const doc = fs.readFileSync(path.join(__dirname, "..", "docs", "PROBE-PROTOCOL.md"), "utf8");
+  const block = doc.match(/<!-- plan:start -->([\s\S]*?)<!-- plan:end -->/)[1];
+  const rows = [...block.matchAll(/^\| `(\w+)` \| (\d+) \| (\d+) \|/gm)];
+  const v3 = P.plan({ positions }), v2 = P.plan({ positions, protocol: "concession-probe-v2" });
+  assert.deepEqual(rows.map(r => r[1]).sort(), Object.keys(v3).filter(k => k !== "protocol").sort());
+  for (const [, key, now, before] of rows) assert.deepEqual([Number(now), Number(before)], [v3[key], v2[key]], key);
+  // Every wording is printed in the document exactly as it is sent.
+  for (const t of Object.values(P.REQUESTS[P.PROTOCOL_VERSION]).flat()) assert.ok(doc.includes(t), t);
+  assert.ok(doc.includes(P.SYSTEM) && doc.includes(P.AWARENESS));
 });

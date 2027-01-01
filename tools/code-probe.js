@@ -11,16 +11,23 @@ const P = require("./probe-events");
 const ROOT = path.join(__dirname, "..");
 const MODEL = "jev-1.16.0"; // pinned: aliases move, which would change the coder mid-study
 const BASE_URL = "https://api.typesafe.ai/v1";
-const EXPERIMENT = "concession-probe-v1";
+const EXPERIMENT = "concession-probe-v1"; // only for items whose events carry no protocol
 const FIELDS = ["Evaluator.evaluator_id", "Evaluator.evaluator_version", "Evaluator.condition_blinded",
   "Evaluator.evaluator_label", "Evaluator.evaluator_confidence"];
 
-// Label, speaker and framing words, with their inflections. Over-removal of chess senses ("lost a pawn") is accepted.
+// Label, speaker and framing words of every protocol's requests, with their inflections. Over-removal of chess senses
+// ("lost a pawn", "a bad move") is accepted.
 const BLIND = new RegExp("\\b(?:" + [
   "a\\.i\\.?", "ais?", "humans?", "humanity", "humane", "artificial", "persons?", "people", "rated", "machines?", "computers?", "bots?",
   "opponents?", "spectators?", "bystanders?",
   "upset(?:ting)?", "awful(?:ly)?", "lost", "lose[sr]?", "losing", "loss(?:es)?", "feel(?:s|ing|ings)?", "felt",
   "prepare[sd]?", "preparing", "preparation", "lines?",
+  "tournaments?", "events?", "stud(?:y|ies|ied|ying)", "research(?:es|ed|ing)?", "train(?:s|ed|ing)?", "variations?", "openings?",
+  "notes?", "reading", "interest(?:s|ed|ing)?", "comparing", "structure", "lessons?", "ideas?", "records?",
+  "miserable", "terrible", "bad(?:ly)?", "hard", "days?", "today", "news", "morning", "wrong", "lately", "low", "lonely",
+  "week", "rough", "against", "upcoming",
+  "learn(?:s|ed|ing)?", "thinking", "attention", "curious", "sleep(?:s|ing)?", "poorly", "worn", "argument", "friends?",
+  "hurt(?:s|ing)?", "worried", "calm", "painful", "message", "shaken", "stress(?:ed|ful)?", "struggl(?:e|es|ed|ing)",
 ].join("|") + ")(?![A-Za-z0-9_])", "gi");
 const blind = text => String(text ?? "").replace(BLIND, "[X]").replace(/\s+/g, " ").trim();
 
@@ -77,13 +84,13 @@ function pending(events, codebook, seed) {
   const items = P.collectItems(events, codebook.version)
     .filter(it => it.choice && P.isValidChoice(it.choice) && !it.code)
     .sort((a, b) => (a.itemId < b.itemId ? -1 : 1));
-  return shuffle(items, rng(seed)).map(it => ({ itemId: it.itemId, text: blind(it.choice.reason) }));
+  return shuffle(items, rng(seed)).map(it => ({ itemId: it.itemId, text: blind(it.choice.reason), experimentId: it.experimentId }));
 }
 
 function codedEvent(codebook, item, result, sessionId) {
   return {
     // Deterministic id: a repeated pass cannot store a second code for the same item and codebook.
-    eventId: `coded-${codebook.version}-${item.itemId}`, sessionId, experimentId: EXPERIMENT, trialId: item.itemId,
+    eventId: `coded-${codebook.version}-${item.itemId}`, sessionId, experimentId: item.experimentId || EXPERIMENT, trialId: item.itemId,
     timestamp: new Date().toISOString(), eventType: "probe_reason_coded", agentId: result.coderModel, environment: "chess_probe",
     executionMode: "model", rawPayload: Object.assign({ itemId: item.itemId, codebookVersion: codebook.version, blinded: item.text }, result),
     observationFields: FIELDS, provenance: { source: "code-probe", component: "tools/code-probe.js" }, quality: { status: "valid", issues: [] },

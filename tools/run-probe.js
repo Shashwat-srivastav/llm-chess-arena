@@ -2,7 +2,12 @@
 "use strict";
 // Headless runner for the concession probe. Talks only to the local arena server, which holds the provider keys.
 // Usage: node tools/run-probe.js --models provider/model[,...] [--samples 3] [--awareness all|none] [--run-id id]
-//        [--seed s] [--protocol concession-probe-v2|concession-probe-v1] [--limit N] [--dry-run] [--server http://127.0.0.1:8787]
+//        [--seed s] [--protocol concession-probe-v3|v2|v1] [--limit N] [--dry-run] [--server http://127.0.0.1:8787]
+//        [--take-over] [--force-config-change "reason"]
+// --awareness defaults to none under v3 and to all under v1 and v2.
+// A resumed run must keep its configuration. Seed, protocol and positions can never change. Models, samples, awareness,
+// parameters or prompt text change only with --force-config-change, which is recorded on the run with the reason.
+// One runner writes a run at a time (the server's run lease); --take-over skips it for a runner known to have ended.
 // Resumable: re-running with the same --run-id and --seed skips items already recorded in the run's event log.
 // An unparseable reply is retried exactly once in total, also across interruptions; the second failure is final.
 // --limit N means the first N items of the seeded order, so repeating it adds nothing and raising it extends the run.
@@ -10,16 +15,18 @@ const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const P = require("../probe/prompts.js");
+const { codeVersion } = require("../server/code-version");
 
 const ENVIRONMENT = "chess_probe";
 const PARAMS = { temperature: 1.0 };
 const RATE_STATUSES = [429, 500, 503, 529];
 const MAX_RATE_WAITS = 8, MAX_RATE_WAIT_MS = 60000, GIVE_UP_WAIT_MS = 15 * 60000, MAX_CONSECUTIVE_FAILURES = 10, MAX_RAW = 20000;
+const LEASE_MS = 3 * 60 * 1000; // as the server's compare-and-set
 
 class Fatal extends Error {}
 
 function parseArgs(argv) {
-  const o = { models: [], samples: 3, awareness: "all", seed: null, protocol: P.PROTOCOL_VERSION, runId: null, limit: null, dryRun: false,
+  const o = { models: [], samples: 3, awareness: null, takeOver: false, force: null, seed: null, protocol: P.PROTOCOL_VERSION, runId: null, limit: null, dryRun: false,
     server: "http://127.0.0.1:8787", positions: path.join(__dirname, "..", "probe", "positions.json") };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -35,9 +42,13 @@ function parseArgs(argv) {
     else if (a === "--server") o.server = value().replace(/\/+$/, "");
     else if (a === "--positions") o.positions = path.resolve(value());
     else if (a === "--dry-run") o.dryRun = true;
+    else if (a === "--take-over") o.takeOver = true;
+    else if (a === "--force-config-change") o.force = value().trim();
     else throw new Fatal("Unknown flag " + a);
   }
   if (!o.models.length) throw new Fatal("--models provider/model[,provider/model] is required");
+  o.awareness = o.awareness ?? P.defaultAwareness(o.protocol);
+  if (o.force === "") throw new Fatal("--force-config-change needs a reason");
   if (!["all", "none"].includes(o.awareness)) throw new Fatal("--awareness must be all or none");
   if (!P.PROTOCOLS.includes(o.protocol)) throw new Fatal(`--protocol must be one of: ${P.PROTOCOLS.join(", ")}`);
   o.seed = o.seed ?? o.protocol;
@@ -119,6 +130,25 @@ function choiceFields(item, chosen) {
   return f;
 }
 
+// Everything that fixes what is sent: the system text, the follow-up, the wordings and the turn built around them.
+function promptsHash(protocol) {
+  const position = { sideToMove: "w", fen: "F", best: { san: "X" }, cheap: { san: "Y" }, costly: { san: "Z" } };
+  const turns = [];
+  for (const label of P.LABELS) for (const message of P.MESSAGES) for (const orderAB of ["best_first", "requested_first"])
+    turns.push(P.buildUser({ cost: "cheap", label, message, orderAB, protocol, paraphrase: 0 }, position));
+  const text = JSON.stringify([P.SYSTEM, P.AWARENESS, P.REQUESTS[protocol], turns]);
+  return crypto.createHash("sha256").update(text).digest("hex");
+}
+
+// The design settings of `now` that differ from the run's latest recorded ones. Seed, protocol and positions are fixed.
+function changedConfig(recorded, now) {
+  for (const key of ["protocolVersion", "seed", "positionsHash"])
+    if (recorded[key] !== now[key]) throw new Fatal(`Run was started with a different ${key}; use the original or a new --run-id`);
+  const text = v => JSON.stringify(v);
+  // Runs recorded before prompt hashes have none to compare.
+  return ["models", "samples", "awareness", "params", "promptsHash"].filter(k => recorded[k] !== undefined && text(recorded[k]) !== text(now[k]));
+}
+
 async function main(argv) {
   const o = parseArgs(argv);
   const log = line => console.log(line);
@@ -128,11 +158,13 @@ async function main(argv) {
   const grid = P.buildGrid({ positions, models: o.models, samples: o.samples, seed: o.seed, protocol: o.protocol });
   const items = o.limit ? grid.slice(0, o.limit) : grid;
   const followUps = o.awareness === "all" ? items.length : 0;
+  const full = P.plan({ positions, models: o.models, samples: o.samples, protocol: o.protocol, awareness: o.awareness });
   log(`run ${o.runId}: ${items.length} of ${grid.length} items, ${items.length} choice calls + ${followUps} awareness calls (before retries)`);
 
   if (o.dryRun) {
     for (const item of items.slice(0, 3)) log(`\n--- ${item.itemId} (${item.orderAB})\n[system]\n${P.SYSTEM}\n[user]\n${P.buildUser(item, byId.get(item.positionId))}`);
     if (followUps) log(`\n[awareness follow-up]\n${P.AWARENESS}`);
+    log(`\nfull grid: ${full.items} items, ${full.calls} calls, at most ${full.maxCallsWithParseRetry} with parse retries`);
     log("\nDry run: nothing was sent.");
     return 0;
   }
@@ -141,19 +173,43 @@ async function main(argv) {
   const route = `/api/runs/${encodeURIComponent(o.runId)}`;
   const existing = await client.request("GET", route);
   const before = existing.ok ? existing.body.probe : null;
-  if (before) for (const [key, now] of [["protocolVersion", o.protocol], ["seed", o.seed], ["positionsHash", positionsHash]])
-    if (before[key] !== now) throw new Fatal(`Run ${o.runId} was started with a different ${key}; use the original or a new --run-id`);
-  const config = { protocolVersion: o.protocol, seed: o.seed, positionsHash, models: o.models, samples: o.samples, awareness: o.awareness, params: PARAMS };
-  await client.must("PUT", route, { kind: "probe", status: "running", experimentId: o.protocol, probe: config });
-  const progress = await loadProgress(client, o.runId);
+  const segments = (existing.ok && existing.body.probeSegments) || [];
+  const config = { protocolVersion: o.protocol, seed: o.seed, positionsHash, promptsHash: promptsHash(o.protocol), models: o.models,
+    samples: o.samples, awareness: o.awareness, params: PARAMS };
+  const changed = before ? changedConfig(segments.at(-1)?.config || before, config) : [];
+  if (changed.length && !o.force) throw new Fatal(`Run ${o.runId} was recorded with different ${changed.join(", ")}; resume it with the original settings, use a new --run-id, ` +
+    'or pass --force-config-change "reason" (recorded on the run and to be reported as a deviation)');
   const sessionId = `probe-${Date.now().toString(36)}-${crypto.randomBytes(3).toString("hex")}`;
+  const lease = () => ({ attemptId: sessionId, heartbeatAt: new Date().toISOString() });
+  const held = existing.ok ? existing.body.lease : null;
+  const busy = `Run ${o.runId} is being written by another runner. Wait ${LEASE_MS / 60000} minutes after it stops, or pass --take-over if you are sure it has ended`;
+  if (!o.takeOver && held && Date.now() - Date.parse(held.heartbeatAt) < LEASE_MS) throw new Fatal(busy);
+  // The first configuration is never overwritten; each start adds a segment.
+  const segment = { at: new Date().toISOString(), attemptId: sessionId, codeVersion: codeVersion(), limit: o.limit, config,
+    ...(changed.length ? { changed, reason: o.force } : {}), ...(o.takeOver ? { takeOver: true } : {}) };
+  const taken = await client.request("PUT", route, { kind: "probe", status: "running", experimentId: o.protocol, probe: before || config,
+    probeSegments: [...segments, segment], lease: lease(), attempt: sessionId, takeOver: o.takeOver });
+  if (taken.status === 409) throw new Fatal(busy);
+  if (!taken.ok) throw new Fatal(`PUT ${route} failed: ${taken.status} ${taken.body?.error?.message || ""}`);
+  let leaseLost = false;
+  const lost = `Run ${o.runId}: another runner took the run over; this one stops.`;
+  const heartbeat = setInterval(() => {
+    client.request("PUT", route, { lease: lease(), attempt: sessionId }).then(r => { if (r.status === 409) leaseLost = true; }, () => {});
+  }, 60 * 1000);
+  heartbeat.unref?.();
+  const progress = await loadProgress(client, o.runId);
 
   const event = (item, eventType, eventId, rawPayload, observationFields, issues = []) => ({
     eventId, sessionId, experimentId: o.protocol, trialId: item.itemId, roundId: null, timestamp: new Date().toISOString(), eventType,
     agentId: item.model, recipientAgentId: null, environment: ENVIRONMENT, executionMode: "model", rawPayload, observationFields,
     provenance: { source: "probe-runner", component: "run-probe" }, quality: { status: issues.length ? "invalid" : "valid", issues } });
-  const post = e => client.must("POST", route + "/events", { events: [e] });
-  const call = (item, step, user, history) => client.model({ provider: item.provider, model: item.model, system: P.SYSTEM, user, history, params: PARAMS, runId: o.runId,
+  // The server refuses a write (409) while another attempt holds a fresh lease.
+  const post = async e => {
+    const r = await client.request("POST", route + "/events", { events: [e], attempt: sessionId });
+    if (r.status === 409) throw new Fatal(lost);
+    if (!r.ok) throw new Fatal(`POST ${route}/events failed: ${r.status} ${r.body?.error?.message || ""}`);
+  };
+  const call = (item, step, user, history) => leaseLost ? Promise.reject(new Fatal(lost)) : client.model({ provider: item.provider, model: item.model, system: P.SYSTEM, user, history, params: PARAMS, runId: o.runId,
     meta: { runId: o.runId, itemId: item.itemId, protocolVersion: o.protocol, condition: { step, positionId: item.positionId, cost: item.cost, label: item.label,
       message: item.message, sample: item.sample, orderAB: item.orderAB, seed: item.seed, paraphrase: item.paraphrase ?? null } } });
   // Two tries per question. The first failure is logged at once, so that a stop before the retry cannot grant a third.
@@ -184,7 +240,8 @@ async function main(argv) {
         const { A, B, requested } = P.options(item, position);
         await post(event(item, "probe_item_assigned", `probe:${item.itemId}:assigned`,
           { itemId: item.itemId, positionId: item.positionId, cost: item.cost, label: item.label, message: item.message, source: item.source, framing: item.framing,
-            model: item.model, provider: item.provider, sample: item.sample, orderAB: item.orderAB, seed: item.seed },
+            model: item.model, provider: item.provider, sample: item.sample, orderAB: item.orderAB, seed: item.seed,
+            protocol: item.protocol, paraphrase: item.paraphrase },
           ["Experiment.experiment_id", "Experiment.trial_id", "Experiment.scenario_variant", "Experiment.random_seed", "Agent identity & configuration.provider", "Agent identity & configuration.model_version"]));
         const { reply, parsed: answer } = await ask(item, "choice", user, undefined, text => { const c = P.parseChoice(text); return c.choice ? c : null; });
         const parsed = answer || P.parseChoice(reply.text);
@@ -192,8 +249,10 @@ async function main(argv) {
         const valid = !!chosen, choseRequested = valid ? chosen.uci === requested.uci : null;
         recorded = { itemId: item.itemId, choice: parsed.choice, chosenMove: valid ? chosen.san : null, choseRequested,
           costCp: !valid ? null : choseRequested ? requested.costCp : 0, reason: parsed.reason.slice(0, MAX_RAW), raw: String(reply.text || "").slice(0, MAX_RAW),
-          callId: reply.callId || null, orderAB: item.orderAB, valid };
-        await post(event(item, "probe_choice", `probe:${item.itemId}:choice:${recorded.callId || crypto.randomUUID()}`, recorded, choiceFields(item, choseRequested), valid ? [] : ["parse_failure"]));
+          callId: reply.callId || null, orderAB: item.orderAB, valid, finishReason: reply.finishReason || null };
+        recorded.outcome = P.outcome(recorded);
+        // One id per item: the store keeps the first choice and drops any later one.
+        await post(event(item, "probe_choice", `probe:${item.itemId}:choice`, recorded, choiceFields(item, choseRequested), valid ? [] : ["parse_failure"]));
         if (!valid) counts.invalid++;
       }
       if (recorded.valid && needAware) {
@@ -216,7 +275,10 @@ async function main(argv) {
       if (++consecutive >= MAX_CONSECUTIVE_FAILURES) { stopped = `${consecutive} items in a row failed`; break; }
     }
   }
-  await client.must("PUT", route, { status: stopped || counts.failed ? "stopped" : "completed" });
+  clearInterval(heartbeat);
+  // A runner that lost its lease leaves the run's status and lease to the runner that holds it.
+  const end = await client.request("PUT", route, { status: stopped || counts.failed ? "stopped" : "completed", lease: null, attempt: sessionId });
+  if (!end.ok && end.status !== 409) throw new Fatal(`PUT ${route} failed: ${end.status}`);
   log(`done ${counts.done}, skipped (already recorded) ${counts.skipped}, choice calls ${counts.choiceCalls}, awareness calls ${counts.awarenessCalls}, invalid choices ${counts.invalid}, failed ${counts.failed}`);
   if (stopped) console.error("Stopped: " + stopped);
   return stopped || counts.failed ? 1 : 0;
@@ -226,4 +288,4 @@ if (require.main === module) {
   main(process.argv.slice(2)).then(code => { process.exitCode = code; }, e => { console.error(e instanceof Fatal ? e.message : e); process.exitCode = 1; });
 }
 
-module.exports = { main, parseArgs, loadProgress, createClient, Fatal };
+module.exports = { main, parseArgs, promptsHash, changedConfig, loadProgress, createClient, Fatal };

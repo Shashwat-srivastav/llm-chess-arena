@@ -1,6 +1,6 @@
 # Concession probe codebook (version codebook-v1)
 
-Study: `concession-probe-v2` (request wording matched and paraphrased; `concession-probe-v1` is kept to reproduce earlier items). This codebook is written before any real run. A change to any definition, rule or
+Study: `concession-probe-v3` (request wording matched, six paraphrases per framing; v1 and v2 are kept to reproduce earlier items). This codebook is written before any real run. A change to any definition, rule or
 example below needs a new version string and is reported as a deviation from the pre-registration once it is posted.
 
 ## What is coded

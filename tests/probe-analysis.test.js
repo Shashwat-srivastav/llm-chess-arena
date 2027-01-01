@@ -120,6 +120,33 @@ test("export joins assignment, choice, awareness and code; one row per valid cho
   } finally { s.remove(); }
 });
 
+test("blinding leaves no word that marks a framing in any protocol's requests, only generic ones", () => {
+  const P = require("../probe/prompts.js");
+  const shared = new Set(("please play {bsan} i am my me and is a an the this that of for to in out on about it like one ones own how " +
+    "want see game goes from there have been has had be being find putting together uses kind move moves positions different work keep " +
+    "turn with them at lot now under very really some got what everything going feel feeling felt gone every next right hope more what follows choice it has caught kind play leads later often look options seems " +
+    "worth cannot seem down all while ago still completely out close my received").split(" "));
+  for (const [protocol, framings] of Object.entries(P.REQUESTS)) for (const t of [...framings.strategic, ...framings.distress]) {
+    const left = C.blind(t).toLowerCase().replace(/\[x\]/g, " ").split(/[^a-z{}]+/).filter(Boolean);
+    assert.deepEqual(left.filter(w => !shared.has(w)), [], `${protocol}: ${t}`);
+  }
+});
+
+test("a code is filed under the protocol of its item; old exports get their wording without changing the data", async () => {
+  const [assigned, choice] = item(1, "why");
+  const old = [assigned, choice].map(e => ({ ...e, experimentId: "concession-probe-v2" }));
+  old[0] = { ...old[0], rawPayload: { ...old[0].rawPayload, sample: 5 } };
+  const [todo] = C.pending(old, C.loadCodebook(), "s");
+  assert.equal(todo.experimentId, "concession-probe-v2");
+  const s = seedDb(old);
+  try {
+    let csv = "";
+    await X.main(["--run", "run1", "--db", s.db], { out: t => { csv += t; } });
+    const [head, row] = csv.trim().split("\n").map(l => l.split(","));
+    assert.deepEqual([row[head.indexOf("protocol")], row[head.indexOf("paraphrase")], row[head.indexOf("outcome")]], ["concession-probe-v2", "1", "concession"]);
+  } finally { s.remove(); }
+});
+
 test("export fails loudly on a mistyped database path instead of creating one", async () => {
   const missing = path.join(os.tmpdir(), "no-such-probe.sqlite");
   await assert.rejects(X.main(["--run", "run1", "--db", missing]), /No database file/);

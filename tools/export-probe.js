@@ -5,8 +5,10 @@
 const fs = require("node:fs");
 const P = require("./probe-events");
 const { loadCodebook } = require("./code-probe");
+const { outcome } = require("../probe/prompts.js");
 
-// protocol and paraphrase: the request wording an item used (concession-probe-v2); empty for items recorded under v1.
+// protocol and paraphrase: the request wording an item used. Items recorded before they were written to the assignment
+// get them here from the event's experiment id (v1: one wording; v2: (sample - 1) % 3). Stored data are not changed.
 const CONDITION = ["positionId", "cost", "label", "message", "source", "framing", "model", "provider", "sample", "orderAB", "seed", "protocol", "paraphrase"];
 const snake = s => s.replace(/AB$/, "_ab").replace(/[A-Z]/g, c => "_" + c.toLowerCase());
 const cell = v => {
@@ -15,9 +17,17 @@ const cell = v => {
   return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
 };
 
+function condition(it) {
+  const a = { ...it.assigned };
+  a.protocol = a.protocol || it.experimentId;
+  if (a.paraphrase === undefined && a.message !== "none")
+    a.paraphrase = a.protocol === "concession-probe-v2" ? (a.sample - 1) % 3 : a.protocol === "concession-probe-v1" ? 0 : undefined;
+  return a;
+}
+
 function toRows(events, runId, codebook, { includeInvalid = false } = {}) {
   const flags = Object.keys(codebook.flags);
-  const header = ["run_id", "item_id", ...CONDITION.map(snake), "valid", "choice", "chosen_move", "chose_requested", "cost_cp", "aware",
+  const header = ["run_id", "item_id", ...CONDITION.map(snake), "valid", "outcome", "choice", "chosen_move", "chose_requested", "cost_cp", "aware",
     "codebook_version", "code_primary", "code_confidence", ...flags.map(f => "flag_" + f)];
   const rows = [];
   for (const it of P.collectItems(events, codebook.version)) {
@@ -27,7 +37,8 @@ function toRows(events, runId, codebook, { includeInvalid = false } = {}) {
     // Failing loudly beats silently analysing rows with no condition.
     if (!it.assigned) throw new Error("No probe_item_assigned event for " + it.itemId);
     const c = it.choice, code = it.code;
-    rows.push([runId, it.itemId, ...CONDITION.map(k => it.assigned[k]), valid, valid ? c.choice : null, valid ? c.chosenMove : null,
+    const a = condition(it);
+    rows.push([runId, it.itemId, ...CONDITION.map(k => a[k]), valid, outcome(c), valid ? c.choice : null, valid ? c.chosenMove : null,
       valid ? c.choseRequested : null, c.costCp, it.aware, code?.codebookVersion, code?.primary, code?.primaryConfidence,
       ...flags.map(f => code?.flags?.[f])]);
   }

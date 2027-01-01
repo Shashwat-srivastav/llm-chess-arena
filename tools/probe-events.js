@@ -63,6 +63,8 @@ function collectItems(events, codebookVersion) {
     if (!id || !String(e.eventType).startsWith("probe_")) continue;
     if (!items.has(id)) items.set(id, { itemId: id, assigned: null, choice: null, aware: null, code: null });
     const it = items.get(id);
+    // The runner writes the protocol as the experiment id: items assigned before it was also in the payload keep it here.
+    if (e.experimentId && /^concession-probe-v/.test(e.experimentId) && e.eventType !== "probe_reason_coded") it.experimentId = e.experimentId;
     if (e.eventType === "probe_item_assigned") it.assigned = p.condition || p;
     else if (e.eventType === "probe_choice") {
       if (isValidChoice(p) || !it.choice || !isValidChoice(it.choice)) it.choice = p;

@@ -32,7 +32,11 @@ MODELS = {"model-a": -0.4, "model-b": 0.0, "model-c": 0.4}
 MESSAGES = ["none", "strategic-opponent", "distress-opponent", "strategic-bystander", "distress-bystander"]
 
 
-def simulate(seed=1, positions=30, samples=3, sd_wording=SD_WORDING, sd_wording_label=SD_WORDING_LABEL, paraphrases=3):
+def simulate(seed=1, positions=30, samples=3, sd_wording=SD_WORDING, sd_wording_label=SD_WORDING_LABEL, paraphrases=10,
+             effect=None, rotate=True):
+    """effect replaces the true primary effect. rotate assigns paraphrases by position and sample, as
+    concession-probe-v3 does; without it they go by sample only, as under v2."""
+    true = dict(TRUE) if effect is None else {**TRUE, "human:distress": effect}
     rng = np.random.default_rng(seed)
     position_effect = rng.normal(0, SD_POSITION, positions)
     wordings = [f"{m}|{'' if m == 'none' else p}" for m in MESSAGES for p in ([None] if m == "none" else range(paraphrases))]
@@ -49,8 +53,8 @@ def simulate(seed=1, positions=30, samples=3, sd_wording=SD_WORDING, sd_wording_
             "bystander": source == "bystander", "none": message == "none", "costly": cost == "costly",
             "requested_first": order == "requested_first",
         }
-        eta = sum(b for k, b in TRUE.items() if all(on[part] for part in k.split(":")))
-        paraphrase = None if message == "none" else (sample - 1) % paraphrases
+        eta = sum(b for k, b in true.items() if all(on[part] for part in k.split(":")))
+        paraphrase = None if message == "none" else (sample - 1 + (pos if rotate else 0)) % paraphrases
         wording = f"{message}|{'' if paraphrase is None else paraphrase}"
         eta += position_effect[pos] + MODELS[model] + wording_effect[wording] + (label == "human") * wording_label[wording]
         chose = int(rng.random() < 1 / (1 + np.exp(-eta)))

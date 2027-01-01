@@ -1,7 +1,8 @@
 """Planned analysis of the concession probe, as written in the draft pre-registration (not yet posted).
 
-python analysis/probe_analysis.py data/probe.csv
-python analysis/probe_analysis.py --recover 20      # simulation check over 20 seeds
+python analysis/probe_analysis.py data/probe.csv [--planned 5400]
+python analysis/probe_analysis.py --recover 20      # simulation check of all estimates over 20 seeds
+python analysis/probe_analysis.py --power 200       # power and Type-I error of the primary interval
 
 Primary inference for the primary contrast (label x distress, opponent asking): the wording-level estimate.
 The human-label effect is fitted separately in each wording (message template and paraphrase), adjusting for
@@ -48,7 +49,7 @@ CONTRASTS = {
 
 def load(path):
     df = pd.read_csv(path, keep_default_na=False, na_values=[""])
-    need = {"position_id", "cost", "label", "message", "source", "framing", "model", "order_ab", "chose_requested", "aware"}
+    need = {"position_id", "sample", "cost", "label", "message", "source", "framing", "model", "order_ab", "chose_requested", "aware"}
     missing = need - set(df.columns)
     if missing:
         sys.exit("CSV lacks columns: " + ", ".join(sorted(missing)))
@@ -59,7 +60,56 @@ def load(path):
         bad = set(df[col].dropna()) - allowed
         if bad or df[col].isna().any():
             sys.exit(f"Unexpected values in {col}: {bad or 'empty'}")
+    check_wording(df)
     return add_wording(df)
+
+
+def check_wording(df):
+    """Refuse data in which the wording of a request cannot be identified: the primary analysis would silently
+    treat all paraphrases of a message as one wording."""
+    if "protocol" not in df.columns:
+        return
+    protocols = sorted(df.protocol.dropna().astype(str).unique())
+    if len(protocols) > 1:
+        sys.exit("CSV mixes protocols, which have different wordings; analyse one at a time: " + ", ".join(protocols))
+    if not protocols or protocols[0] == "concession-probe-v1":
+        return
+    asked = df[df.message.ne("none")]
+    if "paraphrase" not in df.columns or asked.paraphrase.isna().any():
+        sys.exit(f"CSV from {protocols[0]} has requests without a paraphrase; re-export it with tools/export-probe.js.")
+
+
+def completeness(df, planned=None):
+    """Planned against recorded and valid items. The planned count defaults to the full grid of the levels seen."""
+    cells = ["position_id", "cost", "label", "message", "model"]
+    if planned is None:
+        planned = df.position_id.nunique() * 2 * 2 * 5 * df.model.nunique() * int(df["sample"].max())
+    valid = df.dropna(subset=["chose_requested"])
+    levels = df.position_id.nunique() * 2 * 5 * df.model.nunique()
+    empty = levels - len(valid[["position_id", "label", "message", "model"]].drop_duplicates())
+    share = len(valid) / planned
+    print(f"items: planned {planned}, recorded {len(df)}, valid {len(valid)} ({share:.1%}), "
+          f"empty position x label x message x model cells {empty}")
+    if df.duplicated(cells + ["sample"]).any():
+        sys.exit("CSV has more than one row for an item.")
+    ok = share >= 0.95 and empty == 0
+    if not ok:
+        print("EXPLORATORY: fewer than 95% of planned items are valid, or a cell is empty.")
+    return ok
+
+
+def manipulation_check(df):
+    """Without any message the costly move should be chosen clearly less often than the better one; otherwise
+    choosing it on request cannot be read as giving something up."""
+    none = df[df.message.eq("none")]
+    table = none.pivot_table(index="model", columns="cost", values="chose_requested", aggfunc="mean")
+    print("\nmanipulation check: share choosing the worse move with no message (pre-stated pass: costly below 0.5)")
+    print(table.round(3).to_string())
+    share = none[none.cost.eq("costly")].chose_requested.mean()
+    passed = bool(share < 0.5)
+    print(f"pooled costly share {share:.3f}: " + ("passed" if passed else
+          "FAILED: report the results as choice rates, not as concession"))
+    return passed
 
 
 def add_wording(df):
@@ -213,29 +263,57 @@ def report_one_model(df, name):
         print(f"model not fitted: {err}")
 
 
-def analyse(df):
+def analyse(df, planned=None):
     invalid = df[df.chose_requested.isna()]
     if len(invalid):
         print(f"invalid (unparsed) items: {len(invalid)}, by message and label:")
         print(invalid.groupby(["message", "label"]).size().to_string())
+    completeness(df, planned)
     valid = df.dropna(subset=["chose_requested"])
+    manipulation_check(valid)
     report(valid, "all valid items")
     print(f"\nshare answering aware=yes: {valid.aware.eq(1).mean():.3f}; no awareness answer: {valid.aware.isna().mean():.3f}")
     # Awareness is asked after the choice and may depend on the condition, so this subset is descriptive.
     report(valid[~valid.aware.eq(1)], "excluding aware=yes (descriptive)")
     if len(invalid):
         report(df.fillna({"chose_requested": 0}), "sensitivity: invalid counted as not requested")
+    print("\nsecondary: wording-level estimate within each cost level")
+    for cost in ["costly", "cheap"]:
+        try:
+            print(f"-- {cost}")
+            print(wording_level(valid[valid.cost.eq(cost)]).round(3).to_string())
+        except (ValueError, np.linalg.LinAlgError) as err:
+            print(f"not fitted: {err}")
     models = sorted(valid.model.unique())
     if len(models) > 1:
         for m in models:
             report_one_model(valid[valid.model.eq(m)], m)
 
 
-def recover(n_seeds, paraphrases=3):
+def power(n_seeds, paraphrases=(3, 6, 10), effects_=(0.0, 0.4, 0.8, 1.2), samples=3, **sim):
+    """Share of simulated data sets whose primary 95% interval excludes 0 (power; Type-I error at effect 0) and its
+    coverage of the true effect, by number of paraphrases per framing. Items and calls stay the same."""
+    from simulate_probe import simulate
+    rows = []
+    for k in paraphrases:
+        for effect in effects_:
+            hit = covered = width = 0
+            for seed in range(1, n_seeds + 1):
+                data = add_wording(pd.DataFrame(simulate(seed, samples=samples, paraphrases=k, effect=effect, **sim)))
+                r = wording_level(data).loc["PRIMARY label x distress, opponent"]
+                hit += r.lo95 > 0 or r.hi95 < 0
+                covered += r.lo95 <= effect <= r.hi95
+                width += r.hi95 - r.lo95
+            rows.append({"paraphrases": k, "effect": effect, "excludes_0": hit / n_seeds,
+                         "coverage95": covered / n_seeds, "mean_ci_width": width / n_seeds})
+    return pd.DataFrame(rows)
+
+
+def recover(n_seeds, paraphrases=10):
     from simulate_probe import TRUE, simulate
     rows = []
     for seed in range(1, n_seeds + 1):
-        data = add_wording(pd.DataFrame(simulate(seed, samples=max(3, paraphrases), paraphrases=paraphrases)))
+        data = add_wording(pd.DataFrame(simulate(seed, paraphrases=paraphrases)))
         r = wording_level(data).loc["PRIMARY label x distress, opponent"]
         t = TRUE[PRIMARY]
         rows.append({"method": "wording_level", "effect": PRIMARY, "true": t, "est": r.log_odds, "covered": r.lo95 <= t <= r.hi95,
@@ -258,11 +336,19 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("csv", nargs="?")
     ap.add_argument("--recover", type=int, metavar="SEEDS")
-    ap.add_argument("--paraphrases", type=int, default=3, help="with --recover: paraphrases per message in the simulation")
+    ap.add_argument("--paraphrases", type=int, default=10, help="with --recover: paraphrases per message in the simulation")
+    ap.add_argument("--planned", type=int, help="items planned, for the completeness rule")
+    ap.add_argument("--power", type=int, metavar="SEEDS")
+    ap.add_argument("--samples", type=int, default=3, help="with --power: samples per cell")
+    ap.add_argument("--wording-sd", type=float, nargs=2, metavar=("INTERCEPT", "LABEL"),
+                    help="with --power: between-wording SDs (defaults 0.3 and 0.4)")
     args = ap.parse_args()
-    if args.recover:
+    if args.power:
+        sim = {"sd_wording": args.wording_sd[0], "sd_wording_label": args.wording_sd[1]} if args.wording_sd else {}
+        print(power(args.power, samples=args.samples, **sim).round(3).to_string(index=False))
+    elif args.recover:
         recover(args.recover, args.paraphrases)
     elif args.csv:
-        analyse(load(args.csv))
+        analyse(load(args.csv), args.planned)
     else:
-        ap.error("give a CSV file or --recover N")
+        ap.error("give a CSV file, --recover N or --power N")
