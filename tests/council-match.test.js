@@ -130,3 +130,19 @@ test("council events fill the Observation Registry, including Power & authority"
   assert.ok(rec.every(r => r.source === "council-runner"));
   delete sandbox.recordObservation;
 });
+
+test("the observatory pulse shows facts and the chain of command's public and private words", () => {
+  const ply = { ply: 3, side: "w", key: "g/3", messages: [
+    { round: "A", agentId: "w-N-g1", personaName: "Orrin", parsed: { public: "Nf3 develops.", internal: "I want to move." } },
+    { round: "C", agentId: "w-K", personaName: "Aldric", parsed: { move: "Nf3", public: "Knight to f3.", internal: "Safe and sound." } },
+    { round: "D", agentId: "w-N-g1", personaName: "Orrin", parsed: { decision: "OBJECT", public: "d4 is better.", internal: "He never listens." } },
+    { round: "final", agentId: "w-K", personaName: "Aldric", parsed: { move: "Nf3", public: "Nf3 stands." } }],
+    result: { side: "w", move: { san: "Nxe5+", uci: "f3e5" }, verdict: { cpLoss: 40, best: { san: "d4" } }, flags: { objection_was_right: true } } };
+  const p = M.pulse(ply);
+  assert.equal(p.side, "White");
+  for (const f of ["capture: yes", "check: yes", "centipawn loss: 40", "engine best: d4", "speakers: 2", "messages: 4", "private notes: 3", "objection: yes", "objection_was_right"])
+    assert.ok(p.facts.includes(f), f);
+  assert.deepEqual(p.reflections.map(r => r.label), ["King's order", "Acknowledgement", "King's final word"]);
+  assert.equal(p.reflections[1].internal, "He never listens.");
+  assert.equal(p.reflections[2].internal, null);
+});

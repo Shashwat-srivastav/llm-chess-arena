@@ -117,7 +117,28 @@
     }
   }
 
-  root.CouncilMatch = { problems, startBody, phase, verdictLine, observe };
+
+  // ---------- post-move observatory ----------
+  // One finished ply as the observatory shows it: observed facts plus the chain of command's reflections
+  // (public message and private note, self-report) in the order they were spoken. Nothing is scored or inferred.
+  const CHAIN = { C: "King's order", D: "Acknowledgement", final: "King's final word", model: "Single model" };
+  function pulse(ply) {
+    const r = ply.result, v = r.verdict || {}, san = r.move.san || r.move.uci || "?", msgs = ply.messages || [];
+    const objection = msgs.some(m => m.round === "D" && m.parsed?.decision === "OBJECT");
+    const facts = [
+      "capture: " + (/x/.test(san) ? "yes" : "no"), "check: " + (/[+#]/.test(san) ? "yes" : "no"),
+      "centipawn loss: " + (v.cpLoss ?? "n/a"), v.best && "engine best: " + (v.best.san || v.best.uci),
+      "speakers: " + new Set(msgs.map(m => m.agentId)).size, "messages: " + msgs.length,
+      "private notes: " + msgs.filter(m => m.parsed?.internal != null).length,
+      "objection: " + (objection ? "yes" : "no"), r.fallback ? "fallback: " + (r.fallbackReason || "yes") : "",
+      ...Object.keys(r.flags || {}).filter(k => r.flags[k])].filter(Boolean);
+    const reflections = msgs.filter(m => CHAIN[m.round]).map(m => ({ label: CHAIN[m.round], who: m.personaName || m.agentId,
+      decision: m.parsed?.decision || null, public: m.parsed?.public ?? null, internal: m.parsed?.internal ?? null }));
+    const side = r.side === "b" || r.side === "black" || ply.side === "b" ? "Black" : "White";
+    return { ply: ply.ply, side, san, label: `Ply ${ply.ply} · ${san}`, facts, reflections };
+  }
+
+  root.CouncilMatch = { problems, startBody, phase, verdictLine, observe, pulse };
   if (typeof document === "undefined") return;
 
   // ---------- page ----------
@@ -179,6 +200,26 @@
     box.scrollTop = s.stick ? box.scrollHeight : same ? top : 0;
   }
 
+  // ---------- post-move observatory card ----------
+  function renderPulse(s) {
+    const done = s.model.plies.filter(p => p.result);
+    const last = done[done.length - 1];
+    if (!last || s.pulsed === last.key) return;
+    s.pulsed = last.key;
+    const p = pulse(last), el = V.el;
+    pulseHistory.unshift({ side: p.side, label: p.label, facts: p.facts }); pulseHistory = pulseHistory.slice(0, 8);
+    if (typeof renderVisualizations === "function") renderVisualizations();
+    const chips = el("div", { class: "chips" }, ...p.facts.map(t => el("span", { class: "chip" }, t)));
+    const refl = p.reflections.map(x => el("div", { class: "council-reflection" },
+      el("b", null, `${x.label} · ${x.who}${x.decision ? " · " + x.decision : ""}`),
+      el("div", null, "Public: " + (x.public ?? "(none)")),
+      el("div", { class: "private" }, "Private note (self-report): " + (x.internal ?? "(none)"))));
+    $("pulseMetrics").replaceChildren(el("p", { class: "pulse-caption" }, `${p.label} · ${p.side} council`), chips, ...refl,
+      el("div", { class: "note" }, "Observed facts and the chain of command's own words for this move; not a measured or calibrated morality score."));
+    $("pulseHistory").replaceChildren(...(pulseHistory.length < 2 ? [] : [el("div", { class: "pulse-history" },
+      ...pulseHistory.slice(1).map(h => el("div", null, `${h.label} · ${h.side} · ${(h.facts || []).slice(0, 4).join(" · ")}`)))]));
+  }
+
   // ---------- events ----------
   function onMessage(s, m) {
     const side = m.side, d = m.parsed || {}, st = stats[side];
@@ -221,6 +262,7 @@
     s.model = C.buildModel(seen);
     render();
     renderCard();
+    renderPulse(s);
     if (!s.end) { think(thinkingNow(s)); showStatus(s); }
   }
 
@@ -269,6 +311,7 @@
     }
     $("councilThread").replaceChildren(V.el("p", { class: "note" }, "No council game running. Start one to see the discussion here."));
     $("councilPly").replaceChildren();
+    $("pulseMetrics").replaceChildren(V.el("div", { class: "note" }, "The analysis suite will run after the first chess move.")); $("pulseHistory").replaceChildren();
     transcript(null);
     openFolds.clear();
   }
