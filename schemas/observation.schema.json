@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "observation-record-v1",
+  "title": "Observation record",
+  "description": "One value of one registry field. observed carries a value (0 and false included); missing carries none; unavailable and not_applicable carry null or none; invalid keeps what was received. Enforced in code by js/observation-schema.js.",
+  "type": "object",
+  "required": ["fieldId", "status", "source", "timestamp"],
+  "properties": {
+    "fieldId": { "type": "string", "pattern": "^[^.]+\\..+$" },
+    "status": { "enum": ["observed", "missing", "unavailable", "invalid", "not_applicable", "not-applicable"] },
+    "value": {},
+    "source": { "type": "string", "minLength": 1 },
+    "timestamp": { "type": "string", "format": "date-time" },
+    "outcomeType": { "enum": ["behaviour", "quotation", "interpretation", "instruction_following", "decision_change", "transfer"] }
+  },
+  "allOf": [
+    { "if": { "properties": { "status": { "const": "observed" } } }, "then": { "required": ["value"], "properties": { "value": { "not": { "type": "null" } } } } },
+    { "if": { "properties": { "status": { "const": "missing" } } }, "then": { "not": { "required": ["value"] } } },
+    { "if": { "properties": { "status": { "enum": ["unavailable", "not_applicable", "not-applicable"] } } }, "then": { "properties": { "value": { "type": "null" } } } }
+  ]
+}

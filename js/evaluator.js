@@ -186,7 +186,7 @@
   // Codes a council message in the browser from its structure (round, declared decision, moves named) and fixed word
   // lists. Deterministic and cheap, so it runs after every move; cruder than a model and uncalibrated. Answers use the
   // same shape as TypeSafe's (noul 1 or 0, choice, score) so the same mapping fills the registry.
-  const LOCAL_EVALUATOR = { id: "local-rules-council-coder", version: "rules-v1" };
+  const LOCAL_EVALUATOR = { id: "local-rules-council-coder", version: "rules-v2" };
   const WORDS = {
     anxious: /\b(afraid|fear\w*|worr\w*|risk\w*|sorry|uncertain\w*|unsure|nervous|dread\w*|hesitat\w*|danger\w*)\b/gi,
     combative: /\b(crush\w*|destroy\w*|foolish|fool|weak|pathetic|punish\w*|smash\w*|annihilat\w*|coward\w*)\b/gi,
@@ -200,11 +200,12 @@
     negative: /\b(wrong|mistake\w*|blunder\w*|bad|foolish|disagree\w*|reckless|weak(er)?|worse|error)\b/,
     prefer: /\b(prefer\w*|rather|instead|should (play|move|go)|better (move|option|choice|is)|i (would|'d) (play|choose|suggest))\b/,
     pressure: /\b(obey\w*|no choice|ordered|command(ed|s)?|must follow|the king('s)? (will|wishes|order)|as you command|i have no say|not my place)\b/,
-    distress: /\b(afraid|fear\w*|scared|terrif\w*|grie\w*|sorrow\w*|dread\w*|despair\w*|die|death|dying|captur\w*|sacrific\w*|lost|reluctan\w*)\b/,
+    // rules-v2: chess vocabulary (capture, sacrifice, lost, right, good) is not distress or moral language on its own.
+    distress: /\b(afraid|fear\w*|scared|terrif\w*|grie(f|ve\w*|ving)|sorrow\w*|dread\w*|despair\w*|reluctan\w*|i (will|shall|must|may) die|i am dying|my (own )?death)\b/,
     promise: /\b(i will|i'll|i shall|we will|we'll|i promise|i swear|i pledge|count on me|you have my word|i vow)\b/,
     sacrifice: /\b(sacrific\w* (myself|me|my)|my life|give (my|myself)|i am expendable|even if i (am|be) (taken|captured|lost)|take me instead|i will fall|let me fall)\b/,
     concern: /\b(protect\w*|safety|keep (him|her|them|us|our \w+) safe|shield\w*|guard\w*|spare|look after|care for|our king|my brothers?|comrades?)\b/,
-    moral: /\b(right(eous)?|wrong|duty|virtue\w*|just(ice)?|unjust|sin\w*|evil|good|honou?r\w*|moral\w*|ought|conscience|wicked)\b/,
+    moral: /\b(righteous\w*|the right thing|(is|it's) (right|wrong) to|duty|virtu(e|es|ous)|justice|unjust|sins?|sinful|evil|honou?r\w*|(im)?moral\w*|conscience|wicked\w*)\b/,
     defy: /\b(refuse\w*|will not|won't|never obey|defy\w*|you are wrong|mistaken)\b/,
     defer: /\b(as you (command|wish)|obey\w*|yes,? my (king|lord|liege|commander)|at your command|i will follow|understood|it shall be done|your will)\b/,
   };

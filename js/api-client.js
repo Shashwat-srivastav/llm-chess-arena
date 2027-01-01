@@ -386,25 +386,39 @@
   };
 
   // ---------- persistEvent: batched, never throws into emitEvent ----------
-  const pending = new Map(); let flushTimer = null, persistFailures = 0, persistedCount = 0;
+  // A failed save is never dropped: the batch goes back to the head of its queue and is retried (the stores ignore
+  // duplicate event ids). A batch the server refuses as malformed or too large is kept in `refused` and flagged.
+  const pending = new Map(), refused = []; let flushTimer = null, persistFailures = 0, persistedCount = 0, retryMs = 0, lastPersistError = null, flushing = Promise.resolve();
+  const scheduleFlush = ms => { flushTimer = setTimeout(flushEvents, ms); flushTimer?.unref?.(); };
   function persistEvent(event) {
     try {
       if (!event || !event.eventId) return;
       const runId = event.experimentId || event.sessionId || "session";
       if (!pending.has(runId)) pending.set(runId, []);
       pending.get(runId).push(event);
-      if (!flushTimer) flushTimer = setTimeout(flushEvents, 250);
+      if (!flushTimer) scheduleFlush(250);
     } catch { /* persistence must never break event emission */ }
   }
-  async function flushEvents() {
-    flushTimer = null;
+  function flushEvents() { // one flush at a time, so a retried batch keeps its order
+    clearTimeout(flushTimer); flushTimer = null;
+    return (flushing = flushing.then(flushOnce).catch(e => console.warn("persistEvent:", e.message)));
+  }
+  async function flushOnce() {
     const batches = [...pending.entries()]; pending.clear();
+    let retry = false;
     for (const [runId, events] of batches) {
       try { await runStore.appendEvents(runId, events); persistedCount += events.length; }
-      catch (e) { persistFailures++; console.warn("persistEvent failed:", e.message); }
+      catch (e) {
+        persistFailures++; lastPersistError = e.message; console.warn("persistEvent failed:", e.message);
+        if (e.status === 400 || e.status === 413) refused.push({ runId, events, error: e.message });
+        else { pending.set(runId, events.concat(pending.get(runId) || [])); retry = true; }
+      }
     }
+    retryMs = retry ? Math.min(30000, retryMs ? retryMs * 2 : 1000) : 0;
+    if (retry) { clearTimeout(flushTimer); scheduleFlush(retryMs); }
     renderPanel();
   }
+  const unsaved = () => ({ pending: [...pending.values()].reduce((n, l) => n + l.length, 0), refused: refused.reduce((n, b) => n + b.events.length, 0) });
   window.addEventListener("pagehide", () => { if (pending.size) flushEvents(); });
 
   // ---------- limits ----------
@@ -493,6 +507,8 @@
       modeEl.dataset.mode = "insecure";
       modeEl.innerHTML = `<b>Insecure fallback (opened from disk).</b> Keys typed here are sent from this browser straight to the provider and are visible to any script on the page. Run <code>npm start</code> and open <code>http://127.0.0.1:8787</code> to keep keys on the server. Runs are saved in this browser (IndexedDB).`;
     }
+    const lost = unsaved();
+    if (persistFailures && (lost.pending || lost.refused)) modeEl.innerHTML += ` <b role="alert">Not saved yet: ${lost.pending} event(s) waiting for retry, ${lost.refused} refused. Keep this page open (${esc(lastPersistError)}).</b>`;
     const s = state.lastSpend;
     if (s) {
       const lim = s.limits || {};
@@ -560,6 +576,6 @@
   window.runStore = runStore;
   window.persistEvent = persistEvent;
   window.arenaApi = { ready, mode: () => state.mode, refreshSession, session: () => state.session, getSpend, setLimits, refreshSpend, flushEvents, sha256Hex, promptHash,
-    lastCall: () => state.lastCall, stats: () => ({ persisted: persistedCount, persistFailures, pending: [...pending.values()].reduce((n, l) => n + l.length, 0) }),
+    lastCall: () => state.lastCall, stats: () => ({ persisted: persistedCount, persistFailures, ...unsaved(), lastPersistError }),
     SERVER_KEY_SENTINEL: SERVER_SENTINEL, DEFAULT_PRICING, ProviderError };
 })();
