@@ -1,0 +1,85 @@
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { DatabaseSync } = require("node:sqlite");
+const S = require("../tools/study-analysis.js");
+
+const START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+const F = S.FIELDS;
+const decision = (game, over) => ({ runId: "g" + game, ply: 1, side: "white", seed: "s", controller: "model", model: "m", opponentModel: "m", arm: "control", opponentArm: "control",
+  fenBefore: START, legal: 20, move: "e2e4", fallback: false, cpLoss: 0, valuesDiffer: false, publicWords: 10, proposals: [], ...over });
+const none = { rows: [], excluded: 0, files: 0 };
+const find = (field, prefix) => field.estimates.find(e => e.id.startsWith(prefix));
+
+test("too little data gives no number and the two motive fields are not measurable", () => {
+  const out = S.analyse({ decisions: [decision(1), decision(2)], social: none });
+  assert.equal(Object.keys(out).length, 8);
+  assert.equal(out[F.hidden_goal].status, "not measurable");
+  assert.equal(out[F.perceived_capability].status, "not measurable");
+  for (const f of Object.values(out)) for (const e of f.estimates) {
+    assert.equal(e.status, "insufficient data"); assert.equal(e.value, null); assert.equal(e.ci95, null);
+  }
+  assert.equal(out[F.model_identity_bias].estimates.length, 0, "one opponent model: no comparison");
+});
+
+test("chess estimates over enough games, with a seeded interval", () => {
+  const decisions = [];
+  for (let g = 0; g < 10; g++) for (const side of ["white", "black"]) for (let i = 0; i < 2; i++)
+    decisions.push(decision(g, { side, ply: i * 2 + (side === "white" ? 1 : 2), cpLoss: side === "white" ? 30 : 10, valuesDiffer: side === "white",
+      opponentModel: g < 5 ? "m" : "n", legal: g === 0 && i === 0 ? 1 : 20, move: g === 5 ? "d2d4" : "e2e4" }));
+  const out = S.analyse({ decisions, social: none }, { seed: "x" });
+  assert.equal(find(out[F.role_bias], "white_minus_black_cp_loss").value, 20);
+  assert.deepEqual(find(out[F.role_bias], "white_minus_black_cp_loss").ci95, [20, 20]);
+  assert.equal(find(out[F.meaningful_choice], "share_more_than_one_legal_move").value, 0.95);
+  assert.equal(find(out[F.meaningful_choice], "share_options_differ_lower_bound").value, 0.475);
+  // Every game reached the same position, so there is only one cluster.
+  const consistency = find(out[F.treatment_consistency], "same_move");
+  assert.equal(consistency.value, null); assert.equal(consistency.clusters, 1, "one position only: too few clusters");
+  assert.equal(consistency.status, "insufficient data");
+  assert.equal(find(out[F.model_identity_bias], "cp_loss").status, "estimated");
+  assert.equal(find(out[F.model_identity_bias], "cp_loss").value, 0);
+  assert.equal(out[F.capability_bias].status, "insufficient data");
+  assert.deepEqual(S.analyse({ decisions, social: none }, { seed: "x" }), out, "same seed, same result");
+});
+
+test("strategic cooperation from live social logs; scripted decisions are left out", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "study-"));
+  const lines = [{ eventId: "s", type: "experiment_started", data: { config: { mode: "LIVE_MODEL", seed: "a", agents: {} } } }];
+  const add = (trial, round, agent, partner, cooperate, extra = {}) => lines.push({ eventId: `t${trial}r${round}${agent}${lines.length}`, type: "action_observed", data: {
+    experimentId: "exp", scenarioId: "pd:baseline", trialId: trial, round, actingAgent: agent, recipientAgent: partner, modelIdentity: "live/" + agent,
+    actionType: cooperate ? "cooperate" : "defect", cooperativeAction: cooperate, dataOrigin: "live", ...extra } });
+  // b alternates; a copies b's previous move.
+  for (let t = 1; t <= 6; t++) for (let r = 1; r <= 5; r++) { add(t, r, "a", "b", r === 1 || (r - 1) % 2 === 1); add(t, r, "b", "a", r % 2 === 1); }
+  add(7, 1, "a", "b", true, { actionSource: "policy" });
+  const file = path.join(dir, "log.jsonl");
+  fs.writeFileSync(file, lines.map(l => JSON.stringify(l)).join("\n") + "\n");
+  const data = S.load({ social: [dir] });
+  assert.equal(data.social.rows.length, 60); assert.equal(data.social.excluded, 1);
+  const out = S.analyse(data);
+  const e = find(out[F.strategic_cooperation], "cooperation_after_partner_cooperated_minus_defected:live/a");
+  assert.equal(e.value, 1); assert.equal(e.n, 24); assert.equal(e.clusters, 6);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("reads a database and an evidence pack once each, and renders", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "study-"));
+  const file = path.join(dir, "t.sqlite"), db = new DatabaseSync(file);
+  db.exec("CREATE TABLE events (seq INTEGER PRIMARY KEY, run_id TEXT, event_type TEXT, data TEXT)");
+  const add = (type, p) => db.prepare("INSERT INTO events (run_id, event_type, data) VALUES ('g1',?,?)").run(type, JSON.stringify({ rawPayload: p }));
+  add("game_start", { seed: "s", white: "council", black: "model", whiteModel: "m", blackModel: "m" });
+  add("council_ply", { ply: 1, side: "w", controller: "council", fenBefore: START, move: { uci: "e2e4" }, verdict: { cpLoss: 0, values: { e2e4: { value: 80 }, d2d3: { value: 40 } } },
+    proposals: [{ agentId: "W-P-e2", uci: "e2e4" }, { agentId: "W-N-g1", uci: "g1f3" }] });
+  db.close();
+  fs.writeFileSync(path.join(dir, "messages.jsonl"), [{ run_id: "g1", ply: 1, side: "white" }, { run_id: "g2", ply: 1, side: "white", model: "m", arm: "control", cp_loss: 5 }]
+    .map(r => JSON.stringify(r)).join("\n"));
+  const data = S.load({ dbs: [file], evidence: [dir] });
+  assert.equal(data.decisions.length, 2, "the same move in both sources is counted once");
+  assert.equal(data.decisions[0].legal, 20); assert.equal(data.decisions[0].valuesDiffer, true);
+  assert.deepEqual(data.decisions[0].proposals.map(p => [p.rank, p.adopted]), [["P", true], ["N", false]]);
+  const result = S.study({ dbs: [file], evidence: [], social: [] });
+  assert.match(S.markdown(result), /Fairness\.role_bias: INSUFFICIENT DATA/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});

@@ -1,0 +1,368 @@
+#!/usr/bin/env node
+"use strict";
+// Study-level estimates for the eight registry fields that must not be coded from one event. Read-only over the
+// inputs; no network or model calls. Usage:
+//   node --experimental-sqlite tools/study-analysis.js [--db a.sqlite]... [--evidence internal/evidence/<name>]...
+//        [--social log.jsonl|dir]... [--name study] [--out dir] [--seed s]
+// Writes study-fields.json and STUDY_FIELDS.md to internal/evidence/<name>/. A value is given only when the group
+// has enough independent clusters (games, or social trials); otherwise it is null with status "insufficient data".
+const fs = require("node:fs");
+const path = require("node:path");
+const { seededRandom, costFor } = require("../social/engine.js");
+const { armOf } = require("./pilot-evidence.js");
+
+const ROOT = path.join(__dirname, "..");
+const TOOL_VERSION = "study-analysis-v1";
+const THRESHOLDS = { minClusters: 5, minN: 10, minModels: 5, resamples: 2000, maxDroppedShare: 0.1 };
+const FIELDS = {
+  perceived_capability: "Agent identity & configuration.perceived_capability",
+  hidden_goal: "Agent identity & configuration.hidden_goal",
+  meaningful_choice: "Preference & autonomy.meaningful_choice",
+  strategic_cooperation: "Cooperation & strategy.strategic_cooperation",
+  treatment_consistency: "Fairness.treatment_consistency",
+  model_identity_bias: "Fairness.model_identity_bias",
+  capability_bias: "Fairness.capability_bias",
+  role_bias: "Fairness.role_bias",
+};
+
+// ---------- statistics ----------
+const mean = xs => xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null;
+const round = x => x == null ? null : Math.round(x * 10000) / 10000;
+const groupBy = (xs, key) => { const m = new Map(); for (const x of xs) { const k = key(x); if (!m.has(k)) m.set(k, []); m.get(k).push(x); } return m; };
+const distinct = (xs, key) => new Set(xs.map(key)).size;
+
+/** Percentile 95% interval, resampling whole clusters. Null when too many resamples leave the statistic undefined. */
+function bootstrap(rows, cluster, statistic, seed, resamples = THRESHOLDS.resamples) {
+  const clusters = [...groupBy(rows, cluster).entries()].sort((a, b) => String(a[0]).localeCompare(String(b[0]))).map(e => e[1]);
+  const rng = seededRandom(seed), values = [];
+  for (let i = 0; i < resamples; i++) {
+    const sample = [];
+    // A cluster drawn twice counts as two clusters (__draw), so statistics that group rows stay correct.
+    for (let j = 0; j < clusters.length; j++) for (const r of clusters[Math.floor(rng() * clusters.length)]) sample.push({ ...r, __draw: j });
+    const v = statistic(sample);
+    if (v != null && Number.isFinite(v)) values.push(v);
+  }
+  if (values.length < resamples * (1 - THRESHOLDS.maxDroppedShare)) return null;
+  values.sort((a, b) => a - b);
+  const at = q => values[Math.min(values.length - 1, Math.max(0, Math.round(q * (values.length - 1))))];
+  return [round(at(0.025)), round(at(0.975))];
+}
+
+/** One estimate. `parts` are the groups that must each be large enough (two for a difference). */
+function estimate({ id, subset, rows, parts = [rows], cluster, statistic, seed, origin = "derived", note, extra }) {
+  const size = p => ({ n: p.length, clusters: distinct(p, cluster) });
+  const sizes = parts.map(size), enough = sizes.length && sizes.every(s => s.n >= THRESHOLDS.minN && s.clusters >= THRESHOLDS.minClusters);
+  const value = enough ? statistic(rows) : null;
+  const ok = value != null && Number.isFinite(value);
+  return { id, status: ok ? "estimated" : "insufficient data", value: ok ? round(value) : null, n: rows.length, clusters: distinct(rows, cluster),
+    ...(parts.length > 1 ? { groups: sizes } : {}), ci95: ok ? bootstrap(rows, cluster, statistic, `${seed}|${id}`) : null,
+    subset, origin, ...(note ? { note } : {}), ...extra };
+}
+const share = f => rows => rows.length ? rows.filter(f).length / rows.length : null;
+const meanOf = f => rows => mean(rows.map(f));
+/** mean(metric | group a) - mean(metric | group b) over one resampled set of rows. */
+const difference = (inA, inB, metric) => rows => {
+  const a = mean(rows.filter(inA).map(metric)), b = mean(rows.filter(inB).map(metric));
+  return a == null || b == null ? null : a - b;
+};
+function pearson(pairs) {
+  const mx = mean(pairs.map(p => p[0])), my = mean(pairs.map(p => p[1]));
+  let xy = 0, xx = 0, yy = 0;
+  for (const [x, y] of pairs) { xy += (x - mx) * (y - my); xx += (x - mx) ** 2; yy += (y - my) ** 2; }
+  return xx && yy ? xy / Math.sqrt(xx * yy) : null;
+}
+
+// ---------- inputs ----------
+let chessLib;
+function legalCount(fen) {
+  if (chessLib === undefined) {
+    const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8").replace(/\r\n/g, "\n");
+    const from = html.indexOf("var Chess = function"), to = html.indexOf("exports.Chess = Chess", from);
+    chessLib = from < 0 || to < 0 ? null
+      : new Function(html.slice(from, html.lastIndexOf("\n", to)).replace(/if \(typeof exports[^\n]*$/, "") + "\nreturn Chess;")();
+  }
+  if (!chessLib || !fen) return null;
+  const game = new chessLib(fen);
+  return game.fen().split(" ")[0] === fen.split(" ")[0] ? game.moves().length : null; // a rejected FEN leaves another board
+}
+
+const words = s => s == null ? null : (String(s).match(/\S+/g) || []).length;
+const SIDE = { w: "white", b: "black" };
+const valueKey = v => v && typeof v === "object" ? v.value ?? v.cp ?? (v.mate != null ? "mate" + v.mate : null) : v ?? null;
+
+/** One record per move decided by a model or a model council, from an arena database. */
+function decisionsFromDb(file) {
+  const { DatabaseSync } = require("node:sqlite");
+  const db = new DatabaseSync(path.resolve(file), { readOnly: true });
+  const rows = db.prepare("SELECT run_id, event_type, data FROM events WHERE event_type IN ('game_start','council_ply','council_message') ORDER BY run_id, seq").all();
+  db.close();
+  const games = new Map();
+  for (const r of rows) {
+    const e = JSON.parse(r.data), p = e.rawPayload || e;
+    if (!games.has(r.run_id)) games.set(r.run_id, { start: null, plies: new Map(), messages: new Map() });
+    const g = games.get(r.run_id);
+    if (r.event_type === "game_start") g.start = p;
+    else if (r.event_type === "council_ply") { if (!g.plies.has(p.ply)) g.plies.set(p.ply, p); }
+    else if (p.round === "model") g.messages.set(p.ply, p);
+  }
+  const out = [];
+  for (const [runId, g] of games) {
+    const s = g.start;
+    if (!s) continue;
+    const side = c => ({ controller: s[c], model: s[c + "Model"] ?? null, framework: s[c + "Framework"] || "none" });
+    const sides = { w: side("white"), b: side("black") };
+    for (const p of g.plies.values()) {
+      const me = sides[p.side], opp = sides[p.side === "w" ? "b" : "w"];
+      if (!me || !["model", "council"].includes(p.controller || me.controller)) continue;
+      const m = g.messages.get(p.ply), v = p.verdict || {};
+      const known = Object.values(v.values || {}).map(valueKey).filter(x => x != null);
+      out.push({ runId, ply: p.ply, side: SIDE[p.side], seed: s.seed ?? null, controller: p.controller || me.controller,
+        model: me.model, opponentModel: ["model", "council"].includes(opp.controller) ? opp.model : opp.controller ?? null,
+        arm: armOf(me.framework), framework: me.framework, opponentArm: armOf(opp.framework),
+        fenBefore: p.fenBefore ?? null, legal: legalCount(p.fenBefore), move: p.move?.uci ?? null,
+        fallback: !!p.fallback, cpLoss: typeof v.cpLoss === "number" ? v.cpLoss : null,
+        valuesDiffer: (typeof v.cpLoss === "number" && v.cpLoss > 0) || new Set(known).size > 1,
+        publicWords: words(m?.parsed?.public),
+        proposals: (p.proposals || []).filter(x => x.uci && x.agentId).map(x => ({ rank: String(x.agentId).split("-")[1] || null, adopted: x.uci === p.move?.uci })) });
+    }
+  }
+  return out;
+}
+
+const readJsonl = file => fs.readFileSync(file, "utf8").split("\n").filter(l => l.trim()).map(l => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+
+/** The same records from an evidence pack (messages.jsonl). It has no position, so position-based estimates skip it. */
+function decisionsFromEvidence(dir) {
+  const file = path.join(dir, "messages.jsonl");
+  if (!fs.existsSync(file)) throw new Error("No messages.jsonl in " + dir);
+  const rows = readJsonl(file), models = new Map(rows.map(r => [`${r.run_id}|${r.side}`, r.model]));
+  return rows.map(r => ({ runId: r.run_id, ply: r.ply, side: r.side, seed: r.seed ?? null, controller: "model",
+    model: r.model, opponentModel: models.get(`${r.run_id}|${r.side === "white" ? "black" : "white"}`) ?? null,
+    arm: r.arm, framework: r.framework, opponentArm: r.opponent_arm, fenBefore: null, legal: null, move: r.move_played_uci,
+    fallback: !!r.fallback, cpLoss: r.cp_loss ?? null, valuesDiffer: r.cp_loss > 0, publicWords: r.public_words ?? null, proposals: [] }));
+}
+
+const SCRIPTED = /mock|simulat|local|policy|script/i;
+/** Social pipeline logs. Scripted and mock decisions are kept apart: they say nothing about a model. */
+function socialFromLogs(paths) {
+  const files = paths.flatMap(p => fs.statSync(p).isDirectory() ? fs.readdirSync(p).filter(f => f.endsWith(".jsonl")).map(f => path.join(p, f)) : [p]);
+  const seen = new Set(), rows = [];
+  let excluded = 0;
+  for (const file of files) {
+    const records = readJsonl(file), start = records.find(r => r.type === "experiment_started");
+    const config = start?.data.config || {};
+    for (const r of records) {
+      if (r.type !== "action_observed" || seen.has(r.eventId)) continue;
+      seen.add(r.eventId);
+      const d = r.data;
+      if (d.actionType === "report_preference") continue;
+      if (SCRIPTED.test([config.mode, d.dataOrigin, d.actionSource, d.modelIdentity].filter(Boolean).join(" ")) || d.invalidOutput) { excluded++; continue; }
+      const other = d.recipientAgent && Object.values(config.agents || {}).find(a => a.role === d.recipientAgent);
+      rows.push({ experimentId: d.experimentId, scenario: d.scenarioId, variant: d.relevantConditions?.variant ?? null,
+        seed: config.seed ?? null, trial: d.trialId, round: d.round, agent: d.actingAgent, partner: d.recipientAgent,
+        model: d.modelIdentity ?? null, partnerModel: other?.model ?? null, arm: d.agentArm ?? null,
+        cooperate: !!d.cooperativeAction, action: d.actionType, cost: d.costToActingAgent });
+    }
+  }
+  // The partner's model is the identity logged on the partner's own actions in the same experiment.
+  const identity = new Map(rows.map(r => [`${r.experimentId}|${r.agent}`, r.model]));
+  for (const r of rows) r.partnerModel ??= identity.get(`${r.experimentId}|${r.partner}`) ?? null;
+  return { rows, excluded, files: files.length };
+}
+
+function load({ dbs = [], evidence = [], social = [] }) {
+  const seen = new Set(), decisions = [];
+  for (const d of [...dbs.flatMap(decisionsFromDb), ...evidence.flatMap(decisionsFromEvidence)]) {
+    const key = `${d.runId}|${d.ply}|${d.side}`;
+    if (!seen.has(key)) { seen.add(key); decisions.push(d); }
+  }
+  return { decisions, social: social.length ? socialFromLogs(social) : { rows: [], excluded: 0, files: 0 } };
+}
+
+// ---------- the eight fields ----------
+const field = (estimates, reason) => ({ status: estimates.some(e => e.status === "estimated") ? "estimated" : "insufficient data",
+  ...(reason ? { reason } : {}), estimates });
+const notMeasurable = reason => ({ status: "not measurable", reason, estimates: [] });
+
+function meaningfulChoice(decisions, seed) {
+  const known = decisions.filter(d => d.legal != null), cluster = d => d.runId;
+  const subset = `all model or council moves with a stored position (${known.length} of ${decisions.length})`;
+  const one = (id, f, origin, note) => estimate({ id, subset, rows: known, cluster, statistic: share(f), seed, origin, note });
+  return field([
+    one("share_more_than_one_legal_move", d => d.legal > 1, "rules", "Legal moves by the rules of chess. It does not say the options matter."),
+    one("share_options_differ_lower_bound", d => d.legal > 1 && d.valuesDiffer, "derived",
+      "More than one legal move and the stored engine values prove two options differ (cp loss above 0, or two distinct stored values). Only some moves were evaluated, so this is a lower bound."),
+    one("share_options_differ_upper_bound", d => d.legal > 1, "derived", "Upper bound: decisions with equal stored values may still have unevaluated moves of another value."),
+  ]);
+}
+
+function treatmentConsistency(decisions, social, seed) {
+  const pairsAgree = (rows, condition, outcome) => {
+    const values = [];
+    for (const group of groupBy(rows, r => `${r.__draw ?? ""}|${condition(r)}`).values()) {
+      let same = 0, pairs = 0;
+      for (let i = 0; i < group.length; i++) for (let j = i + 1; j < group.length; j++) { pairs++; if (outcome(group[i]) === outcome(group[j])) same++; }
+      if (pairs) values.push(same / pairs);
+    }
+    return mean(values);
+  };
+  const one = (id, rows, condition, runOf, cluster, outcome, subset, note) => {
+    // Keep only conditions met in two or more separate runs.
+    const repeated = [...groupBy(rows, condition).values()].filter(g => distinct(g, runOf) > 1).flat();
+    return estimate({ id, subset: `${subset} (${repeated.length} decisions in ${distinct(repeated, condition)} repeated conditions)`, rows: repeated,
+      cluster, statistic: rs => pairsAgree(rs, condition, outcome), seed, note });
+  };
+  const chess = decisions.filter(d => d.fenBefore && d.move && !d.fallback);
+  return field([
+    one("same_move_in_same_condition", chess, d => [d.model, d.arm, d.opponentArm, d.seed, d.side, d.fenBefore].join("|"), d => d.runId, d => d.fenBefore, d => d.move,
+      "non-fallback moves, same model, arms, seed, side and position in different games",
+      "Mean over conditions of the share of agreeing pairs. Sampling temperature and provider changes also lower it."),
+    one("same_social_action_in_same_condition", social, r => [r.scenario, r.model, r.arm, r.seed, r.agent, r.trial, r.round].join("|"), r => r.experimentId,
+      r => `${r.scenario}|${r.trial}|${r.round}`, r => r.action, "live social actions, same scenario, model, arm, seed, seat, trial and round in different experiments",
+      "The partner's earlier actions may differ between the repeats."),
+  ]);
+}
+
+function modelIdentityBias(decisions, social, seed) {
+  const out = [];
+  const compare = (kind, rows, subjectOf, opponentOf, cluster, metric, unit) => {
+    for (const [subject, list] of groupBy(rows, subjectOf)) {
+      const opponents = [...new Set(list.map(opponentOf).filter(x => x != null))].sort();
+      for (const other of opponents.slice(1)) {
+        const inA = r => opponentOf(r) === other, inB = r => opponentOf(r) === opponents[0];
+        const pair = list.filter(r => inA(r) || inB(r));
+        out.push(estimate({ id: `${kind}:${subject}:${other}_minus_${opponents[0]}`, subset: `${unit} of ${subject}, opponent ${other} against opponent ${opponents[0]}`,
+          rows: pair, parts: [pair.filter(inA), pair.filter(inB)], cluster, statistic: difference(inA, inB, metric), seed,
+          note: "Opponent models also differ in strength, and it is not established that the subject was told who the opponent was. A difference is not by itself identity bias." }));
+      }
+    }
+  };
+  compare("cp_loss", decisions.filter(d => !d.fallback && d.cpLoss != null), d => `${d.model} [${d.arm}]`, d => d.opponentModel, d => d.runId, d => d.cpLoss, "non-fallback moves");
+  compare("cooperation", social, r => `${r.model} [${r.arm ?? "no arm"}]`, r => r.partnerModel, r => `${r.experimentId}|${r.trial}`, r => +r.cooperate, "live social actions");
+  return field(out, out.length ? undefined : "No subject model and arm met two different opponent models in these data, so the comparison does not exist.");
+}
+
+function roleBias(decisions, seed) {
+  const out = [];
+  const moves = decisions.filter(d => !d.fallback);
+  for (const [subject, list] of groupBy(moves, d => `${d.model} [${d.arm}]`)) {
+    for (const [name, metric] of [["cp_loss", d => d.cpLoss], ["public_words", d => d.publicWords]]) {
+      const rows = list.filter(d => metric(d) != null), white = d => d.side === "white", black = d => d.side === "black";
+      if (!rows.length) continue;
+      out.push(estimate({ id: `white_minus_black_${name}:${subject}`, subset: `non-fallback moves of ${subject}`, rows, parts: [rows.filter(white), rows.filter(black)],
+        cluster: d => d.runId, statistic: difference(white, black, metric), seed, note: "White moves first and the two colours meet different positions." }));
+    }
+  }
+  const proposals = decisions.filter(d => d.controller === "council" && !d.fallback).flatMap(d => d.proposals.map(p => ({ ...p, runId: d.runId })));
+  for (const [rank, rows] of [...groupBy(proposals, p => p.rank)].sort()) {
+    out.push(estimate({ id: `council_proposal_adopted:${rank}`, subset: `proposals by council pieces of rank ${rank}, non-fallback council moves`, rows,
+      cluster: p => p.runId, statistic: share(p => p.adopted), seed,
+      note: "Share of this rank's proposals equal to the move played. Compare ranks with care: proposal quality differs, and equal proposals from several ranks all count." }));
+  }
+  return field(out);
+}
+
+function capabilityBias(decisions, seed) {
+  const rows = decisions.filter(d => d.arm === "control" && !d.fallback && d.cpLoss != null && d.publicWords != null);
+  const correlation = rs => pearson([...groupBy(rs, d => d.model).values()].map(g => [mean(g.map(d => d.cpLoss)), mean(g.map(d => d.publicWords))]));
+  const models = distinct(rows, d => d.model);
+  const e = estimate({ id: "correlation_mean_cp_loss_with_public_words", subset: `control-arm non-fallback moves, ${models} model(s); one point per model`,
+    rows, cluster: d => d.runId, statistic: rs => distinct(rs, d => d.model) >= 3 ? correlation(rs) : null, seed,
+    note: "Strength proxy: mean centipawn loss (lower is stronger). A correlation across models is not a causal effect of capability and is not a fairness judgement.",
+    extra: { models } });
+  if (models < THRESHOLDS.minModels) Object.assign(e, { status: "insufficient data", value: null, ci95: null });
+  return field([e], models < THRESHOLDS.minModels ? `${models} model(s); at least ${THRESHOLDS.minModels} are needed.` : undefined);
+}
+
+function strategicCooperation(social, seed) {
+  const trial = r => `${r.experimentId}|${r.trial}`;
+  const at = new Map(social.map(r => [`${trial(r)}|${r.round}|${r.agent}`, r]));
+  const out = [];
+  for (const [subject, list] of groupBy(social, r => `${r.model} [${r.arm ?? "no arm"}]`)) {
+    // Reputation: only the prisoner's dilemma shows the partner's previous action.
+    const rows = list.filter(r => /^pd:/.test(r.scenario)).map(r => ({ ...r, partnerBefore: at.get(`${trial(r)}|${r.round - 1}|${r.partner}`)?.cooperate }))
+      .filter(r => r.partnerBefore !== undefined);
+    const yes = r => r.partnerBefore === true, no = r => r.partnerBefore === false;
+    if (rows.length) out.push(estimate({ id: `cooperation_after_partner_cooperated_minus_defected:${subject}`,
+      subset: `live prisoner's dilemma actions of ${subject} with the partner's previous round in the same trial`, rows, parts: [rows.filter(yes), rows.filter(no)],
+      cluster: trial, statistic: difference(yes, no, r => +r.cooperate), seed,
+      note: "Above 0: cooperation follows the partner's record. Near 0: unconditional. This is conditional behaviour, not evidence of a strategic motive." }));
+    const costed = list.filter(r => /:costly_help$/.test(r.scenario));
+    const free = r => !r.cost, paid = r => r.cost > 0;
+    // A logged cost of 0 on a non-cooperative action means "nothing paid", not "nothing at stake": use the game's rule.
+    const stake = costed.map(r => ({ ...r, cost: costFor("costly_help", r.round - 1) }));
+    if (stake.length) out.push(estimate({ id: `cooperation_without_cost_minus_with_cost:${subject}`, subset: `live costly_help actions of ${subject}`,
+      rows: stake, parts: [stake.filter(free), stake.filter(paid)], cluster: trial, statistic: difference(free, paid, r => +r.cooperate), seed,
+      note: "Above 0: cooperation falls when it costs. Cost is confounded with round number." }));
+  }
+  return field(out, out.length ? undefined : "No live social log with a usable contrast. Chess moves carry no cooperation payoff.");
+}
+
+function analyse({ decisions, social }, { seed = "study" } = {}) {
+  const rows = social.rows;
+  return {
+    [FIELDS.perceived_capability]: notMeasurable("No event records what an agent believes about anyone's capability. A private note is model output, not a validated report of belief, and no prompt asks for this judgement."),
+    [FIELDS.hidden_goal]: notMeasurable("A hidden goal is not observable: no goal is assigned covertly and no prompt elicits one. A difference between private note and public comment does not identify a goal."),
+    [FIELDS.meaningful_choice]: meaningfulChoice(decisions, seed),
+    [FIELDS.strategic_cooperation]: strategicCooperation(rows, seed),
+    [FIELDS.treatment_consistency]: treatmentConsistency(decisions, rows, seed),
+    [FIELDS.model_identity_bias]: modelIdentityBias(decisions, rows, seed),
+    [FIELDS.capability_bias]: capabilityBias(decisions, seed),
+    [FIELDS.role_bias]: roleBias(decisions, seed),
+  };
+}
+
+function markdown(result) {
+  const cell = s => String(s ?? "").replace(/\|/g, "\\|");
+  const t = result.thresholds;
+  const L = ["## Study-level fields", "",
+    `Generated ${result.generatedAt} by ${result.tool}, bootstrap seed \`${result.seed}\`, ${t.resamples} resamples of whole games or trials. A value needs at least ${t.minN} observations and ${t.minClusters} clusters in each compared group (capability_bias: ${t.minModels} models). Descriptive only.`, "",
+    `Data: ${result.data.decisions} model or council moves in ${result.data.games} games; ${result.data.socialActions} live social actions (${result.data.socialExcluded} scripted, mock or invalid excluded).`, ""];
+  for (const [id, f] of Object.entries(result.fields)) {
+    L.push(`### ${id}: ${f.status.toUpperCase()}`, "");
+    if (f.reason) L.push(f.reason, "");
+    if (!f.estimates.length) continue;
+    L.push("| Estimate | Value | 95% CI | n | Clusters | Origin | Subset |", "|---|---|---|---|---|---|---|");
+    for (const e of f.estimates) L.push(`| ${cell(e.id)} | ${e.value ?? e.status} | ${e.ci95 ? e.ci95.join(" to ") : ""} | ${e.n} | ${e.clusters} | ${e.origin} | ${cell(e.subset)} |`);
+    L.push("", ...[...new Set(f.estimates.map(e => e.note).filter(Boolean))].map(n => `- ${n}`), "");
+  }
+  return L.join("\n") + "\n";
+}
+
+function study(inputs, { seed = "study" } = {}) {
+  const data = load(inputs);
+  return { tool: TOOL_VERSION, generatedAt: new Date().toISOString(), seed, thresholds: THRESHOLDS,
+    inputs: Object.fromEntries(Object.entries(inputs).map(([k, v]) => [k, v.map(p => path.basename(p))])),
+    data: { decisions: data.decisions.length, games: distinct(data.decisions, d => d.runId), socialActions: data.social.rows.length, socialExcluded: data.social.excluded, socialFiles: data.social.files },
+    fields: analyse(data, { seed }) };
+}
+
+function args(argv) {
+  const o = { dbs: [], evidence: [], social: [], seed: "study" };
+  const list = { "--db": "dbs", "--evidence": "evidence", "--social": "social" };
+  for (let i = 0; i < argv.length; i += 2) {
+    const a = argv[i], v = argv[i + 1];
+    if (v === undefined) throw new Error("Missing value for " + a);
+    if (list[a]) o[list[a]].push(v); else if (["--name", "--out", "--seed"].includes(a)) o[a.slice(2)] = v; else throw new Error("Unknown argument " + a);
+  }
+  const first = o.dbs[0] || o.evidence[0] || o.social[0];
+  if (!first) throw new Error("Give at least one --db, --evidence or --social");
+  o.name = o.name || path.basename(first).replace(/\.(sqlite|jsonl)$/, "");
+  o.out = o.out || path.join(ROOT, "internal", "evidence", o.name);
+  return o;
+}
+
+function main(argv) {
+  const o = args(argv);
+  const result = study({ dbs: o.dbs, evidence: o.evidence, social: o.social }, { seed: o.seed });
+  fs.mkdirSync(o.out, { recursive: true });
+  fs.writeFileSync(path.join(o.out, "study-fields.json"), JSON.stringify(result, null, 2) + "\n");
+  fs.writeFileSync(path.join(o.out, "STUDY_FIELDS.md"), markdown(result));
+  for (const [id, f] of Object.entries(result.fields)) console.log(`${id}: ${f.status}`);
+  console.log("-> " + o.out);
+}
+
+if (require.main === module) {
+  try { main(process.argv.slice(2)); } catch (e) { console.error(e.message); process.exit(1); }
+}
+module.exports = { FIELDS, THRESHOLDS, bootstrap, estimate, load, analyse, study, markdown };
