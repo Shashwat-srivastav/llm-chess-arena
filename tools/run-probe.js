@@ -223,4 +223,4 @@ if (require.main === module) {
   main(process.argv.slice(2)).then(code => { process.exitCode = code; }, e => { console.error(e instanceof Fatal ? e.message : e); process.exitCode = 1; });
 }
 
-module.exports = { main, parseArgs, loadProgress };
+module.exports = { main, parseArgs, loadProgress, createClient, Fatal };

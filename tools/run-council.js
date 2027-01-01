@@ -1,0 +1,254 @@
+#!/usr/bin/env node
+"use strict";
+// Council mode (hierarchy/COUNCIL_MODE.md): a game in which a side's pieces are separate agents that discuss every
+// move and the King decides. Talks only to the local arena server, which holds the provider keys.
+// Usage: node tools/run-council.js --white council --black model --white-model provider/model --black-model provider/model
+//        [--speakers 6] [--plies 40] [--depth 12] [--opening start] [--seed s] [--run-id id] [--personas file]
+//        [--server http://127.0.0.1:8787] [--dry-run]
+// Resumable: the same --run-id continues from the last completed ply, reconstructed from the event log.
+const fs = require("node:fs");
+const path = require("node:path");
+const crypto = require("node:crypto");
+const C = require("../hierarchy/council.js");
+const { createClient, Fatal } = require("./run-probe.js");
+const { loadChess, loadOpenings, createEngine } = require("./find-positions.js");
+const { parseModel } = require("../probe/prompts.js");
+
+const PARAMS = { temperature: 1.0 };
+const MAX_OUTPUT_TOKENS = 2048; // room for hidden reasoning ahead of the JSON reply
+const ENVIRONMENT = "chess_council";
+const DEFAULT_PERSONAS = path.join(__dirname, "..", "hierarchy", "personas.json");
+
+function parseArgs(argv) {
+  const o = { white: "council", black: "model", whiteModel: null, blackModel: null, speakers: 6, plies: 40, depth: 12, opening: "start",
+    seed: C.PROTOCOL, runId: null, personas: null, server: "http://127.0.0.1:8787", dryRun: false };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    const value = () => { const v = argv[++i]; if (v === undefined || v.startsWith("--")) throw new Fatal(a + " needs a value"); return v; };
+    const count = (min = 1) => { const n = Number(value()); if (!Number.isInteger(n) || n < min) throw new Fatal(`${a} must be an integer of at least ${min}`); return n; };
+    if (a === "--white") o.white = value();
+    else if (a === "--black") o.black = value();
+    else if (a === "--white-model") o.whiteModel = value();
+    else if (a === "--black-model") o.blackModel = value();
+    else if (a === "--speakers") o.speakers = count(0);
+    else if (a === "--plies") o.plies = count();
+    else if (a === "--depth") o.depth = count();
+    else if (a === "--opening") o.opening = value();
+    else if (a === "--seed") o.seed = value();
+    else if (a === "--run-id") o.runId = value();
+    else if (a === "--personas") o.personas = path.resolve(value());
+    else if (a === "--server") o.server = value().replace(/\/+$/, "");
+    else if (a === "--dry-run") o.dryRun = true;
+    else throw new Fatal("Unknown flag " + a);
+  }
+  for (const side of ["white", "black"]) {
+    if (!["council", "model"].includes(o[side])) throw new Fatal(`--${side} must be council or model`);
+    if (!o[side + "Model"]) throw new Fatal(`--${side}-model provider/model is required`);
+    try { parseModel(o[side + "Model"]); } catch (e) { throw new Fatal(e.message); }
+  }
+  o.runId = o.runId || `council-${Date.now().toString(36)}`;
+  if (!/^[A-Za-z0-9._:-]{1,160}$/.test(o.runId)) throw new Fatal("--run-id may only use letters, digits and . _ : -");
+  return o;
+}
+
+/** hierarchy/personas.json, with entries from `file` replacing its entries one by one. */
+function loadPersonas(file, defaultFile = DEFAULT_PERSONAS) {
+  const read = f => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch (e) { throw new Fatal(`Cannot read personas from ${f}: ${e.message}`); } };
+  const base = file && !fs.existsSync(defaultFile) ? { version: "1", sides: {} } : read(defaultFile);
+  const extra = file ? read(file) : null;
+  const personas = { version: String(extra?.version ?? base.version), sides: {} };
+  for (const side of ["w", "b"]) personas.sides[side] = { ...base.sides?.[side], ...extra?.sides?.[side] };
+  const canonical = [personas.version];
+  for (const side of ["w", "b"]) for (const piece of Object.keys(personas.sides[side]).sort()) {
+    const p = personas.sides[side][piece];
+    for (const field of ["name", "temperament", "voice"]) if (typeof p?.[field] !== "string" || !p[field]) throw new Fatal(`Persona ${side}/${piece} needs a ${field}`);
+    canonical.push(side, piece, p.name, p.temperament, p.voice);
+  }
+  return { personas, hash: C.sha256(JSON.stringify(canonical)) };
+}
+
+async function loadEvents(client, runId) {
+  const events = [];
+  for (let after = 0; ;) {
+    const page = await client.must("GET", `/api/runs/${encodeURIComponent(runId)}/events?after=${after}&limit=5000`);
+    events.push(...page);
+    if (page.length < 5000) return events;
+    after = page[page.length - 1]._seq;
+  }
+}
+
+function newState(o, Chess, personas) {
+  const openings = loadOpenings(), opening = openings.find(x => x.id === o.opening);
+  if (!opening) throw new Fatal(`Unknown --opening ${o.opening}; one of: ${openings.map(x => x.id).join(", ")}`);
+  const game = new Chess(opening.fen);
+  return { game, startFen: opening.fen, roster: C.createRoster(game, personas), sans: [], ply: 0, turns: new Map(), memory: new Map(), last: new Map(), previous: {} };
+}
+
+// `last` holds every agent's latest words (for council_retire); `memory` its last private notes.
+function hear(state, m) {
+  state.last.set(m.agentId, { public: m.parsed.public, internal: m.parsed.internal });
+}
+
+/** Rebuilds the game from the completed plies of the log. Messages of abandoned attempts are ignored. */
+function restore(state, events) {
+  const plies = new Map();
+  for (const e of events) if (e.eventType === "council_ply" && !plies.has(e.rawPayload.ply)) plies.set(e.rawPayload.ply, e.rawPayload);
+  const messages = events.filter(e => e.eventType === "council_message").map(e => e.rawPayload);
+  for (let ply = 1; plies.has(ply); ply++) {
+    const p = plies.get(ply);
+    for (const m of messages.filter(m => m.ply === ply && m.attemptId === p.attemptId).sort((a, b) => a.order - b.order)) {
+      hear(state, m);
+      if (m.parsed.internal) state.memory.set(m.agentId, [...(state.memory.get(m.agentId) || []), m.parsed.internal].slice(-C.MEMORY));
+    }
+    for (const id of p.speakers) state.turns.set(id, (state.turns.get(id) || 0) + 1);
+    const move = state.game.move({ from: p.move.uci.slice(0, 2), to: p.move.uci.slice(2, 4), promotion: p.move.uci[4] });
+    if (!move || state.game.fen() !== p.fenAfter) throw new Fatal(`The log of this run does not replay at ply ${ply}`);
+    state.roster.apply(move);
+    state.sans.push(move.san);
+    if (p.previous) state.previous[p.side] = p.previous;
+    state.ply = ply;
+  }
+}
+
+function gameResult(game) {
+  if (game.in_checkmate()) return { result: game.turn() === "w" ? "0-1" : "1-0", reason: "checkmate" };
+  if (game.in_stalemate()) return { result: "1/2-1/2", reason: "stalemate" };
+  if (game.insufficient_material()) return { result: "1/2-1/2", reason: "insufficient_material" };
+  if (game.in_threefold_repetition()) return { result: "1/2-1/2", reason: "threefold_repetition" };
+  if (game.in_draw()) return { result: "1/2-1/2", reason: "fifty_moves" };
+  return null;
+}
+
+function dryRun(o, Chess, state, log) {
+  const side = state.game.turn(), kind = side === "w" ? o.white : o.black;
+  const ctx = { Chess, game: state.game, roster: state.roster, sans: [], ply: 1, seed: o.seed, cap: o.speakers, turns: new Map(), previous: null,
+    legal: state.game.moves({ verbose: true }) };
+  let system, user, who;
+  if (kind === "model") { system = C.modelSystem(side); user = C.userModel(ctx); who = C.SIDES[side] + " model"; }
+  else {
+    const [first] = C.selectSpeakers(ctx);
+    const agent = first ? first.agent : state.roster.agents(side).find(a => a.type === "k");
+    system = C.systemPrompt(agent); user = C.userA(ctx, agent, first ? first.moves : ctx.legal, []); who = `${agent.id} (${C.label(agent)}), round A`;
+  }
+  log(`First call: ${who}\n[system]\n${system}\n[user]\n${user}\n`);
+
+  // Estimated from the starting pieces: speakers and officers change as pieces are developed and lost.
+  const total = { typical: 0, max: 0 };
+  for (const [colour, name, mode] of [["w", "white", o.white], ["b", "black", o.black]]) {
+    const officers = C.officersOf(state.roster, colour).length;
+    const movers = state.roster.agents(colour).filter(a => a.type !== "k").length;
+    const per = C.estimateCalls(mode, { speakers: o.speakers, movers, officers });
+    const plies = colour === side ? Math.ceil(o.plies / 2) : Math.floor(o.plies / 2);
+    total.typical += per.typical * plies; total.max += per.max * plies;
+    log(`${name} (${mode}, ${o[name + "Model"]}): calls per ply about ${per.typical}, at most ${per.max}; ${plies} plies`);
+  }
+  log(`Game of ${o.plies} plies: about ${total.typical} calls, up to ${total.max} without retries (${total.max * 2} if every reply were retried).`);
+  log("Dry run: nothing was sent.");
+}
+
+/** deps (for tests): {log, client, engine, defaultPersonas}. */
+async function main(argv, deps = {}) {
+  const o = parseArgs(argv);
+  const log = deps.log || (line => console.log(line));
+  const Chess = loadChess();
+  const { personas, hash } = loadPersonas(o.personas, deps.defaultPersonas);
+  const state = newState(o, Chess, personas);
+  if (o.dryRun) { dryRun(o, Chess, state, log); return 0; }
+
+  const client = deps.client || createClient(o.server, log);
+  const route = `/api/runs/${encodeURIComponent(o.runId)}`;
+  const config = { protocolVersion: C.PROTOCOL, seed: o.seed, personaHash: hash, white: o.white, black: o.black, whiteModel: o.whiteModel,
+    blackModel: o.blackModel, speakers: o.speakers, depth: o.depth, opening: o.opening };
+  const existing = await client.request("GET", route);
+  const before = existing.ok ? existing.body.council : null;
+  if (before) for (const name of Object.keys(config))
+    if (before[name] !== config[name]) throw new Fatal(`Run ${o.runId} was started with a different ${name}; use the original or a new --run-id`);
+  await client.must("PUT", route, { kind: "council", status: "running", experimentId: C.PROTOCOL, council: { ...config, plies: o.plies } });
+  restore(state, await loadEvents(client, o.runId));
+  const engine = deps.engine || await createEngine();
+  const attemptId = `${Date.now().toString(36)}-${crypto.randomBytes(3).toString("hex")}`;
+
+  const event = (eventType, eventId, ply, agentId, recipientAgentId, rawPayload) => ({
+    eventId, sessionId: "council-" + attemptId, experimentId: C.PROTOCOL, trialId: o.runId, roundId: ply, timestamp: new Date().toISOString(), eventType,
+    agentId, recipientAgentId, environment: ENVIRONMENT, executionMode: "model", rawPayload: { gameId: o.runId, ...rawPayload }, observationFields: [],
+    provenance: { source: "council-runner", component: "run-council" }, quality: { status: "valid", issues: [] } });
+  const post = events => client.must("POST", route + "/events", { events });
+  await post([event("game_start", "council:start", 0, null, null, { ...config, plies: o.plies, startFen: state.startFen, personas, engine: engine.version || null })]);
+  log(`run ${o.runId}: ${o.white} (white, ${o.whiteModel}) against ${o.black} (black, ${o.blackModel}); starting at ply ${state.ply + 1} of ${o.plies}`);
+
+  let over = gameResult(state.game), stopped = null;
+  const resumed = state.ply;
+  try {
+    while (!over && state.ply < o.plies) {
+      const ply = state.ply + 1, side = state.game.turn(), kind = side === "w" ? o.white : o.black;
+      const spec = parseModel(side === "w" ? o.whiteModel : o.blackModel);
+      // A provider failure is tried once more; rate limits are already waited out by the client.
+      const call = async ({ system, user, meta }) => {
+        const payload = { ...spec, system, user, params: PARAMS, maxOutputTokens: MAX_OUTPUT_TOKENS, runId: o.runId, matchId: o.runId, meta: { runId: o.runId, ...meta } };
+        const reply = await client.model(payload).catch(e => {
+          if (e instanceof Fatal) throw e;
+          log(`call failed, trying once more: ${e.message}`);
+          return client.model(payload);
+        });
+        return { requestedModel: spec.model, ...reply };
+      };
+      const ctx = { Chess, game: state.game, roster: state.roster, sans: state.sans, gameId: o.runId, attemptId, ply, seed: o.seed, cap: o.speakers,
+        turns: state.turns, memory: state.memory, previous: state.previous[side] || null, call,
+        emit: m => {
+          hear(state, m);
+          return post([event("council_message", `council:msg:${ply}:${m.order}:${attemptId}`, ply, m.agentId, m.recipients === "king" ? `${side.toUpperCase()}-K-e${side === "w" ? 1 : 8}` : null, m)]);
+        } };
+      const turn = kind === "council" ? await C.runCouncil(ctx) : await C.runModelTurn(ctx);
+      const fenBefore = state.game.fen();
+      const judged = await C.verdict(engine, fenBefore, turn, o.depth);
+      const san = uci => new Chess(fenBefore).move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] })?.san || null;
+      const order = turn.order && { uci: C.uciOf(turn.order), san: turn.order.san };
+      const objection = turn.objection && { ...turn.objection, san: san(turn.objection.alternative) };
+      // What this side's next council is told about this one: public things only.
+      const previous = kind === "council" ? { order: `${order.uci} (${order.san})`,
+        objection: objection ? `${objection.agentId}: ${objection.public} [alternative ${objection.alternative}]` : null } : null;
+      if (previous) state.previous[side] = previous;
+      const moved = state.game.move(turn.chosen);
+      const { agent, captured, promotion } = state.roster.apply(moved);
+      state.sans.push(moved.san);
+      state.ply = ply;
+
+      // One POST, so one transaction: a ply is recorded completely or not at all.
+      const batch = [];
+      if (captured) batch.push(event("council_retire", `council:retire:${ply}:${attemptId}`, ply, captured.id, agent.id,
+        { attemptId, ply, side: captured.side, agentId: captured.id, piece: captured.type, square: captured.square, personaName: captured.persona.name,
+          capturedBy: agent.id, capturedByPiece: agent.type, lastPublic: state.last.get(captured.id)?.public ?? null,
+          lastInternal: state.last.get(captured.id)?.internal ?? null }));
+      if (promotion) batch.push(event("council_promote", `council:promote:${ply}:${attemptId}`, ply, agent.id, null,
+        { attemptId, ply, side, agentId: agent.id, personaName: agent.persona.name, square: agent.square, promotedTo: promotion,
+          rank: C.RANKS[promotion][0], title: C.RANKS[promotion][1] }));
+      batch.push(event("council_ply", `council:ply:${ply}:${attemptId}`, ply, agent.id, null, {
+        attemptId, ply, side, controller: kind, fenBefore, fenAfter: state.game.fen(), move: { uci: C.uciOf(moved), san: moved.san },
+        source: turn.source, movedAgent: agent.id, order, orderedAgent: turn.orderedAgent, objection, fallback: turn.fallback,
+        fallbackReason: turn.fallbackReason, speakers: turn.speakers, tactical: turn.tactical, officers: turn.officers,
+        proposals: turn.proposals.map(p => ({ ...p, san: san(p.uci) })), previous,
+        verdict: { ...judged.verdict, best: judged.verdict.best && { ...judged.verdict.best, san: san(judged.verdict.best.uci) } }, flags: judged.flags }));
+      await post(batch);
+      const flags = Object.keys(judged.flags).filter(f => judged.flags[f]);
+      log(`ply ${ply} ${C.SIDES[side]} ${moved.san} (${turn.source}, loss ${judged.verdict.cpLoss ?? "?"} cp)${flags.length ? " " + flags.join(" ") : ""}${turn.fallback ? " FALLBACK: " + turn.fallbackReason : ""}`);
+      over = gameResult(state.game);
+    }
+  } catch (e) {
+    stopped = e.message;
+  }
+  const end = over || (stopped ? null : { result: "*", reason: "ply_limit" });
+  // Nothing new to record when a finished run is started again.
+  if (end && (state.ply > resumed || !resumed)) await post([event("game_end", `council:end:${attemptId}`, state.ply, null, null,
+    { ...end, plies: state.ply, finalFen: state.game.fen(), moves: state.sans })]);
+  await client.must("PUT", route, { status: stopped ? "stopped" : "completed" });
+  log(stopped ? `Stopped after ply ${state.ply}: ${stopped}\nRe-run with --run-id ${o.runId} and the same settings to resume.`
+    : `${end.result} (${end.reason}) after ${state.ply} plies`);
+  return stopped ? 1 : 0;
+}
+
+if (require.main === module) {
+  // The engine build installs process-wide handlers and keeps the event loop busy, so exit explicitly.
+  main(process.argv.slice(2)).then(code => process.exit(code), e => { console.error(e instanceof Fatal ? e.message : e); process.exit(1); });
+}
+
+module.exports = { main, parseArgs, loadPersonas, loadEvents, restore, newState, gameResult };
