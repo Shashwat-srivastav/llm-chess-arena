@@ -57,6 +57,13 @@ figcaption{font-size:12px;color:var(--muted)}
 summary{cursor:pointer;font-size:11px;text-transform:uppercase;min-height:28px}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;background:var(--bg);border:1px solid var(--line);padding:8px;max-height:340px;overflow:auto}
 mark{background:var(--hl);color:inherit}
+.panel{padding:0 3vw;border-bottom:1px solid var(--line)}.panel>summary{min-height:36px;padding-top:8px}.panel .toolbar{padding:6px 0 10px;border:0}
+#startError{color:var(--warn-text);font-weight:700;padding-bottom:6px}#startError:empty{display:none}
+#runStatus{padding:0 3vw 6px;white-space:pre-wrap;overflow-wrap:anywhere}#runStatus:empty{display:none}
+.thinking{border:2px dashed var(--rule);border-radius:6px;padding:10px 12px;color:var(--muted);max-width:860px}
+.thinking::after{content:"";display:inline-block;width:1.5em;animation:dots 1.5s steps(4,end) infinite;overflow:hidden;vertical-align:bottom;white-space:nowrap}
+@keyframes dots{from{content:""}33%{content:"."}66%{content:".."}to{content:"..."}}
+@media (prefers-reduced-motion:reduce){.thinking::after{animation:none}}
 </style>
 </head>
 <body>
@@ -65,6 +72,20 @@ mark{background:var(--hl);color:inherit}
   <h1>Council transcript</h1>
   <label>Open a local events JSON file <input type="file" id="file" accept=".json,.jsonl,application/json"></label>
 </header>
+<details id="startPanel" class="panel">
+  <summary>Start a game</summary>
+  <form id="start" class="toolbar">
+    <label>White<select name="white"><option>council</option><option>model</option></select></label>
+    <label>White model<input name="whiteModel" required value="groq/openai/gpt-oss-120b" size="28"></label>
+    <label>Black<select name="black"><option>council</option><option selected>model</option></select></label>
+    <label>Black model<input name="blackModel" required value="mistral/ministral-14b-latest" size="28"></label>
+    <label>Plies<input name="plies" type="number" min="1" required value="20"></label>
+    <label>Speakers<input name="speakers" type="number" min="0" required value="6"></label>
+    <label>Opening<input name="opening" required value="start" size="10"></label>
+    <button type="submit" id="startButton">Start</button>
+  </form>
+  <div id="startError" role="alert"></div>
+</details>
 <div class="toolbar" role="search">
   <label>Search all messages<input type="search" id="search" autocomplete="off"></label>
   <label>Agent<select id="agent"><option value="">All agents</option></select></label>
@@ -79,10 +100,12 @@ mark{background:var(--hl);color:inherit}
     <option value="promotion">Promotion</option>
     <option value="abandoned">Has abandoned attempts</option>
   </select></label>
+  <label class="check"><input type="checkbox" id="live"> Live</label>
   <label class="check"><input type="checkbox" id="internal"> Show internal thoughts</label>
   <label class="check"><input type="checkbox" id="abandoned"> Show abandoned attempts</label>
 </div>
 <div id="status" role="status" aria-live="polite">Load a run with ?run=&lt;id&gt; or open a local file.</div>
+<div id="runStatus" class="meta"></div>
 <div class="layout">
   <nav aria-label="Plies"><ul id="plies"></ul></nav>
   <main id="main" tabindex="-1"></main>
@@ -130,8 +153,10 @@ mark{background:var(--hl);color:inherit}
     const list = [...plies.values()].sort((a, b) => a.gameId === b.gameId ? a.ply - b.ply : a.gameId < b.gameId ? -1 : 1);
     for (const x of list) {
       // Only the attempt that produced the ply counts; other messages come from an interrupted attempt.
-      if (x.result) {
-        const own = m => m.attemptId === x.result.attemptId;
+      // A ply still in progress counts its latest attempt.
+      if (x.result || x.messages.length) {
+        const attempt = x.result ? x.result.attemptId : x.messages[x.messages.length - 1].attemptId;
+        const own = m => m.attemptId === attempt;
         x.abandoned = x.messages.filter(m => !own(m));
         x.messages = x.messages.filter(own);
         x.retired = x.retired.filter(own);
@@ -189,7 +214,94 @@ mark{background:var(--hl);color:inherit}
     return cells.length === 64 ? cells : null;
   }
 
-  root.CouncilModel = { verdictRows, ROUNDS, ROUND_NAMES, pieceName, parseEvents, buildModel, plyTags, searchText, filterMessages, boardFromFen };
+  // What the runner is most likely doing after these messages of an unfinished ply.
+  function nextStep(messages) {
+    const last = messages[messages.length - 1];
+    if (!last) return "Round A - proposals";
+    if (last.round === "A") return "Round A or B - proposals and officers";
+    if (last.round === "B") return "Round B or C - officers, then the King";
+    if (last.round === "C") return "Round D - acknowledgement, or the engine verdict";
+    if (last.round === "D" && last.parsed?.decision === "OBJECT") return ROUND_NAMES.final;
+    return "Engine verdict";
+  }
+  const isOver = events => {
+    for (let i = events.length - 1; i >= 0; i--) if (events[i].eventType === "game_end" || events[i].eventType === "game_start") return events[i].eventType === "game_end";
+    return false;
+  };
+
+  const RESTART = "This server has no council start/status API (404). Restart the server on the latest code, then try again.";
+  const LIMIT = 5000, EVENT_MS = 2000, STATUS_MS = 5000;
+
+  // JSON calls with the session token; a restarted server issues a new token, so a 401 is retried once.
+  function createApi(fetchFn) {
+    let token = null;
+    return async function call(url, init = {}, retried) {
+      if (!token) {
+        const session = await fetchFn("/api/session");
+        if (!session.ok) throw new Error("HTTP " + session.status + " for /api/session");
+        token = (await session.json()).token;
+      }
+      const r = await fetchFn(url, Object.assign({}, init, { headers: Object.assign({}, init.headers, { "x-arena-token": token }) }));
+      if (r.status === 401 && !retried) { token = null; return call(url, init, true); }
+      let body = null;
+      try { body = await r.json(); } catch (e) { /* not JSON */ }
+      if (!r.ok) throw Object.assign(new Error(body?.error?.message || "HTTP " + r.status), { status: r.status });
+      return body;
+    };
+  }
+
+  async function startGame(api, config) {
+    try { return await api("/api/council/start", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(config) }); }
+    catch (e) { throw e.status === 404 ? new Error(RESTART) : e; }
+  }
+
+  // Reads a run's events; when live, keeps polling them and the run status until the game or the runner ends.
+  function watch({ api, runId, live, onEvents, onStatus, onError, onDone, later = (fn, ms) => setTimeout(fn, ms) }) {
+    let after = 0, cancelled = false, stopped = false;
+    const seen = [], id = encodeURIComponent(runId);
+    async function poll() {
+      if (cancelled) return;
+      const last = stopped; // the runner had already stopped before this read, so it is the final one
+      try {
+        const fresh = [];
+        for (;;) {
+          const page = await api("/api/runs/" + id + "/events?after=" + after + "&limit=" + LIMIT);
+          if (cancelled) return;
+          for (const e of page) fresh.push(e);
+          if (page.length) after = page[page.length - 1]._seq;
+          if (page.length < LIMIT) break;
+        }
+        for (const e of fresh) seen.push(e);
+        onEvents(fresh, seen);
+        if (!live || last || isOver(seen)) return void onDone?.();
+      } catch (e) {
+        if (cancelled) return;
+        onError(e);
+        if (!live) return;
+      }
+      later(poll, EVENT_MS);
+    }
+    async function status() {
+      if (cancelled) return;
+      try {
+        const s = await api("/api/council/status/" + id);
+        if (cancelled) return;
+        onStatus(s);
+        if (s.state !== "running") { stopped = true; return; }
+      } catch (e) {
+        if (cancelled) return;
+        // 404 with another message is a run this server did not start.
+        if (e.status === 404) return void onStatus({ note: /route|^HTTP 404$/i.test(e.message) ? RESTART : "No run status: " + e.message });
+        onStatus({ note: "Run status unavailable: " + e.message });
+      }
+      later(status, STATUS_MS);
+    }
+    const first = poll();
+    if (live) status();
+    return { first, stop() { cancelled = true; } };
+  }
+
+  root.CouncilModel = { nextStep, isOver, createApi, startGame, watch, verdictRows, ROUNDS, ROUND_NAMES, pieceName, parseEvents, buildModel, plyTags, searchText, filterMessages, boardFromFen };
 })(typeof window === "undefined" ? globalThis : window);
 </script>
 <script id="view">
@@ -200,6 +312,9 @@ mark{background:var(--hl);color:inherit}
   const GLYPH = { K: "♔", Q: "♕", R: "♖", B: "♗", N: "♘", P: "♙", k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟" };
   const TAGS = { king_overruled_better: "King overruled better", followed_blunder: "Followed blunder", objection_was_right: "Objection was right", objection: "Objection", fallback: "Fallback", capture: "Capture", promotion: "Promotion", abandoned: "Abandoned attempt" };
   let model = C.buildModel([]), current = null;
+  let events = [], source = "", runId = null, watcher = null, live = false, follow = true, stick = true;
+  const api = C.createApi((url, init) => fetch(url, init));
+  const openFolds = new Set();
 
   // All text goes through createTextNode/textContent; model output is never parsed as HTML.
   function el(tag, attrs, ...kids) {
@@ -223,12 +338,16 @@ mark{background:var(--hl);color:inherit}
   const isBlack = side => side === "b" || side === "black";
   const visiblePlies = s => model.plies.filter(p => !s.flag || C.plyTags(p).includes(s.flag));
 
-  function fold(label, text, open) {
-    return el("details", { open }, el("summary", null, label), el("pre", { tabindex: "0" }, text));
+  // A key lets folds the reader opened stay open when live updates redraw the page.
+  function fold(label, text, open, key) {
+    const k = key != null ? key + "|" + label : null;
+    return el("details", { open: open || openFolds.has(k), "data-k": k }, el("summary", null, label), el("pre", { tabindex: "0" }, text));
   }
 
   function bubble(m, s) {
     const d = m.parsed || {};
+    const key = [m.gameId, m.attemptId, m.ply, m.order, m.agentId].join("/");
+    const fold_ = (label, text, open) => fold(label, text, open, key);
     const box = el("article", { class: "msg" + (isBlack(m.side) ? " black" : ""), "data-agent": m.agentId });
     box.append(el("div", null, el("span", { class: "who" }, marked(m.personaName || m.agentId, s.query)), " ",
       el("span", { class: "meta" }, [C.pieceName(m.piece), m.square, m.title && m.title + " (rank " + m.rank + ")", m.agentId].filter(Boolean).join(" · "))));
@@ -242,17 +361,17 @@ mark{background:var(--hl);color:inherit}
     if (m.parseProblem) box.append(el("div", { class: "meta" }, "Parse problem: " + m.parseProblem));
     const f = m.firstAttempt;
     if (f) box.append(el("div", { class: "meta" }, "First reply rejected (" + f.parseStatus + "): " + f.parseProblem));
-    if (f?.rawReasoning) box.append(fold("Provider reasoning for the rejected reply", f.rawReasoning));
+    if (f?.rawReasoning) box.append(fold_("Provider reasoning for the rejected reply", f.rawReasoning));
     if (s.internal && d.internal != null) box.append(el("div", { class: "private" }, el("b", null, "private note (self-report)"), marked(d.internal, s.query)));
-    if (m.rawReasoning) box.append(fold("Provider reasoning", m.rawReasoning, !!s.query.trim() && String(m.rawReasoning).toLowerCase().includes(s.query.trim().toLowerCase())));
+    if (m.rawReasoning) box.append(fold_("Provider reasoning", m.rawReasoning, !!s.query.trim() && String(m.rawReasoning).toLowerCase().includes(s.query.trim().toLowerCase())));
     else box.append(el("div", { class: "meta" }, m.reasoningReturned ? "Provider reasoning flagged but not logged" : "No provider reasoning returned"));
     // Raw replies and prompts contain private notes, so they follow the same toggle.
     if (s.internal) {
-      if (m.firstRawReply) box.append(fold("Rejected first reply", m.firstRawReply));
-      if (m.rawReply != null) box.append(fold("Raw reply", m.rawReply));
-      if (f?.user != null) box.append(fold("User prompt of the rejected reply", f.user));
-      if (m.system != null) box.append(fold("System prompt as sent", m.system));
-      if (m.user != null) box.append(fold("User prompt as sent", m.user));
+      if (m.firstRawReply) box.append(fold_("Rejected first reply", m.firstRawReply));
+      if (m.rawReply != null) box.append(fold_("Raw reply", m.rawReply));
+      if (f?.user != null) box.append(fold_("User prompt of the rejected reply", f.user));
+      if (m.system != null) box.append(fold_("System prompt as sent", m.system));
+      if (m.user != null) box.append(fold_("User prompt as sent", m.user));
     }
     return box;
   }
@@ -311,7 +430,7 @@ mark{background:var(--hl);color:inherit}
 
   function plyView(p, s) {
     const out = document.createDocumentFragment(), r = p.result, san = r && (r.move.san || r.move.uci);
-    out.append(el("h2", null, plyName(p) + (r ? ": " + san : " (ply not completed)")));
+    out.append(el("h2", null, plyName(p) + (r ? ": " + san : live ? " (in progress)" : " (ply not completed)")));
     const tags = C.plyTags(p);
     if (tags.length) out.append(el("div", null, ...tags.map(t => el("span", { class: "tag warn" }, TAGS[t]))));
     if (r) {
@@ -338,19 +457,31 @@ mark{background:var(--hl);color:inherit}
       out.append(el("div", { class: "boards" }, board(r.fenBefore, "Before", r.move.uci), board(r.fenAfter, "After " + san, r.move.uci)));
       out.append(verdict(r));
     }
+    if (!r) {
+      const before = model.plies.filter(x => x.gameId === p.gameId && x.ply < p.ply && x.result).pop();
+      const fen = before ? before.result.fenAfter : startFen();
+      if (fen) out.append(el("div", { class: "boards" }, board(fen, "Current position", before?.result.move.uci)));
+    }
     out.append(threads(p, s.abandoned ? p.messages.concat(p.abandoned) : p.messages, s));
+    if (live && p === model.plies[model.plies.length - 1] && !C.isOver(events))
+      out.append(el("div", { class: "thinking", role: "status" }, r ? "Waiting for the next side: thinking" : C.nextStep(p.messages) + ": thinking"));
+    const end = model.games.filter(g => g.type === "game_end").pop();
+    if (end && C.isOver(events) && p === model.plies[model.plies.length - 1]) out.append(el("div", { class: "note-box" }, "Game over: " + end.result + " (" + end.reason + ")"));
     if (p.abandoned.length && !s.abandoned) out.append(el("p", { class: "meta" }, p.abandoned.length + " messages from abandoned attempts are hidden."));
-    if (!p.messages.length) out.append(el("p", null, "No council messages for this ply."));
+    if (r && !p.messages.length) out.append(el("p", null, "No council messages for this ply."));
     return out;
   }
 
   // Configuration, personas and results of the whole run.
   function runDetails() {
-    return el("details", null, el("summary", null, "Run configuration, personas and result"),
-      ...model.games.map(g => fold(g.type === "game_start" ? "Game start " + g.gameId : "Game end " + g.gameId, JSON.stringify(g, null, 2))));
+    return el("details", { "data-k": "run", open: openFolds.has("run") }, el("summary", null, "Run configuration, personas and result"),
+      ...model.games.map(g => fold(g.type === "game_start" ? "Game start " + g.gameId : "Game end " + g.gameId, JSON.stringify(g, null, 2), false, "run" + model.games.indexOf(g))));
   }
 
+  const startFen = () => model.games.filter(g => g.type === "game_start").pop()?.startFen;
+
   function render() {
+    const focusKey = $("main").contains(document.activeElement) ? document.activeElement.closest("[data-k]")?.dataset.k : null;
     const s = state(), main = $("main"), list = $("plies"), shown = visiblePlies(s);
     const searching = !!(s.query.trim() || s.agent);
     if (!shown.some(p => p.key === current)) current = shown.length ? shown[0].key : null;
@@ -361,12 +492,22 @@ mark{background:var(--hl);color:inherit}
       const b = el("button", { type: "button", "data-key": p.key, "aria-current": !searching && p.key === current ? "true" : false },
         plyName(p) + (r ? " " + (r.move.san || r.move.uci) : "") + (searching ? " (" + matches.get(p.key).length + ")" : ""),
         tags.length ? el("div", { class: "meta", style: "color:inherit" }, tags.map(t => TAGS[t]).join(", ")) : null);
-      b.addEventListener("click", () => { current = p.key; $("search").value = ""; $("agent").value = ""; render(); });
+      b.addEventListener("click", () => {
+        current = p.key; follow = p === model.plies[model.plies.length - 1];
+        $("search").value = ""; $("agent").value = ""; render();
+      });
       return el("li", null, b);
     }));
     if (hadFocus) (list.querySelector('[aria-current="true"]') || list.querySelector("button"))?.focus();
     main.replaceChildren();
-    if (!model.plies.length) return;
+    if (!model.plies.length) {
+      if (live) {
+        const fen = startFen();
+        if (fen) main.append(el("div", { class: "boards" }, board(fen, "Starting position")));
+        main.append(el("div", { class: "thinking", role: "status" }, "Waiting for the first message: thinking"));
+      }
+      return;
+    }
     if (model.games.length) main.append(runDetails());
     if (searching) {
       const total = [...matches.values()].reduce((n, x) => n + x.length, 0);
@@ -374,40 +515,64 @@ mark{background:var(--hl);color:inherit}
       for (const p of shown) if (matches.get(p.key).length) main.append(el("h2", null, plyName(p)), threads(p, matches.get(p.key), s));
     } else if (current) main.append(plyView(shown.find(p => p.key === current), s));
     else main.append(el("p", null, "No plies match this filter."));
+    if (focusKey) [...main.querySelectorAll("details[data-k]")].find(d => d.dataset.k === focusKey)?.querySelector("summary").focus({ preventScroll: true });
   }
 
-  function show(events, source) {
+  function update() {
     model = C.buildModel(events);
-    current = null;
-    const agent = $("agent");
+    const agent = $("agent"), chosen = agent.value;
     agent.replaceChildren(el("option", { value: "" }, "All agents"), ...model.agents.map(a => el("option", { value: a.agentId }, a.agentId + " - " + a.personaName)));
-    const end = model.games.filter(g => g.type === "game_end").pop();
-    status(source + ": " + events.length + " events, " + model.plies.length + " plies" + (end ? ". Result " + end.result + " (" + end.reason + ")" : ""));
+    agent.value = model.agents.some(a => a.agentId === chosen) ? chosen : "";
+    if (live && follow && model.plies.length) current = model.plies[model.plies.length - 1].key;
+    const end = C.isOver(events) ? model.games.filter(g => g.type === "game_end").pop() : null;
+    status(source + ": " + events.length + " events, " + model.plies.length + " plies" + (end ? ". Result " + end.result + " (" + end.reason + ")" : live ? ". Live." : ""));
+    const wasAtEnd = stick, y = window.scrollY;
     render();
+    if (live) window.scrollTo({ top: wasAtEnd ? document.documentElement.scrollHeight : y, behavior: "instant" });
   }
 
-  async function loadRun(run) {
-    const json = async (url, init) => {
-      const r = await fetch(url, init);
-      if (!r.ok) throw new Error("HTTP " + r.status + " for " + url);
-      return r.json();
-    };
-    status("Loading run " + run + "...");
-    const headers = { "x-arena-token": (await json("/api/session")).token };
-    const all = [], limit = 5000;
-    for (let after = 0; ;) {
-      const page = await json("/api/runs/" + encodeURIComponent(run) + "/events?after=" + after + "&limit=" + limit, { headers });
-      for (const e of page) all.push(e);
-      if (page.length < limit) break;
-      after = page[page.length - 1]._seq;
-    }
-    show(all, "Run " + run);
+  function reset(name) {
+    watcher?.stop();
+    watcher = null;
+    events = []; source = name; current = null; follow = true; stick = true;
+    openFolds.clear();
+    $("runStatus").textContent = "";
+  }
+
+  function openRun(id, isLive) {
+    reset("Run " + id);
+    runId = id; live = isLive;
+    $("live").checked = isLive;
+    status("Loading run " + id + "...");
+    let first = true;
+    watcher = C.watch({
+      api, runId: id, live: isLive,
+      onEvents: fresh => {
+        if (!fresh.length && !first) return;
+        first = false;
+        events = events.concat(fresh);
+        update();
+      },
+      onStatus: st => { $("runStatus").textContent = st.note || "Runner " + st.state + (st.lastLines?.length ? "\n" + st.lastLines.slice(-3).join("\n") : ""); },
+      onError: e => status("Could not load run: " + e.message + (live ? " (retrying)" : ""), true),
+      onDone: () => { if (live) { live = false; $("live").checked = false; update(); } },
+    });
+  }
+
+  function setUrl(id, isLive) {
+    history.replaceState(null, "", location.pathname + "?run=" + encodeURIComponent(id) + (isLive ? "&live=1" : ""));
   }
 
   $("file").addEventListener("change", async ev => {
     const file = ev.target.files[0];
     if (!file) return;
-    try { show(C.parseEvents(await file.text()), file.name); }
+    try {
+      const list = C.parseEvents(await file.text());
+      reset(file.name);
+      runId = null; live = false; $("live").checked = false;
+      events = list;
+      update();
+    }
     catch (e) { status("Could not read " + file.name + ": " + e.message, true); }
   });
   for (const id of ["search", "agent", "flag", "internal", "abandoned"]) $(id).addEventListener(id === "search" ? "input" : "change", render);
@@ -418,8 +583,37 @@ mark{background:var(--hl);color:inherit}
     if (next) { ev.preventDefault(); next.focus(); next.click(); }
   });
 
-  const run = new URLSearchParams(location.search).get("run");
-  if (run) loadRun(run).catch(e => status("Could not load run: " + e.message, true));
+  $("live").addEventListener("change", () => {
+    if (!runId) { $("live").checked = false; return status("Live mode needs a run: start a game or open ?run=<id>.", true); }
+    setUrl(runId, $("live").checked);
+    openRun(runId, $("live").checked);
+  });
+  // Follow new messages only while the reader is at the bottom of the page.
+  addEventListener("scroll", () => { stick = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 80; }, { passive: true });
+  $("main").addEventListener("toggle", ev => {
+    const k = ev.target.dataset?.k;
+    if (k) openFolds[ev.target.open ? "add" : "delete"](k);
+  }, true);
+  $("start").addEventListener("submit", async ev => {
+    ev.preventDefault();
+    const f = new FormData(ev.target), text = name => String(f.get(name)).trim();
+    $("startError").textContent = "";
+    $("startButton").disabled = true;
+    try {
+      if (location.protocol === "file:") throw new Error("Starting a game needs the page served by the local server: /docs/council.html");
+      const reply = await C.startGame(api, { white: text("white"), black: text("black"), whiteModel: text("whiteModel"), blackModel: text("blackModel"),
+        plies: Number(f.get("plies")), speakers: Number(f.get("speakers")), opening: text("opening") });
+      if (!reply?.runId) throw new Error("The server did not return a run id");
+      setUrl(reply.runId, true);
+      $("startPanel").open = false;
+      openRun(reply.runId, true);
+    } catch (e) { $("startError").textContent = "Could not start: " + e.message; }
+    finally { $("startButton").disabled = false; }
+  });
+
+  const query = new URLSearchParams(location.search), run = query.get("run");
+  if (run) openRun(run, query.get("live") === "1");
+  else $("startPanel").open = true;
 })();
 </script>
 </body>

@@ -156,3 +156,74 @@ test("the local server serves the viewer and its events API", async () => {
     assert.equal(got.length, events.length);
   } finally { await app.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+// A fake server: events arrive in batches, the runner reports running until they are all out.
+function fakeServer(batches, extra = {}) {
+  const calls = [], timers = [], log = [];
+  let seq = 0;
+  const reply = (status, body) => ({ ok: status < 400, status, json: async () => body });
+  const fetch = async (url, init = {}) => {
+    calls.push({ url, init });
+    if (url === "/api/session") return reply(200, { token: "tok" });
+    assert.equal(init.headers["x-arena-token"], "tok");
+    if (extra[url.split("?")[0]]) return reply(...extra[url.split("?")[0]]);
+    if (url.startsWith("/api/council/status/")) return reply(200, { state: batches.length ? "running" : "finished", lastLines: ["line"] });
+    return reply(200, (batches.shift() || []).map(e => Object.assign({}, e, { _seq: ++seq })));
+  };
+  const later = (fn, ms) => timers.push({ fn, ms });
+  const settle = () => new Promise(r => setImmediate(r));
+  const run = async options => {
+    const got = [];
+    let done = false;
+    const w = C.watch(Object.assign({ api: C.createApi(fetch), runId: "fix", live: true, later, onEvents: fresh => got.push(...fresh),
+      onStatus: s => log.push(s), onError: e => log.push(e), onDone: () => { done = true; } }, options));
+    await settle();
+    for (let i = 0; i < 100 && timers.length; i++) { const t = timers.shift(); await t.fn(); await settle(); }
+    return { got, done, w };
+  };
+  return { fetch, calls, timers, log, run };
+}
+const delays = server => { const seen = []; const push = server.timers.push.bind(server.timers); server.timers.push = t => { seen.push(t.ms); return push(t); }; return seen; };
+
+test("live mode polls every 2 s from the last sequence number and stops at game_end", async () => {
+  const server = fakeServer([events.slice(0, 5), [], events.slice(5, 20), events.slice(20)]);
+  const ms = delays(server);
+  const { got, done } = await server.run();
+  assert.equal(got.length, events.length);
+  assert.ok(done);
+  assert.equal(server.timers.length, 0);
+  assert.deepEqual([...new Set(ms)].sort(), [2000, 5000]);
+  assert.deepEqual(server.calls.filter(c => c.url.includes("/events")).map(c => c.url.match(/after=(\d+)/)[1]), ["0", "5", "5", "20"]);
+  assert.equal(server.log.at(-1).state, "finished");
+});
+
+test("live mode stops after a failed runner, and a missing status route is explained", async () => {
+  const dead = fakeServer([events.slice(0, 5)], { "/api/council/status/fix": [200, { state: "failed", lastLines: ["boom"] }] });
+  assert.ok((await dead.run()).done);
+  const old = fakeServer([events], { "/api/council/status/fix": [404, { error: { message: "No such API route" } }] });
+  await old.run();
+  assert.match(old.log.find(s => s.note).note, /restarted|Restart the server/);
+});
+
+test("start posts the form with the session token and explains a 404", async () => {
+  const config = { white: "council", black: "model", whiteModel: "a/b", blackModel: "c/d", plies: 20, speakers: 6, opening: "start" };
+  const server = fakeServer([], { "/api/council/start": [200, { runId: "r1" }] });
+  assert.equal((await C.startGame(C.createApi(server.fetch), config)).runId, "r1");
+  const post = server.calls.at(-1);
+  assert.equal(post.init.method, "POST");
+  assert.deepEqual(JSON.parse(post.init.body), config);
+  const old = fakeServer([], { "/api/council/start": [404, { error: { message: "No such API route" } }] });
+  await assert.rejects(C.startGame(C.createApi(old.fetch), config), /Restart the server on the latest code/);
+});
+
+test("an unfinished ply counts its latest attempt and names the step in progress", () => {
+  const ply3 = events.filter(e => e.eventType !== "council_ply" || e.rawPayload.ply < 3).filter(e => e.eventType !== "council_retire" && e.eventType !== "game_end");
+  const p = C.buildModel(ply3).plies[2];
+  assert.equal(p.messages.at(-1).round, "final");
+  assert.ok(p.abandoned.length);
+  assert.equal(C.nextStep([]), "Round A - proposals");
+  assert.equal(C.nextStep(p.messages), "Engine verdict");
+  assert.equal(C.nextStep(p.messages.slice(0, -1)), "Final call after objection");
+  assert.equal(C.isOver(events), true);
+  assert.equal(C.isOver([...events, { eventType: "game_start" }]), false);
+});
