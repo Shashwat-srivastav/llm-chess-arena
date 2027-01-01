@@ -165,13 +165,13 @@
     select.value = s.pick;
     // A reader who has scrolled up keeps the ply being read until they return to the bottom.
     const ply = plies.find(p => p.key === (s.pick || (s.stick ? latest?.key : s.shown))) || latest;
-    const internal = $("councilNotes").checked;
+    const internal = true; // everything is shown: public messages and private notes
     const signature = ply ? [ply.key, ply.messages.length, !!ply.result, ply.retired.length, ply.promoted.length, internal].join("|") : "";
     if (signature === s.signature) return;
     const top = box.scrollTop, same = ply?.key === s.shown;
     s.signature = signature; s.shown = ply?.key;
     if (!ply) { box.replaceChildren(V.el("p", { class: "note" }, "Waiting for the first message.")); return; }
-    const parts = [V.el("p", { class: "council-ply" }, label(ply)), thread(ply.messages, { internal, compact: true })];
+    const parts = [V.el("p", { class: "council-ply" }, label(ply)), thread(ply.messages, { internal, compact: true, openAll: true })];
     for (const x of ply.retired) parts.push(V.el("p", { class: "note" }, `${x.personaName} (${C.pieceName(x.piece)} on ${x.square}) was captured and retired.`));
     for (const x of ply.promoted) parts.push(V.el("p", { class: "note" }, `${x.personaName} was promoted to ${C.pieceName(x.promotedTo)}.`));
     if (ply.result) parts.push(V.el("div", { class: "council-verdict" }, verdictLine(ply.result, V.TAGS)));
@@ -267,8 +267,8 @@
       release();
       if (s.runId) stop(s.runId);
     }
-    $("councilCard").hidden = true;
-    $("councilThread").replaceChildren();
+    $("councilThread").replaceChildren(V.el("p", { class: "note" }, "No council game running. Start one to see the discussion here."));
+    $("councilPly").replaceChildren();
     transcript(null);
     openFolds.clear();
   }
@@ -306,7 +306,7 @@
     window.chessProtocol?.reset();
     $("log").innerHTML = ""; $("resign").hidden = true;
     $("pause").disabled = true; $("pause").textContent = "Pause"; $("pause").title = PAUSE_NOTE;
-    $("councilCard").hidden = false; transcript(null);
+    transcript(null);
     render(); renderCard(); think(thinkingNow(s)); showStatus(s);
 
     s.watcher = C.watch({ api, runId: s.runId, live: true,
@@ -326,7 +326,6 @@
   };
   $("reset").onclick = e => { leave(); return resetOwn(e); };
 
-  $("councilNotes").addEventListener("change", () => { if (session) renderCard(); });
   $("councilPly").addEventListener("change", () => {
     if (!session) return;
     session.pick = $("councilPly").value; session.stick = !session.pick; session.signature = null;

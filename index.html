@@ -377,13 +377,13 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,su
   <div class="card"><h2>Stats</h2>
     <div class="stats" id="stats"></div>
   </div>
-  <div class="card" id="councilCard" hidden>
+  <div class="card" id="councilCard">
     <h2>Council discussion</h2>
+    <p class="note">Every piece's public message and private note (self-report) for each move, with provider reasoning opened.</p>
     <div class="council-controls">
       <label for="councilPly">Ply</label><select id="councilPly"></select>
-      <label class="council-check"><input type="checkbox" id="councilNotes"> Show private notes (self-report)</label>
     </div>
-    <div id="councilThread" tabindex="0" role="log" aria-label="Council messages"></div>
+    <div id="councilThread" tabindex="0" role="log" aria-label="Council messages"><p class="note">Pick "Council (every piece an agent)" as a provider and start the match: the discussion appears here live.</p></div>
     <a id="councilTranscript" target="_blank" rel="noopener" aria-disabled="true">Open full transcript</a>
   </div>
   <div class="card"><h2>Model output / event log</h2><div id="log"></div></div>

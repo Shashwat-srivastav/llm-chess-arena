@@ -233,7 +233,7 @@
     function bubble(m, s) {
       const d = m.parsed || {}, query = String(s.query || "").trim().toLowerCase();
       const key = [m.gameId, m.attemptId, m.ply, m.order, m.agentId].join("/");
-      const fold_ = (label, text, open) => fold(label, text, open, key);
+      const fold_ = (label, text, open) => fold(label, text, open || !!s.openAll, key);
       const box = el("article", { class: "msg" + (isBlack(m.side) ? " black" : ""), "data-agent": m.agentId });
       box.append(el("div", null, el("span", { class: "who" }, marked(m.personaName || m.agentId, s.query)), " ",
         el("span", { class: "meta" }, [C.pieceName(m.piece), m.square, m.title && m.title + " (rank " + m.rank + ")", !s.compact && m.agentId].filter(Boolean).join(" · "))));

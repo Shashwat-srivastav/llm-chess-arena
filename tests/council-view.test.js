@@ -213,8 +213,10 @@ test("the match section offers council play instead of a separate council page",
   assert.doesNotMatch(app, /councilArena|<iframe/);
   assert.match(app, /<option value="council">Council \(every piece an agent\)<\/option>/);
   assert.match(app, /Each piece is its own agent with a persona and rank; the King decides\./);
-  for (const id of ["councilCard", "councilPly", "councilNotes", "councilThread", "councilTranscript"]) assert.ok(app.includes(`id="${id}"`), id);
+  for (const id of ["councilCard", "councilPly", "councilThread", "councilTranscript"]) assert.ok(app.includes(`id="${id}"`), id);
   assert.ok(app.indexOf('id="councilCard"') < app.indexOf('<div id="log">'), "the card is above the event log");
+  assert.ok(app.includes('<div class="card" id="councilCard">'), "the card is always visible, not hidden");
+  assert.ok(!app.includes('id="councilNotes"'), "private notes have no hide toggle");
   assert.match(app, /<script src="js\/council-view\.js"><\/script>\s*<script src="js\/council-match\.js"><\/script>/);
   const match = fs.readFileSync(path.join(__dirname, "..", "js", "council-match.js"), "utf8");
   assert.doesNotMatch(match, /playTurn|callModel|loop\(\)/, "a council game never runs the app's own move loop");
