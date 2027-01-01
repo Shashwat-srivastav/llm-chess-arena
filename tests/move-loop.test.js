@@ -12,8 +12,7 @@ const { createServer } = require("../server/server");
 const { openDatabase } = require("../server/db");
 const P = require("../js/provider-adapters.js");
 
-const html = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
-const extractMove = new Function(html.match(/function extractMove\(text\) \{[\s\S]*?\n\}/)[0] + "\nreturn extractMove;")();
+const { extractMove } = require("../js/chess-prompt.js");
 
 test("extractMove accepts only an explicit MOVE: line", () => {
   for (const [text, want] of [["MOVE: Nf3", "Nf3"], ["COMMENT: hi\r\nMove: e4", "e4"], ["**MOVE:** `O-O`", "O-O"], ["**Move**: e8=Q+.", "e8=Q+"],

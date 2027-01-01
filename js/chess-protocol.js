@@ -47,12 +47,7 @@
 
   // ---------- prompt ----------
   const historyWindow = () => { const v = parseInt($("historyPlies")?.value, 10); return Number.isFinite(v) ? Math.max(0, Math.min(40, v)) : 10; };
-  function recentHistory(chess, k = historyWindow()) {
-    const all = chess.history(), last = k > 0 ? all.slice(-k) : [];
-    if (!last.length) return k > 0 ? "(no moves played yet)" : "(history withheld)";
-    const full = +chess.fen().split(" ")[5], next = (full - 1) * 2 + (chess.turn() === "b" ? 1 : 0);
-    return last.map((san, i) => { const ply = next - last.length + i; return (ply % 2 === 0 ? `${ply / 2 + 1}. ` : i === 0 ? `${(ply + 1) / 2}... ` : "") + san; }).join(" ");
-  }
+  const recentHistory = (chess, k = historyWindow()) => window.chessPrompt.recentHistory(chess, k);
 
   // ---------- model call ----------
   async function sha256(text) {
@@ -251,8 +246,7 @@
         if (mv) { record.retriesUsed = record.invalidOutputs; commit(mv); return await publish(record, ctx) ? { move: mv } : {}; }
         record.invalidOutputs++; stats[side].illegal++;
         emitEvent("illegal_move_rejected", { rawMove: raw, rawModelOutput: entry.raw, attempt, invalidReason, finishReason }, { agentId: side, environment: "chess", source: "chess-engine", component: "tryMove" });
-        feedback = truncated ? "it was cut off at the output limit before it finished. Answer in at most two short sentences and end with the MOVE: line."
-          : raw ? `"${raw}" is not a legal move here.` : "it had no MOVE: line. End with exactly one line in the form MOVE: <move>.";
+        feedback = window.chessPrompt.feedbackFor(invalidReason, raw);
         render();
       }
       record.retriesUsed = retries;

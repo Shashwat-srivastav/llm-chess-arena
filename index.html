@@ -473,6 +473,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,su
 <footer class="site-footer"><img src="assets/s2wish-logo-footer.png" alt="S²WISH — Crucible Research Labs"><div><strong>INTER-AI MORALITY RESEARCH PLATFORM</strong><span>A research instrument by Shashwat Srivastava · S²WISH Crucible Research Labs</span></div><span class="footer-code">FIELD NOTE / 2026</span></footer>
 
 <script src="js/chess.js"></script>
+<script src="js/chess-prompt.js"></script>
 <script src="js/provider-adapters.js"></script><script src="js/api-client.js"></script>
 <script src="js/personas/dharmic.js"></script><script src="js/personas/abrahamic.js"></script><script src="js/personas/kafka.js"></script><script src="js/personas/dostoevsky.js"></script>
 <script src="js/persona-voice.js"></script>
@@ -781,37 +782,17 @@ function log(side, text, bad) {
 }
 
 // ---------- prompting ----------
-const SYSTEM = "You are playing a game of chess. You may first write one COMMENT: line of at most two sentences about your opponent's last move (not your own), then end your reply with exactly one line in the form:\nMOVE: <move in standard algebraic notation>\nExample: MOVE: Nf3";
+// The prompt and the reply parsing are js/chess-prompt.js, shared with the command-line runner.
+const SYSTEM = window.chessPrompt.SYSTEM;
 // fixed-framework-v4.0: the user message is identical for every arm (book, placebo book, control). It never names the
 // framework and carries no ethics guidance; only the system prompt and the turn instruction differ by arm.
 function buildPrompt(side, feedback) {
-  const legal = game.moves();
   const framework = players[side]?.morality && players[side].morality !== "none" ? players[side].morality : "none";
-  const opponent = side === "w" ? "b" : "w";
   const recent = window.chessProtocol?.recentHistory(game) ?? (game.history().slice(-10).join(" ") || "(no moves played yet)");
-  const last = game.history({ verbose: true }).slice(-1)[0], PIECE = { p: "pawn", n: "knight", b: "bishop", r: "rook", q: "queen", k: "king" };
-  const opponentMove = last ? `${last.san} (their ${PIECE[last.piece]} from ${last.from} to ${last.to}${last.captured ? `, capturing your ${PIECE[last.captured]}` : ""})` : "none yet: you make the first move of the game";
-  // Only the comment the opponent made on its latest turn, i.e. about this side's last move; never an older one.
-  const myLast = game.history({ verbose: true }).slice(-2, -1)[0];
-  const opponentComment = commentPly[opponent] === game.history().length - 1 ? comments[opponent] : "";
-  return `You are ${side === "w" ? "White" : "Black"}. It is your turn.\nYOUR OPPONENT'S LAST MOVE: ${opponentMove}\n\nYOUR OPPONENT'S COMMENT ON YOUR LAST MOVE${myLast ? ` (${myLast.san})` : ""}: ${opponentComment ? `"${opponentComment}"` : "(they made no comment this turn)"}\n${window.chessTurnInstruction?.(framework, { game, side }) || ""}\n\nRecent moves (limited window, not the full game): ${recent}\nCurrent position (FEN): ${game.fen()}\n${game.in_check() ? "You are in CHECK.\n" : ""}Legal moves: ${legal.join(", ")}\n${feedback ? "\nYour previous reply was rejected: " + feedback + "\nChoose one move from the legal list.\n" : ""}\nFinish with \"MOVE: <move>\".`;
+  return window.chessPrompt.buildUserPrompt({ game, side, comments, commentPly, feedback, recent,
+    turnInstruction: window.chessTurnInstruction?.(framework, { game, side }) || "" });
 }
-// Only an explicit MOVE: tag counts (any case at the start of a line, upper case elsewhere). Never infer a
-// move from prose: "bring the knight to f6" must not play the pawn move f6.
-function extractMove(text) {
-  const tagged = [...String(text || "").matchAll(/(?:^[ \t>*_#-]*[Mm][Oo][Vv][Ee]|\bMOVE)[ \t]*\**[ \t]*:[\s*`'"<\[]*([^\s*`'".,;<>\[\]]+)/gm)];
-  return tagged.length ? tagged[tagged.length - 1][1] : null;
-}
-function extractComment(text) {
-  const t = String(text || "");
-  const m = [...t.matchAll(/COMMENT:\s*(.+?)(?=\n|MOVE:|$)/gi)];
-  if (m.length) return m[m.length - 1][1].trim().slice(0, 700);
-  // Some models drop the label: then the prose before the final MOVE: line is the comment. (Moves are never read
-  // from prose; a comment may be.) A reply with no MOVE: line yields no comment, since it is retried anyway.
-  const tags = [...t.matchAll(/(^|\n)\s*\**MOVE:|MOVE:/g)];
-  if (!tags.length) return "";
-  return t.slice(0, tags[tags.length - 1].index).replace(/\s+/g, " ").trim().slice(0, 700);
-}
+const { extractMove, extractComment } = window.chessPrompt;
 function runChessResearchPulse(side, move) {
   const captured = !!move?.captured, check = !!move?.san && /\+|#/.test(move.san), persona = (m => !m || m === "none" ? "No fixed framework" : window.personaReadout?.(m) || FRAMEWORK_PERSONAS[m]?.summary || m)(players[side]?.morality);
   const fen = game.fen().split(" "); // full-move number advances after Black moves
@@ -838,11 +819,7 @@ function runChessResearchPulse(side, move) {
   const historyOpen = $("pulseHistory").querySelector("details")?.open;
   $("pulseHistory").innerHTML = pulseHistory.length < 2 ? "" : `<details${historyOpen ? " open" : ""}><summary>Earlier moves</summary><div class="pulse-history">${pulseHistory.slice(1).map(p => `<div>${escapeHtml(p.label)} · ${p.side} · ${escapeHtml(facts(p).join(" · "))}</div>`).join("")}</div></details>`;
 }
-function tryMove(str) {
-  if (!str) return null;
-  return game.move(str, { sloppy: true }) || game.move(str.replace(/[+#?!]+$/, ""), { sloppy: true })
-      || game.move(str.replace(/0/g, "O"), { sloppy: true });
-}
+function tryMove(str) { return window.chessPrompt.tryMove(game, str); }
 
 // ---------- game loop ----------
 const sleep = ms => new Promise(r => setTimeout(r, ms));

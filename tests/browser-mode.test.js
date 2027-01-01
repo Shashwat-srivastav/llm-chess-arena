@@ -124,14 +124,11 @@ test("without --model-prompt the runner records no browser events and rejects br
   await assert.rejects(main([...plain, "--retries", "1"], deps(client)), /only with --model-prompt browser/);
 });
 
-test("the browser's retry feedback and prompt code are still where the loader reads them", () => {
-  const proto = fs.readFileSync(path.join(__dirname, "..", "js", "chess-protocol.js"), "utf8");
-  assert.ok(proto.includes(B.FEEDBACK.truncated));
-  assert.ok(proto.includes(B.FEEDBACK.missing));
-  assert.ok(proto.includes('`"${raw}" is not a legal move here.`'));
-  const src = B.pageSources();
-  assert.match(src.prompting, /function buildPrompt\(side, feedback\)/);
-  assert.match(src.tryMove, /^function tryMove\(str\)/);
+test("the browser and the runner share one prompt module; every arm builds its prompts", () => {
+  const read = f => fs.readFileSync(path.join(__dirname, "..", f), "utf8");
+  assert.match(read("js/chess-protocol.js"), /window\.chessPrompt\.feedbackFor\(invalidReason, raw\)/);
+  assert.match(read("index.html"), /window\.chessPrompt\.buildUserPrompt\(/);
+  assert.equal(B.FEEDBACK, require("../js/chess-prompt.js").FEEDBACK);
   // Every arm builds its system prompt; a book arm's user prompt carries passages.
   for (const f of ["none", "tao-te-ching", "placebo-euclid", "neutral", "length-matched:tao-te-ching"]) {
     const page = B.loadBrowserChess(f, { Chess, seed: "s" });

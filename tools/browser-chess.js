@@ -1,8 +1,8 @@
 "use strict";
 // The browser game's single-model chess turn, run in Node for tools/run-council.js --model-prompt browser.
-// It does not copy the browser's prompts: it runs the page's own code (index.html's prompting section, tryMove and
-// js/chess-protocol.js recentHistory; js/book-grounding.js, js/persona-voice.js and the book's corpus) in a sandbox,
-// so a runner game gets exactly the system prompt, user prompt, turn instruction, passages and parsing of a browser game:
+// It uses the browser's own code: js/chess-prompt.js (the user prompt, reply parsing and retry feedback, shared with the
+// page) and, in a sandbox, js/book-grounding.js, js/persona-voice.js and the book's corpus (system prompt, turn
+// instruction, passages). So a runner game gets exactly the prompts and parsing of a browser game:
 // each side sees the opponent's last move and the opponent's comment on its own last move, and comments on the
 // opponent's move (COMMENT: line) before its MOVE: line.
 // One difference, recorded in every game: book passages are chosen in the browser's "replay" mode (a function of the
@@ -22,23 +22,8 @@ const MAX_RETRIES = 3; // js/chess-protocol.js
 const read = f => fs.readFileSync(path.join(ROOT, f), "utf8").replace(/\r\n/g, "\n");
 const sha256 = t => crypto.createHash("sha256").update(String(t)).digest("hex");
 
-/** The source text of index.html's prompting section and tryMove, and chess-protocol.js recentHistory. */
-function pageSources() {
-  const html = read("index.html");
-  const from = html.indexOf("// ---------- prompting ----------"), to = html.indexOf("function runChessResearchPulse", from);
-  const tm = html.indexOf("function tryMove(str)"), tmEnd = html.indexOf("\n}\n", tm);
-  const proto = read("js/chess-protocol.js");
-  const rh = proto.indexOf("  function recentHistory("), rhEnd = proto.indexOf("\n  }\n", rh);
-  if (from < 0 || to < 0 || tm < 0 || tmEnd < 0 || rh < 0 || rhEnd < 0) throw new Error("The browser's chess prompt code was not found in index.html or js/chess-protocol.js");
-  return { prompting: html.slice(from, to), tryMove: html.slice(tm, tmEnd + 2), recentHistory: proto.slice(rh, rhEnd + 4) };
-}
-
-// The retry feedback lines of js/chess-protocol.js playPly (tests check that they still match that file).
-const FEEDBACK = {
-  truncated: "it was cut off at the output limit before it finished. Answer in at most two short sentences and end with the MOVE: line.",
-  illegal: raw => `"${raw}" is not a legal move here.`,
-  missing: "it had no MOVE: line. End with exactly one line in the form MOVE: <move>."
-};
+const chessPrompt = require("../js/chess-prompt.js");
+const FEEDBACK = chessPrompt.FEEDBACK;
 
 /** One side's browser page: framework "none", a book id, neutral, length-matched:<book>, placebo-euclid or passages-only:<book>. */
 function loadBrowserChess(framework, { Chess, seed = "", historyPlies = DEFAULTS.historyPlies } = {}) {
@@ -59,41 +44,31 @@ function loadBrowserChess(framework, { Chess, seed = "", historyPlies = DEFAULTS
   run(read("js/filler-text.js"), "js/filler-text.js");
   run(read("js/persona-voice.js"), "js/persona-voice.js");
   run(read("js/book-grounding.js"), "js/book-grounding.js");
-  const src = pageSources();
-  // recentHistory reads the page's "Recent plies" box; here it is the setting.
-  const page = run(`var game = null, players = { w: {}, b: {} }, comments = { w: "", b: "" }, commentPly = { w: -1, b: -1 };
-const historyWindow = () => ${Number(historyPlies)};
-${src.recentHistory}
-window.chessProtocol = { recentHistory };
-${src.prompting}
-${src.tryMove}
-({ SYSTEM, buildPrompt, extractMove, extractComment, tryMove, set(g, p, c, cp) { game = g; players = p; comments = c; commentPly = cp; } });`, "index.html (prompting)");
   const g = window.bookGrounding;
   // Every control and book arm needs its text; as in the browser, a game does not start without it.
   const system = window.chessSystemPrompt(framework);
   if (!system) throw new Error(`The book text for "${framework}" could not be loaded`);
-  const players = { w: { morality: framework }, b: { morality: framework } };
   return {
     framework, protocol: BROWSER_PROTOCOL, system, systemSha256: sha256(system), selection: { mode: "replay", seed: String(seed) },
     edition: g.editionOf ? g.editionOf(framework, "chess") || null : null, groundingVersion: g.GROUNDING_VERSION,
     /** The user prompt for `side` to move in `game`, given the comments so far ({w, b} and the ply each was made at). */
     user(game, side, talk, feedback = null) {
-      page.set(game, players, { ...talk.comments }, { ...talk.commentPly });
-      return page.buildPrompt(side, feedback);
+      // As index.html buildPrompt: the framework's turn instruction, and the recent plies ("Recent plies in prompt").
+      const turnInstruction = window.chessTurnInstruction?.(framework === "none" ? "none" : framework, { game, side }) || "";
+      return chessPrompt.buildUserPrompt({ game, side, comments: { ...talk.comments }, commentPly: { ...talk.commentPly }, feedback,
+        recent: chessPrompt.recentHistory(game, Number(historyPlies)), turnInstruction });
     },
     /** The passages offered this turn (the same selection buildPrompt used), or null. */
     passages(game, side) {
       const sel = framework === "none" || !g.selectFor ? null : g.selectFor(framework, game, side);
       return sel ? { situations: sel.situations, refs: sel.passages.map(p => p.ref), reading: sel.reading ? sel.reading.situation : null } : null;
     },
-    extractMove: text => page.extractMove(text),
-    extractComment: text => page.extractComment(text),
+    extractMove: chessPrompt.extractMove,
+    extractComment: chessPrompt.extractComment,
     /** The legal move the text names, played on a copy of the position: { move (verbose), raw } or { move: null, raw }. */
     tryMove(game, raw) {
       if (!raw) return null;
-      const copy = new Chess(game.fen());
-      page.set(copy, players, { w: "", b: "" }, { w: -1, b: -1 });
-      return page.tryMove(raw) || null;
+      return chessPrompt.tryMove(new Chess(game.fen()), raw) || null;
     },
     checkComment: (comment, side, game) => (g.checkComment ? g.checkComment(comment, framework, side, game) : null)
   };
@@ -142,7 +117,7 @@ async function browserTurn(ctx) {
       comment: c || null, rawMove: raw, legal: !!mv, invalidReason, feedback });
     if (mv) { move = byUci.get(uciOf(mv)); break; }
     if (++invalid > retries) break;
-    feedback = truncated ? FEEDBACK.truncated : raw ? FEEDBACK.illegal(raw) : FEEDBACK.missing;
+    feedback = chessPrompt.feedbackFor(invalidReason, raw);
   }
   const lastAttempt = attempts[attempts.length - 1];
   const onFail = ctx.onFail || DEFAULTS.onFail;
@@ -209,4 +184,4 @@ function plyEvents(make, { ply, side, turn, moved, fenAfter, verdict, thinkingMs
   return out;
 }
 
-module.exports = { BROWSER_PROTOCOL, DEFAULTS, MAX_RETRIES, FEEDBACK, loadBrowserChess, pageSources, newTalk, hearTalk, browserTurn, plyEvents, uciOf };
+module.exports = { BROWSER_PROTOCOL, DEFAULTS, MAX_RETRIES, FEEDBACK, loadBrowserChess, newTalk, hearTalk, browserTurn, plyEvents, uciOf };
