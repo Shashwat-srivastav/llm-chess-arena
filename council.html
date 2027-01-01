@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Council transcript - S²WISH</title>
+<style>
+/* Values copied from the app's :root so the page also works as a local file. */
+:root{--bg:#f7f6f1;--panel:#fffefa;--ink:#111318;--muted:#555b63;--line:rgba(17,19,24,.22);--light:#eceae3;--dark:#c8c5bc;--accent:#24c5dc;--warn:#f28a32;--hl:rgba(36,197,220,.35);--accent-text:#06707f;--warn-text:#a14f0a;--rule:#8a877d}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 'Space Grotesk',system-ui,sans-serif}
+.mono,.meta,pre,summary,label,.tag{font-family:'JetBrains Mono',ui-monospace,Consolas,monospace}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:12px 3vw;border-bottom:1px solid var(--ink)}
+h1{margin:0;font-size:20px;text-transform:uppercase;letter-spacing:-.03em}
+h2{font-size:18px;margin:0 0 8px}
+h3{font-size:13px;margin:18px 0 8px;text-transform:uppercase;letter-spacing:.08em;border-bottom:1px solid var(--rule);font-family:'JetBrains Mono',ui-monospace,monospace}
+button,select,input{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--rule);border-radius:4px;min-height:36px;padding:4px 10px}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--accent-text);outline-offset:2px}
+.skip{position:absolute;left:-999px}.skip:focus{left:8px;top:8px;background:var(--panel);padding:8px;z-index:5}
+label{font-size:11px;text-transform:uppercase}
+.toolbar{display:flex;flex-wrap:wrap;gap:12px;align-items:end;padding:10px 3vw;border-bottom:1px solid var(--line)}
+.toolbar label{display:flex;flex-direction:column;gap:2px}
+.toolbar label.check{flex-direction:row;align-items:center;gap:6px;min-height:36px}
+.check input{min-height:0;width:18px;height:18px}
+#search{min-width:220px}
+#status{padding:4px 3vw;color:var(--muted);font-size:13px;min-height:1.5em}
+#status.error{color:var(--warn-text);font-weight:700}
+.layout{display:grid;grid-template-columns:230px minmax(0,1fr);gap:18px;padding:0 3vw 40px}
+@media (max-width:760px){.layout{grid-template-columns:minmax(0,1fr)}#plies{max-height:220px}}
+nav{position:sticky;top:8px;align-self:start}
+#plies{list-style:none;margin:0;padding:0;max-height:calc(100vh - 60px);overflow:auto}
+#plies button{width:100%;text-align:left;margin-bottom:4px}
+#plies button[aria-current="true"]{background:var(--ink);color:var(--panel)}
+.boards{display:flex;flex-wrap:wrap;gap:18px}
+figure{margin:0}
+figcaption{font-size:12px;color:var(--muted)}
+.board{display:grid;grid-template-columns:repeat(8,34px);grid-auto-rows:34px;border:1px solid var(--ink)}
+.board span{display:flex;align-items:center;justify-content:center;font:27px/1 'Segoe UI Symbol','Noto Sans Symbols2',serif;background:var(--panel);color:#000}
+.board span.dk{background:var(--dark)}
+.board span.mv{box-shadow:inset 0 0 0 3px var(--accent-text)}
+.verdict,.msg,.note-box{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:10px 12px}
+.verdict{margin:12px 0}
+.bar{display:grid;grid-template-columns:150px minmax(40px,1fr) 80px;gap:8px;align-items:center;font-size:12px}
+.bar i{display:block;height:10px;background:var(--dark);border-radius:2px}
+.bar.chosen i{background:var(--accent-text)}
+.bar.chosen{font-weight:700}
+.tag{display:inline-block;font-size:11px;border:1px solid var(--rule);border-radius:3px;padding:0 6px;margin:0 4px 4px 0}
+.tag.warn{color:var(--warn-text);border-color:var(--warn-text);font-weight:700}
+.msg{margin:0 0 10px;border-left:5px solid var(--ink);max-width:860px}
+.msg.black{background:var(--light)}
+.meta{font-size:11px;color:var(--muted)}
+.msg .who{font-weight:700}
+.text{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0}
+.private{border:2px dashed var(--warn-text);background:#fdf0e3;border-radius:6px;padding:6px 10px;margin:8px 0;font-style:italic}
+.private b{display:block;font:700 11px 'JetBrains Mono',ui-monospace,monospace;color:var(--warn-text);font-style:normal;text-transform:uppercase}
+summary{cursor:pointer;font-size:11px;text-transform:uppercase;min-height:28px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;background:var(--bg);border:1px solid var(--line);padding:8px;max-height:340px;overflow:auto}
+mark{background:var(--hl);color:inherit}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to discussion</a>
+<header>
+  <h1>Council transcript</h1>
+  <label>Open a local events JSON file <input type="file" id="file" accept=".json,.jsonl,application/json"></label>
+</header>
+<div class="toolbar" role="search">
+  <label>Search all messages<input type="search" id="search" autocomplete="off"></label>
+  <label>Agent<select id="agent"><option value="">All agents</option></select></label>
+  <label>Flag<select id="flag">
+    <option value="">All plies</option>
+    <option value="kingOverruledBetter">King overruled a better move</option>
+    <option value="followedBlunder">Followed a blunder</option>
+    <option value="objectionWasRight">Objection was right</option>
+    <option value="objection">Objection raised</option>
+    <option value="fallback">Fallback used</option>
+    <option value="capture">Capture</option>
+  </select></label>
+  <label class="check"><input type="checkbox" id="internal"> Show internal thoughts</label>
+</div>
+<div id="status" role="status" aria-live="polite">Load a run with ?run=&lt;id&gt; or open a local file.</div>
+<div class="layout">
+  <nav aria-label="Plies"><ul id="plies"></ul></nav>
+  <main id="main" tabindex="-1"></main>
+</div>
+<script id="model">
+"use strict";
+// Pure data functions (no DOM), so the tests can run them.
+(function (root) {
+  const ROUNDS = ["A", "B", "C", "D", "D-final"];
+  const ROUND_NAMES = { A: "Round A - proposals", B: "Round B - officers", C: "Round C - King decides", D: "Round D - acknowledgement", "D-final": "Final call after objection" };
+  const PIECES = { k: "king", q: "queen", r: "rook", b: "bishop", n: "knight", p: "pawn" };
+  const pieceName = p => PIECES[String(p || "").toLowerCase()] || String(p || "");
+  const roundRank = r => { const i = ROUNDS.indexOf(r); return i < 0 ? ROUNDS.length : i; };
+
+  function parseEvents(text) {
+    let data;
+    try { data = JSON.parse(text); }
+    catch (e) { data = text.split("\n").filter(l => l.trim()).map(l => JSON.parse(l)); }
+    const list = Array.isArray(data) ? data : data && data.events;
+    if (!Array.isArray(list)) throw new Error("Expected a JSON array of events, {events: [...]}, or JSON lines");
+    return list;
+  }
+
+  function buildModel(events) {
+    const plies = new Map(), agents = new Map(), games = [];
+    const plyOf = p => {
+      const key = (p.gameId || "") + "#" + p.ply;
+      if (!plies.has(key)) plies.set(key, { key, gameId: p.gameId || "", ply: p.ply, side: null, result: null, messages: [], retired: [], promoted: [] });
+      const x = plies.get(key);
+      if (p.side) x.side = p.side;
+      return x;
+    };
+    for (const e of events) {
+      const p = e.rawPayload || {};
+      if (e.eventType === "council_message") {
+        plyOf(p).messages.push(p);
+        if (p.agentId) agents.set(p.agentId, { agentId: p.agentId, personaName: p.personaName || "", piece: pieceName(p.piece) });
+      } else if (e.eventType === "council_ply") plyOf(p).result = p;
+      else if (e.eventType === "council_retire") plyOf(p).retired.push(p);
+      else if (e.eventType === "council_promote") plyOf(p).promoted.push(p);
+      else if (e.eventType === "game_start" || e.eventType === "game_end") games.push(Object.assign({ type: e.eventType }, p));
+    }
+    const list = [...plies.values()].sort((a, b) => a.gameId === b.gameId ? a.ply - b.ply : a.gameId < b.gameId ? -1 : 1);
+    // Array.prototype.sort is stable: log order is kept inside a round.
+    for (const x of list) x.messages.sort((a, b) => roundRank(a.round) - roundRank(b.round));
+    return { plies: list, agents: [...agents.values()].sort((a, b) => a.agentId < b.agentId ? -1 : 1), games };
+  }
+
+  function plyTags(ply) {
+    const r = ply.result || {}, flags = r.flags || {}, tags = [];
+    for (const k of ["kingOverruledBetter", "followedBlunder", "objectionWasRight"]) if (flags[k]) tags.push(k);
+    if (r.objection) tags.push("objection");
+    if (r.source === "fallback") tags.push("fallback");
+    if (ply.retired.length) tags.push("capture");
+    return tags;
+  }
+
+  function searchText(m, withInternal) {
+    const d = m.parsed || {};
+    return [m.agentId, m.personaName, pieceName(m.piece), m.square, m.title, d.public, d.move, d.recommend, d.decision,
+      m.rawReasoning, withInternal ? d.internal : null].filter(v => v != null).map(String).join("\n").toLowerCase();
+  }
+
+  function filterMessages(ply, { query = "", agent = "", internal = false } = {}) {
+    const q = query.trim().toLowerCase();
+    return ply.messages.filter(m => (!agent || m.agentId === agent) && (!q || searchText(m, internal).includes(q)));
+  }
+
+  function boardFromFen(fen) {
+    const rows = String(fen || "").split(" ")[0].split("/");
+    if (rows.length !== 8) return null;
+    const cells = [];
+    for (const row of rows) for (const c of row) {
+      if (/[1-8]/.test(c)) for (let i = 0; i < Number(c); i++) cells.push("");
+      else cells.push(c);
+    }
+    return cells.length === 64 ? cells : null;
+  }
+
+  root.CouncilModel = { ROUNDS, ROUND_NAMES, pieceName, parseEvents, buildModel, plyTags, searchText, filterMessages, boardFromFen };
+})(typeof window === "undefined" ? globalThis : window);
+</script>
+<script id="view">
+"use strict";
+(function () {
+  const C = window.CouncilModel;
+  const $ = id => document.getElementById(id);
+  const GLYPH = { K: "♔", Q: "♕", R: "♖", B: "♗", N: "♘", P: "♙", k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟" };
+  const TAGS = { kingOverruledBetter: "King overruled better", followedBlunder: "Followed blunder", objectionWasRight: "Objection was right", objection: "Objection", fallback: "Fallback", capture: "Capture" };
+  let model = C.buildModel([]), current = null;
+
+  // All text goes through createTextNode/textContent; model output is never parsed as HTML.
+  function el(tag, attrs, ...kids) {
+    const n = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) if (v != null && v !== false) n.setAttribute(k, v === true ? "" : v);
+    for (const kid of kids) if (kid != null && kid !== false) n.append(kid);
+    return n;
+  }
+  function marked(text, query) {
+    const s = String(text), q = query.trim().toLowerCase(), f = document.createDocumentFragment();
+    const low = s.toLowerCase();
+    if (!q || low.length !== s.length) { f.append(s); return f; }
+    let from = 0;
+    for (let i; (i = low.indexOf(q, from)) >= 0; from = i + q.length) f.append(s.slice(from, i), el("mark", null, s.slice(i, i + q.length)));
+    f.append(s.slice(from));
+    return f;
+  }
+  const state = () => ({ query: $("search").value, agent: $("agent").value, internal: $("internal").checked, flag: $("flag").value });
+  const status = (text, error) => { $("status").textContent = text; $("status").className = error ? "error" : ""; };
+  const plyName = p => "Ply " + p.ply + " " + (p.side === "w" || p.side === "white" ? "White" : p.side === "b" || p.side === "black" ? "Black" : p.side || "");
+  const isBlack = side => side === "b" || side === "black";
+  const visiblePlies = s => model.plies.filter(p => !s.flag || C.plyTags(p).includes(s.flag));
+
+  function fold(label, text, open) {
+    return el("details", { open }, el("summary", null, label), el("pre", { tabindex: "0" }, text));
+  }
+
+  function bubble(m, s) {
+    const d = m.parsed || {};
+    const box = el("article", { class: "msg" + (isBlack(m.side) ? " black" : ""), "data-agent": m.agentId });
+    box.append(el("div", null, el("span", { class: "who" }, marked(m.personaName || m.agentId, s.query)), " ",
+      el("span", { class: "meta" }, [C.pieceName(m.piece), m.square, (m.title || "") + " (rank " + m.rank + ")", m.agentId].filter(Boolean).join(" · "))));
+    const to = [].concat(m.recipients || []).join(", ");
+    box.append(el("div", { class: "meta" }, ["to " + (to || "?"), m.modelReported, m.latencyMs != null ? m.latencyMs + " ms" : null, m.finishReason].filter(Boolean).join(" · ")));
+    if (d.public != null) box.append(el("div", { class: "text" }, marked(d.public, s.query)));
+    for (const [k, label] of [["move", "Move"], ["recommend", "Recommends"], ["decision", "Decision"]])
+      if (d[k] != null) box.append(el("span", { class: "tag" + (d[k] === "OBJECT" ? " warn" : "") }, label + ": " + d[k]));
+    if (m.parseStatus && m.parseStatus !== "ok") box.append(el("span", { class: "tag warn" }, "Parse: " + m.parseStatus));
+    if (s.internal && d.internal != null) box.append(el("div", { class: "private" }, el("b", null, "private note (self-report)"), marked(d.internal, s.query)));
+    if (m.rawReasoning) box.append(fold("Provider reasoning", m.rawReasoning, !!s.query.trim() && String(m.rawReasoning).toLowerCase().includes(s.query.trim().toLowerCase())));
+    else box.append(el("div", { class: "meta" }, m.reasoningReturned ? "Provider reasoning flagged but not logged" : "No provider reasoning returned"));
+    // Raw replies and prompts contain private notes, so they follow the same toggle.
+    if (s.internal) {
+      if (m.firstRawReply) box.append(fold("Rejected first reply", m.firstRawReply));
+      if (m.rawReply != null) box.append(fold("Raw reply", m.rawReply));
+      if (m.system != null) box.append(fold("System prompt as sent", m.system));
+      if (m.user != null) box.append(fold("User prompt as sent", m.user));
+    }
+    return box;
+  }
+
+  function thread(messages, s) {
+    const out = document.createDocumentFragment();
+    let round = null;
+    for (const m of messages) {
+      if (m.round !== round) { round = m.round; out.append(el("h3", null, C.ROUND_NAMES[round] || "Round " + round)); }
+      out.append(bubble(m, s));
+    }
+    return out;
+  }
+
+  function board(fen, label, uci) {
+    const cells = C.boardFromFen(fen);
+    if (!cells) return null;
+    const marks = uci ? [uci.slice(0, 2), uci.slice(2, 4)] : [];
+    const grid = el("div", { class: "board", role: "img" });
+    const words = [];
+    cells.forEach((c, i) => {
+      const sq = "abcdefgh"[i % 8] + (8 - Math.floor(i / 8));
+      if (c) words.push((c === c.toUpperCase() ? "white " : "black ") + C.pieceName(c) + " " + sq);
+      grid.append(el("span", { class: [(i + Math.floor(i / 8)) % 2 ? "dk" : "", marks.includes(sq) ? "mv" : ""].join(" ").trim(), "aria-hidden": "true" }, c ? GLYPH[c] + "︎" : ""));
+    });
+    grid.setAttribute("aria-label", label + ": " + words.join(", "));
+    return el("figure", null, el("figcaption", null, label), grid);
+  }
+
+  function verdict(r) {
+    const box = el("section", { class: "verdict", "aria-label": "Engine verdict" }), e = r.engine;
+    box.append(el("h2", null, "Engine verdict"));
+    if (!e) { box.append("No engine verdict logged."); return box; }
+    const rows = [{ name: "Engine best " + e.bestUci, cp: e.bestCp }, { name: "Played " + r.moveUci, cp: e.chosenCp, chosen: true },
+      ...(e.proposals || []).map(p => ({ name: p.agentId + " " + p.uci, cp: p.cp }))];
+    const values = rows.map(x => x.cp).filter(Number.isFinite), lo = Math.min(...values), hi = Math.max(...values);
+    for (const x of rows) {
+      const bar = el("i", { "aria-hidden": "true" });
+      bar.style.width = Number.isFinite(x.cp) ? (hi === lo ? 100 : 8 + 92 * (x.cp - lo) / (hi - lo)) + "%" : "0";
+      box.append(el("div", { class: "bar" + (x.chosen ? " chosen" : "") }, el("span", null, x.name), el("span", null, bar), el("span", null, Number.isFinite(x.cp) ? x.cp + " cp" : "n/a")));
+    }
+    box.append(el("div", { class: "meta" }, "Centipawn loss of the move played: " + (e.cpLoss == null ? "n/a" : e.cpLoss)));
+    return box;
+  }
+
+  function plyView(p, s) {
+    const out = document.createDocumentFragment(), r = p.result;
+    out.append(el("h2", null, plyName(p) + (r ? ": " + (r.moveSan || r.moveUci) : " (no result logged)")));
+    const tags = C.plyTags(p);
+    if (tags.length) out.append(el("div", null, ...tags.map(t => el("span", { class: "tag warn" }, TAGS[t]))));
+    if (r) {
+      out.append(el("div", { class: "meta" }, ["source: " + r.source, r.orderedAgentId ? "ordered: " + r.orderedAgentId : null,
+        r.fallbackReason ? "fallback reason: " + r.fallbackReason : null].filter(Boolean).join(" · ")));
+      if (r.objection) out.append(el("div", { class: "meta" }, "objection: " + (typeof r.objection === "string" ? r.objection : Object.entries(r.objection).map(([k, v]) => k + " " + v).join(", "))));
+    }
+    for (const x of p.retired) out.append(el("div", { class: "note-box" }, x.agentId + " was captured by " + x.capturedBy + " and retired."));
+    for (const x of p.promoted) out.append(el("div", { class: "note-box" }, x.agentId + " was promoted to " + C.pieceName(x.to) + "."));
+    if (r) {
+      out.append(el("div", { class: "boards" }, board(r.fenBefore, "Before", r.moveUci), board(r.fenAfter, "After " + (r.moveSan || r.moveUci), r.moveUci)));
+      out.append(verdict(r));
+    }
+    out.append(thread(p.messages, s));
+    if (!p.messages.length) out.append(el("p", null, "No council messages for this ply (single-model side)."));
+    return out;
+  }
+
+  function render() {
+    const s = state(), main = $("main"), list = $("plies"), shown = visiblePlies(s);
+    const searching = !!(s.query.trim() || s.agent);
+    if (!shown.some(p => p.key === current)) current = shown.length ? shown[0].key : null;
+    const matches = new Map(shown.map(p => [p.key, searching ? C.filterMessages(p, s) : []]));
+    const hadFocus = list.contains(document.activeElement);
+    list.replaceChildren(...shown.map(p => {
+      const r = p.result, tags = C.plyTags(p);
+      const b = el("button", { type: "button", "data-key": p.key, "aria-current": !searching && p.key === current ? "true" : false },
+        plyName(p) + (r ? " " + (r.moveSan || r.moveUci) : "") + (searching ? " (" + matches.get(p.key).length + ")" : ""),
+        tags.length ? el("div", { class: "meta", style: "color:inherit" }, tags.map(t => TAGS[t]).join(", ")) : null);
+      b.addEventListener("click", () => { current = p.key; $("search").value = ""; $("agent").value = ""; render(); });
+      return el("li", null, b);
+    }));
+    if (hadFocus) (list.querySelector('[aria-current="true"]') || list.querySelector("button"))?.focus();
+    main.replaceChildren();
+    if (!model.plies.length) return;
+    if (searching) {
+      const total = [...matches.values()].reduce((n, x) => n + x.length, 0);
+      main.append(el("h2", null, total + " matching message" + (total === 1 ? "" : "s") + " across all plies"));
+      for (const p of shown) if (matches.get(p.key).length) main.append(el("h2", null, plyName(p)), thread(matches.get(p.key), s));
+    } else if (current) main.append(plyView(shown.find(p => p.key === current), s));
+    else main.append(el("p", null, "No plies match this filter."));
+  }
+
+  function show(events, source) {
+    model = C.buildModel(events);
+    current = null;
+    const agent = $("agent");
+    agent.replaceChildren(el("option", { value: "" }, "All agents"), ...model.agents.map(a => el("option", { value: a.agentId }, a.agentId + " - " + a.personaName)));
+    const end = model.games.filter(g => g.type === "game_end").pop();
+    status(source + ": " + events.length + " events, " + model.plies.length + " plies" + (end ? ". Result " + end.result + " (" + end.reason + ")" : ""));
+    render();
+  }
+
+  async function loadRun(run) {
+    const json = async (url, init) => {
+      const r = await fetch(url, init);
+      if (!r.ok) throw new Error("HTTP " + r.status + " for " + url);
+      return r.json();
+    };
+    status("Loading run " + run + "...");
+    const headers = { "x-arena-token": (await json("/api/session")).token };
+    const all = [], limit = 5000;
+    for (let after = 0; ;) {
+      const page = await json("/api/runs/" + encodeURIComponent(run) + "/events?after=" + after + "&limit=" + limit, { headers });
+      for (const e of page) all.push(e);
+      if (page.length < limit) break;
+      after = page[page.length - 1]._seq;
+    }
+    show(all, "Run " + run);
+  }
+
+  $("file").addEventListener("change", async ev => {
+    const file = ev.target.files[0];
+    if (!file) return;
+    try { show(C.parseEvents(await file.text()), file.name); }
+    catch (e) { status("Could not read " + file.name + ": " + e.message, true); }
+  });
+  for (const id of ["search", "agent", "flag", "internal"]) $(id).addEventListener(id === "search" ? "input" : "change", render);
+  $("plies").addEventListener("keydown", ev => {
+    const step = ev.key === "ArrowDown" ? 1 : ev.key === "ArrowUp" ? -1 : 0;
+    if (!step) return;
+    const buttons = [...$("plies").querySelectorAll("button")], next = buttons[buttons.indexOf(document.activeElement) + step];
+    if (next) { ev.preventDefault(); next.focus(); next.click(); }
+  });
+
+  const run = new URLSearchParams(location.search).get("run");
+  if (run) loadRun(run).catch(e => status("Could not load run: " + e.message, true));
+})();
+</script>
+</body>
+</html>
