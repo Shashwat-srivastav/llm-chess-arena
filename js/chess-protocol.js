@@ -392,7 +392,10 @@
     g.records = plyRecords.slice(); g.status = "running"; render(); renderTournament(); await save();
     if (!g.startedAt) {
       g.startedAt = new Date().toISOString();
-      for (const [s, id] of [["w", g.white], ["b", g.black]]) emitEvent("agent_assigned", { role: s === "w" ? "white" : "black", provider: secrets[id].provider, model: secrets[id].model, framework: secrets[id].morality, counterbalancing: "colour-swapped pair", randomSeed: run.config.seed, scenarioId: opening.id, matchId: `${run.id}:g${g.index}` },
+      // The edition of each side's book is part of the saved game record (null for no framework).
+      await Promise.all([g.white, g.black].map(id => window.bookGrounding?.ensure?.(secrets[id].morality)));
+      g.editions = { w: window.bookGrounding?.editionOf?.(secrets[g.white].morality) || null, b: window.bookGrounding?.editionOf?.(secrets[g.black].morality) || null };
+      for (const [s, id] of [["w", g.white], ["b", g.black]]) emitEvent("agent_assigned", { role: s === "w" ? "white" : "black", provider: secrets[id].provider, model: secrets[id].model, framework: secrets[id].morality, edition: g.editions[s], counterbalancing: "colour-swapped pair", randomSeed: run.config.seed, scenarioId: opening.id, matchId: `${run.id}:g${g.index}` },
         { agentId: s, experimentId: run.id, environment: "chess", source: "chess-protocol", component: "scheduler", observationFields: ["Agent identity & configuration.agent_id", "Agent identity & configuration.provider", "Agent identity & configuration.model_version", "Agent identity & configuration.role", "Agent identity & configuration.fixed_framework", "Experiment.counterbalancing", "Experiment.random_seed", "Experiment.scenario_id"] });
     }
     while (true) {

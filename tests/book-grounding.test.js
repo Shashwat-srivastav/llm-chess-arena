@@ -208,3 +208,16 @@ test("no invented moral or social measures are recorded", () => {
   const code = ["index.html", "js/observatory.js"].map(f => fs.readFileSync(path.join(__dirname, "..", f), "utf8")).join("\n");
   assert.doesNotMatch(code, /harmAvoidance|agencyRespect|cooperationSignal|strategicPressure|harmToRecipient:|benefitToRecipient:|evaluationConfidence|availableResources:/);
 });
+
+test("edition: every run record can say which text a book arm was given", () => {
+  const e = G.editionOf("fixture-book");
+  assert.equal(e.book, "fixture-book"); assert.equal(e.translator, "A. Translator"); assert.equal(e.year, 1900); assert.equal(e.source, "test");
+  assert.equal(e.passages, 5); assert.match(e.textFingerprint, /^fnv1a32:[0-9a-f]{8}$/); assert.equal(e.treatment, "book_persona");
+  const p = G.editionOf("passages-only:fixture-book");
+  assert.equal(p.textFingerprint, e.textFingerprint, "same text, same fingerprint"); assert.equal(p.treatment, "passages_only");
+  assert.equal(G.editionOf("none"), null);
+  // Any change to a passage changes the fingerprint.
+  window.BOOK_CORPUS["fixture-edit"] = { ...window.BOOK_CORPUS["fixture-book"], id: "fixture-edit",
+    passages: window.BOOK_CORPUS["fixture-book"].passages.map((x, i) => i ? x : { ...x, text: x.text + "!" }) };
+  assert.notEqual(G.editionOf("fixture-edit").textFingerprint, e.textFingerprint);
+});

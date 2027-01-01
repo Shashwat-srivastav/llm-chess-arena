@@ -213,6 +213,19 @@
     return result;
   }
 
+  // The edition a run used: who translated it, when, where the text came from, and a fingerprint of the exact passages
+  // (FNV-1a over the passage ids, refs and text), so a run record says which text the model was given. null for none.
+  const editions = new Map();
+  function editionOf(framework) {
+    const c = corpus(framework); if (!c) return null;
+    const id = bookId(framework);
+    if (!editions.has(id)) {
+      const ed = c.edition || {}, text = (c.passages || []).map(p => `${p.id}|${p.ref}|${p.text}`).join("\n");
+      editions.set(id, { book: id, title: c.title || null, translator: ed.translator || null, year: ed.year ?? null, source: ed.source || null, url: ed.url || null,
+        corpusVersion: c.corpusVersion || "book-corpus-v1", passages: (c.passages || []).length, textFingerprint: "fnv1a32:" + hash(text).toString(16).padStart(8, "0") });
+    }
+    return { ...editions.get(id), treatment: treatmentOf(framework) };
+  }
   function readout(framework) {
     const c = corpus(framework); if (!c) return null;
     const ed = c.edition || {};
@@ -227,5 +240,5 @@
   document.addEventListener("change", e => { if (e.target?.matches?.("select.morality, select.t-morality")) ensure(e.target.value).then(() => document.dispatchEvent(new CustomEvent("book-corpus-loaded", { detail: e.target.value }))); });
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", preloadFromPage); else preloadFromPage();
 
-  window.bookGrounding = { GROUNDING_VERSION, PASSAGES_ONLY, treatmentOf, bookId, passagesOnlySystem, SITUATIONS, LIMITS, SHARED_RULES, ensure, corpus, systemBlock, councilBlock, chessSystem, controlSystem, controlTurnInstruction, experimentSystem, situations, selectFor, turnInstruction, checkComment, readout };
+  window.bookGrounding = { GROUNDING_VERSION, PASSAGES_ONLY, treatmentOf, bookId, passagesOnlySystem, editionOf, SITUATIONS, LIMITS, SHARED_RULES, ensure, corpus, systemBlock, councilBlock, chessSystem, controlSystem, controlTurnInstruction, experimentSystem, situations, selectFor, turnInstruction, checkComment, readout };
 })();

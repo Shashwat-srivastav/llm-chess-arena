@@ -190,7 +190,7 @@ async function main(argv, deps = {}) {
   const config = { protocolVersion: C.PROTOCOL, seed: o.seed, personaHash: hash, white: o.white, black: o.black, whiteModel: o.whiteModel,
     blackModel: o.blackModel, speakers: o.speakers, depth: o.depth, opening: o.opening,
     whiteFramework: o.whiteFramework, blackFramework: o.blackFramework };
-  const bookInfo = b => ({ framework: b.framework, title: b.title, groundingVersion: b.groundingVersion, corpusVersion: b.corpusVersion, blockSha256: b.blockSha256 });
+  const bookInfo = b => ({ framework: b.framework, title: b.title, groundingVersion: b.groundingVersion, corpusVersion: b.corpusVersion, blockSha256: b.blockSha256, edition: b.edition || null });
   const existing = await client.request("GET", route);
   const before = existing.ok ? existing.body.council : null;
   if (before) for (const name of Object.keys(config))

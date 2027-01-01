@@ -87,6 +87,8 @@ const { createServer } = require("../server/server");
     check(!/YOU ARE|King James|Bible|HOW YOU SPEAK/.test(sysText) && /RULES YOU KEEP/.test(sysText), "passages-only system prompt has no speaker, voice or book name");
     check(/PASSAGES FOR THIS TURN/.test(userText) && /\[[^\]]+\] "/.test(userText) && !/HOW YOUR BOOK READS/.test(userText), "passages-only turn carries verbatim passages and no book reading");
     check(po.supplied?.treatment === "passages_only" && po.supplied?.book === "bible", "the passages event records the treatment and the book");
+    const ed = await page.evaluate(() => window.bookGrounding.editionOf("passages-only:bible"));
+    check(ed && /King James/.test(ed.translator) && ed.year === 1611 && /^fnv1a32:/.test(ed.textFingerprint), "the edition (translator, year, source, text fingerprint) is available for the run record");
 
     check(errors.length === 0, "no page errors: " + errors.join(" | "));
   } finally {

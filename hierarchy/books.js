@@ -25,7 +25,7 @@ function loadCouncilBook(id) {
   const g = window.bookGrounding, book = window.BOOK_CORPUS[id], block = g.councilBlock(id);
   if (!block) throw new Error(`The book for "${id}" could not be loaded`);
   return { framework: id, title: book.title, block, groundingVersion: g.GROUNDING_VERSION, corpusVersion: book.corpusVersion || "book-corpus-v1",
-    blockSha256: crypto.createHash("sha256").update(block).digest("hex") };
+    blockSha256: crypto.createHash("sha256").update(block).digest("hex"), edition: g.editionOf(id) };
 }
 
 module.exports = { frameworkIds, loadCouncilBook };

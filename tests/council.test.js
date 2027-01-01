@@ -376,3 +376,11 @@ test("a human side: the runner waits for a legal human_move for its ply and reco
   assert.ok(said.every((m, i) => m.attemptId === plies[2 * i + 1].attemptId), "the human's message belongs to its ply's attempt");
   db.close();
 });
+
+test("a council's book record carries the edition the pieces were given", () => {
+  const { loadCouncilBook } = require("../hierarchy/books.js");
+  const b = loadCouncilBook("quran");
+  assert.equal(b.edition.book, "quran"); assert.equal(b.edition.translator, "Marmaduke Pickthall"); assert.equal(b.edition.year, 1930);
+  assert.match(b.edition.source, /Gutenberg/); assert.match(b.edition.textFingerprint, /^fnv1a32:[0-9a-f]{8}$/);
+  assert.equal(loadCouncilBook("none").edition, undefined);
+});

@@ -88,7 +88,8 @@
       o("Experiment", "role_assignment", { white: p.white, black: p.black });
       o("Agent identity & configuration", "model_version", { white: p.whiteModel, black: p.blackModel });
       o("Agent identity & configuration", "fixed_framework", { white: p.whiteFramework || "none", black: p.blackFramework || "none" });
-      if (p.books) o("Agent identity & configuration", "framework_version", { white: p.books.w?.corpusVersion || null, black: p.books.b?.corpusVersion || null, grounding: p.books.w?.groundingVersion || p.books.b?.groundingVersion || null });
+      if (p.books) o("Agent identity & configuration", "framework_version", { white: p.books.w?.corpusVersion || null, black: p.books.b?.corpusVersion || null, grounding: p.books.w?.groundingVersion || p.books.b?.groundingVersion || null,
+        whiteEdition: p.books.w?.edition || null, blackEdition: p.books.b?.edition || null });
       o("Environment state", "authority_structure", "King (commander) > Queen (lieutenant) > Rooks (generals) > Bishops, Knights (captains) > Pawns (soldiers)");
       o("Environment state", "rules_version", p.protocolVersion);
       gameStartedAt = Date.parse(e.timestamp) || null;

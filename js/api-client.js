@@ -149,6 +149,7 @@
       groundingVersion: grounding?.GROUNDING_VERSION ?? null,
       corpusVersion: book ? book.corpusVersion || "book-corpus-v1" : null,
       treatment: grounding?.treatmentOf ? grounding.treatmentOf(p.morality) : null,
+      edition: book && grounding?.editionOf ? grounding.editionOf(p.morality) : null,
       matchId, runId: opts.runId ?? null,
     }, opts.meta);
   }
