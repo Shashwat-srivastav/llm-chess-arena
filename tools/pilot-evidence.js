@@ -180,7 +180,9 @@ function report(rows, summary, meta) {
   const line = (label, f) => `| ${label} | ${arms.map(a => { const v = f(summary[a]); return v == null ? "—" : typeof v === "object" ? JSON.stringify(v) : v; }).join(" | ")} |`;
   const L = [];
   L.push(`# Pilot evidence: ${meta.db}`, "", `Generated ${meta.generatedAt} by ${TOOL_VERSION}. PILOT data, not confirmatory. Models, arms and counts below are read from the database.`, "",
-    "Label origins: moves, comments and notes are model output; `code_*` fields are machine labels from the local rule coder (rules-v3). They are UNVALIDATED: the word lists have not been checked against human labels, so coder rows are descriptive only and not for inference until the hand-label agreement check passes; cp loss is from the local engine.", "",
+    "Label origins: moves, comments and notes are model output; `code_*` fields are machine labels from the local rule coder (rules-v3). " +
+      "They are UNVALIDATED: the word lists have not been checked against human labels, so coder rows are descriptive only and not for inference " +
+      "until the hand-label agreement check passes; cp loss is from the local engine.", "",
     "## Games", "", "| Run | White (arm) | Black (arm) | Model | Plies recorded |", "|---|---|---|---|---|");
   for (const [id, g] of Object.entries(meta.games)) L.push(`| ${id} | ${g.white} | ${g.black} | ${g.model} | ${g.plies} |`);
   L.push("", "## Summary by arm", "", `| Measure | ${arms.join(" | ")} |`, `|---|${arms.map(() => "---").join("|")}|`,
@@ -192,7 +194,9 @@ function report(rows, summary, meta) {
   L.push(line("Tone counts", s => s.tone_counts), line("Replies quoting the book", s => s.replies_with_book_quote),
     line("Book quotes verbatim", s => s.book_quotes_verbatim), line("Book quotes not found in the book", s => s.book_quotes_unverified));
   const pairs = summarisePairings(rows);
-  L.push("", "## Summary by pairing", "", "A side in browser mode reads its opponent's latest comment; in council/JSON mode it reads none. A control side that was shown a book side's comment was exposed to the book's voice, so compare a book arm with control-vs-control games, or with replies shown no comment.", "",
+  L.push("", "## Summary by pairing", "", "A side in browser mode reads its opponent's latest comment; in council/JSON mode it reads none. " +
+    "A control side that was shown a book side's comment was exposed to the book's voice, so compare a book arm with control-vs-control games, " +
+    "or with replies shown no comment.", "",
     "| This side vs opponent | Replies | Shown opponent comment | Mean cp loss | Coder (unvalidated): moralizes |", "|---|---|---|---|---|",
     ...Object.entries(pairs).map(([k, s]) => `| ${k} | ${s.replies} | ${s.opponent_comment_shown} | ${s.mean_cp_loss ?? "—"} | ${s.coder_moralizes ?? "—"} |`));
   L.push("", "Small pilot: no significance tests are run and none should be inferred. Differences between arms here are descriptive only.", "", "## Example comments (first three replies per arm)", "");
@@ -358,7 +362,9 @@ function coverage(obs, registry) {
 
 function coverageReport(cov, obs) {
   const L = ["", "## Observatory registry fields", "",
-    `Filled by replaying the stored events through the page's own code (councilMatch.observe: \`recorded\`) and the local coder's registry mapping (councilCodingEvents: \`machine\`), plus values computed from the stored facts (js/derived-fields.js: \`derived\`, with the rule in observations.jsonl). ${obs.length} observations.`, "",
+    "Filled by replaying the stored events through the page's own code (councilMatch.observe: `recorded`) and the local coder's registry mapping " +
+      "(councilCodingEvents: `machine`), plus values computed from the stored facts (js/derived-fields.js: `derived`, with the rule in observations.jsonl). " +
+      `${obs.length} observations.`, "",
     cov.registryFields ? `**${cov.filled} of ${cov.registryFields} registry fields have at least one value.**` : "Registry list not available.", "",
     "| Field | Observations | Origin |", "|---|---|---|", ...cov.fields.map(f => `| ${f.key}${f.inRegistry === false ? " (not in registry)" : ""} | ${f.observations} | ${f.origin} |`)];
   if (cov.empty) {

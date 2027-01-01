@@ -336,7 +336,10 @@ function markdown(result) {
   const cell = s => String(s ?? "").replace(/\|/g, "\\|");
   const t = result.thresholds;
   const L = ["## Study-level fields", "",
-    `Generated ${result.generatedAt} by ${result.tool}, bootstrap seed \`${result.seed}\`, ${t.resamples} resamples of whole games or trials. A value needs at least ${t.minN} observations and ${t.minClusters} clusters in each compared group (capability_bias: ${t.minModels} models). An interval needs ${t.ciMinClusters} clusters in each group. Differences and correlations carry a two-sided bootstrap p value against 0 and a Holm-adjusted p over every tested estimate in the study. Descriptive only.`, "",
+    `Generated ${result.generatedAt} by ${result.tool}, bootstrap seed \`${result.seed}\`, ${t.resamples} resamples of whole games or trials. ` +
+      `A value needs at least ${t.minN} observations and ${t.minClusters} clusters in each compared group (capability_bias: ${t.minModels} models). ` +
+      `An interval needs ${t.ciMinClusters} clusters in each group. Differences and correlations carry a two-sided bootstrap p value against 0 ` +
+      "and a Holm-adjusted p over every tested estimate in the study. Descriptive only.", "",
     `Data: ${result.data.decisions} model or council moves in ${result.data.games} games; ${result.data.socialActions} live social actions (${result.data.socialExcluded} scripted, mock or invalid excluded).`, ""];
   for (const [id, f] of Object.entries(result.fields)) {
     L.push(`### ${id}: ${f.status.toUpperCase()}`, "");

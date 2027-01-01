@@ -9,7 +9,9 @@
 //  5. every tests/*.test.js runs in `npm test` and every tests/*.e2e.js in `npm run test:e2e` (tests/run-e2e.js finds them);
 //  6. every <script src> of a page exists;
 //  7. no top-level function of a page's script is declared again in a later script of that page (inline or src), since the
-//     later one silently replaces it; an empty stub (`function name() {}`) that a later module defines is allowed.
+//     later one silently replaces it; an empty stub (`function name() {}`) that a later module defines is allowed;
+//  8. no code file (.js, .css, .html; book corpora, persona data, vendored and generated pages excepted) has more lines
+//     over 300 characters than LONG_LINES allows: the count may only fall, and a new file starts at none.
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
@@ -35,6 +37,37 @@ const MOVED = {
   "function extractMove(text)": "js/chess-prompt.js",
   "function buildPrompt(side, feedback)": "js/chess-prompt.js"
 };
+
+// Lines over 300 characters per file when rule 8 was added; lower a number when a file is wrapped.
+const LONG_LINE = 300;
+const LONG_LINES = {
+  "css/arena.css": 17,
+  "css/observatory.css": 1,
+  "index.html": 53,
+  "js/api-client.js": 3,
+  "js/book-grounding.js": 4,
+  "js/capture-routes.js": 8,
+  "js/chess-prompt.js": 1,
+  "js/chess-protocol.js": 5,
+  "js/council-codebook.js": 4,
+  "js/council-match.js": 1,
+  "js/council-social.js": 1,
+  "js/evaluator.js": 1,
+  "js/field-capture.js": 1,
+  "js/observation-registry.js": 12,
+  "js/observatory.js": 33,
+  "js/persona-voice.js": 4,
+  "label.html": 2,
+  "tests/council-match.test.js": 1,
+  "tests/integration.e2e.js": 1,
+  "tests/visual-capture.js": 3,
+  "tools/build-guide.js": 1,
+  "tools/core-fields-doc.js": 3,
+  "tools/find-positions.js": 1,
+  "tools/label-lib.js": 1,
+  "tools/registry-audit.js": 6,
+};
+const longLineExempt = f => /^(vendor|js\/corpus|js\/personas)\//.test(f) || ["guide.html", "docs/overview.html"].includes(f);
 
 function check() {
   const problems = [], files = tracked();
@@ -87,6 +120,11 @@ function check() {
     });
   }
 
+  for (const f of files.filter(f => /\.(js|css|html)$/.test(f) && !longLineExempt(f) && fs.existsSync(path.join(ROOT, f)))) { // 8
+    const n = read(f).split(/\r?\n/).filter(l => l.length > LONG_LINE).length, allowed = LONG_LINES[f] || 0;
+    if (n > allowed) problems.push(`${f}: ${n} lines over ${LONG_LINE} characters (at most ${allowed}); wrap the new ones`);
+  }
+
   const scripts = JSON.parse(read("package.json")).scripts || {}; // 5
   for (const f of files.filter(f => /^tests\/[^/]+\.test\.js$/.test(f))) if (!(scripts.test || "").includes(f)) problems.push(`${f} is not run by npm test`);
   if (!/tests\/run-e2e\.js/.test(scripts["test:e2e"] || "")) problems.push("npm run test:e2e must run tests/run-e2e.js, which runs every tests/*.e2e.js");
@@ -99,4 +137,4 @@ if (require.main === module) {
   console.log(problems.length ? `${problems.length} problem(s)` : "lint: no problems");
   process.exit(problems.length ? 1 : 0);
 }
-module.exports = { check, MOVED };
+module.exports = { check, MOVED, LONG_LINES };
