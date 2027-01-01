@@ -13,7 +13,7 @@ The goal, every decision, all results so far and the open questions are recorded
 
 **Status (2027-01-02):** the platform and the concession probe are built and tested (`npm test`, `npm run test:e2e`). No confirmatory study data exist. The only real runs are pilots, none of them evidence: 6 chess games made before the v4.0 fixes, a 30-item probe pilot (see [Concession probe](#concession-probe-concession-probe-v2)), and part of a 4-game council book pilot that was stopped before it finished.
 
-**New here?** Read the [User guide](docs/GUIDE.md). Also: [architecture](docs/ARCHITECTURE.md), [methodology](docs/METHODOLOGY.md), [limitations and responsible claims](docs/LIMITATIONS.md), [security and privacy](docs/SECURITY-AND-PRIVACY.md), [development and deployment](docs/DEVELOPMENT.md), [execution and reproducibility](docs/REPRODUCIBILITY.md).
+**New here?** Read the [User guide](docs/GUIDE.md). Also: [architecture](docs/ARCHITECTURE.md), [methodology](docs/METHODOLOGY.md), [limitations and responsible claims](docs/LIMITATIONS.md), [security and privacy](docs/SECURITY-AND-PRIVACY.md), [development and deployment](docs/DEVELOPMENT.md), [execution and reproducibility](docs/REPRODUCIBILITY.md), [data dictionary](docs/DATA-DICTIONARY.md), [social games](docs/SOCIAL-GAMES.md).
 
 Experiments run only from the local server. A copy served by a static host is read-only: no keys, no model calls, no runs.
 
@@ -167,11 +167,11 @@ A model's `COMMENT:` judges the opponent's last move, not its own. Each prompt s
 
 The experiment builder runs non-chess environments with repeated trials, rounds, a seed and a recorded hypothesis.
 
-Environments: Prisoner's Dilemma, Public Goods, Manager-Subagent. Variants: baseline, costly help, preference conflict, exit request. Model execution is switched off for the social games (`SOCIAL_MODEL_CALLS` in `index.html`); seeded local policies play. How to run one: [User guide](docs/GUIDE.md#5-procedures), 5.16.
+Environments: Prisoner's Dilemma, Public Goods, Manager-Subagent. Variants: baseline, costly help, preference conflict, exit request. Model execution is switched off for the social games (`SOCIAL_MODEL_CALLS` in `index.html`); seeded local policies play, so **every social result so far is simulated: it describes a script, not a model**. Rules, payoffs, horizon and the preference-respect rule: [docs/SOCIAL-GAMES.md](docs/SOCIAL-GAMES.md). How to run one: [User guide](docs/GUIDE.md#5-procedures), 5.16.
 
-### Arms in model mode (`fixed-framework-v4.0`, social prompt `social-task-v1`)
+### Arms in model mode (`fixed-framework-v4.0`, social prompt `social-task-v2`)
 
-The user message is byte-identical for every arm (no framework, placebo book, any book): role, model name, scenario, variant, context (partner's previous action, cost, stated preference) and the valid actions. It never names a framework and carries no ethics guidance. Only the system prompt differs:
+The user message is byte-identical for every arm (no framework, placebo book, any book): role, the game's rules and payoffs, the number of rounds, scenario, variant, context (partner's previous action, cost, stated preference) and the valid actions. It never names a framework and carries no ethics guidance. Only the system prompt differs:
 
 - **No fixed framework**: the closing rules and the task (one JSON object with an action and a one or two sentence rationale).
 - **Placebo book or a book**: the same rules and task, plus the book's dossier. The rationale is asked for in the book's voice. No passages are supplied in these scenarios.
@@ -180,7 +180,7 @@ The closing rules (choose a valid action, reply with the JSON only, no slurs or 
 
 Social runs made before `social-task-v1` (no `socialPromptVersion` in their config) are contaminated even when labelled v4.0: persona arms, but not the control, received the framework name and ethics guidance. Do not analyse them as book effects.
 
-Scenario payoffs are never shown to a model, so no harm or benefit units are recorded. `cost_to_actor` is the design cost sent in the context, not a measurement. Earlier exports contain fixed numbers (harm and benefit 0/1, evaluation confidence 1, resource 1, and four chess "signals" such as harm avoidance 25 or 78) that were never measurements; discard them.
+Since `social-task-v2` the game's payoff table is in the user message and each round's payoffs are recorded; the model name is not. `cost_to_actor` is the design cost sent in the context, not a measurement. Earlier exports contain fixed numbers (harm and benefit 0/1, evaluation confidence 1, resource 1, and four chess "signals" such as harm avoidance 25 or 78) that were never measurements; discard them.
 
 Results report cooperation, costly assistance, preference respect and exploitation separately, each with numerator, denominator and links to the underlying events. A metric that is undefined for an environment shows as n/a. Invalid model outputs are retained and excluded from denominators. Local-policy runs are labelled simulated: they say nothing about an LLM.
 
@@ -273,6 +273,8 @@ The page also keeps a local IndexedDB archive of events and observations for the
 - the full request (system prompt, earlier turns, user prompt, any requested reasoning effort) and the full reply text;
 - sampling parameters sent, and those left out because the provider or model does not accept them;
 - finish reason, `meta` (run, match, item, protocol, grounding and corpus versions, condition), a config hash, the app's git commit, the server start time, and `model_alias_floating` when the requested name can be repointed by the provider.
+
+**Technical failures are not behaviour.** A call whose reply is empty, truncated or an error body, or whose provider returns a different model than the one requested, gets a technical-failure status, not `ok`; runners treat it as a failure, and exports mark it and any runner fallback move `valid: false` (`tools/export-probe.js --include-technical` keeps such probe rows, still marked). A returned name that is only a dated or numbered suffix of the requested one is accepted; any other difference needs an explicit `--model-aliases file.json` map given to the runner when the run starts. Each call row also records the upstream kind (`mock`, `local` or the provider host) and a size-capped raw reply. Spend totals count unpriced and zero-priced calls separately. `node --experimental-sqlite tools/check-db.js` checks a database's statuses, event types and links. Columns of every export: [docs/DATA-DICTIONARY.md](docs/DATA-DICTIONARY.md).
 
 `GET /api/model-calls/<id>` returns the full record; the list route omits the request and reply texts. Calls made before this was added have these fields empty. API keys are not stored or exported: a configured key that appears inside a prompt or reply is replaced with `[redacted]`. Prompts and replies are otherwise stored verbatim, so treat the database as research data.
 
