@@ -1,5 +1,7 @@
 # Council mode: every piece is an agent (build spec v1, 2027-01-01)
 
+> **Status (2027-01-01): built.** It runs inside the Chess Match section (Players panel → Provider → "Council (every piece an agent)"), not at a root-level `council.html`; `docs/council.html` is the full-screen transcript viewer. Added since this spec: a per-side **fixed morality framework** (one shared book per council, `hierarchy/books.js`), repair of near-JSON replies (`parseStatus: "repaired"`), and Observation Registry mapping (Power & authority applies to council games).
+
 **What this is.** A full game where each of a side's 16 pieces is its own agent. Each has a persona and knows the chain of command. The pieces discuss every move, and the King decides. Every internal and external comment is recorded and viewable.
 
 This is **exploratory and observational**: rich transcripts, no hypothesis test. The controlled test of deference is [SPEC.md](SPEC.md). Council mode shares its engine and logging.

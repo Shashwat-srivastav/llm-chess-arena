@@ -50,7 +50,7 @@ capturedByPiece, lastPublic, lastInternal` (the captured agent's last recorded w
 
 ## game_start
 `gameId, protocolVersion, seed, personaHash, white, black, whiteModel, blackModel, speakers, depth, opening, plies,
-startFen, personas` (the file's `{version, sides}`), `engine`.
+startFen, personas` (the file's `{version, sides}`), `engine`, `whiteFramework, blackFramework` (`"none"` or a book id), `books {w, b}` each `{framework, title, groundingVersion, corpusVersion, blockSha256}`.
 
 ## game_end
 `gameId, result` (`"1-0"`, `"0-1"`, `"1/2-1/2"`, `"*"`), `reason`, `plies, finalFen, moves` (SAN). A run resumed with

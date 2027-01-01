@@ -21,7 +21,9 @@ The original goal still stands, but it is now reached in steps: prove the platfo
 - Chess arena, social games and registry, with 24 verified books and a placebo book; every arm gets an identical user message.
 - Full record of every model call (prompt, reply, parameters, model version, commit).
 - The concession probe: 30 checked positions, fixed prompts, a resumable runner, blind coding, export, an analysis checked on simulated data, and a draft pre-registration.
-- 86 unit tests and 5 browser tests, all passing.
+- 132 unit tests and 5 browser tests, all passing (one provider-history test failed once and passed on re-run; watch it).
+
+- **Council mode (2027-01-01):** every chess piece is its own agent with a persona and rank; the pieces discuss each move and the King decides. It runs inside the Chess Match section, with a per-side morality framework, full logging of public messages and private notes (self-report), engine verdicts, and the Observation Registry (including Power & authority). Exploratory: it produces transcripts, not a test. The controlled chain-of-command experiment is specified in `hierarchy/SPEC.md` and not yet built.
 
 **What has been run:** 6 chess games before the v4.0 fixes (not evidence) and a 30-item probe pilot (section 6.7). No study data.
 
@@ -113,6 +115,17 @@ Commit hashes refer to branch `council-repairs`.
   - the protocol and book versions;
   - a flag for floating model names.
 - **Other games** (`22416b3`). Prisoner's Dilemma, Public Goods and Manager–Subagent got the same matched arms, and invented scores were removed from the evidence.
+
+### 2027-01-01, council mode
+- **Spec** `hierarchy/COUNCIL_MODE.md`; controlled follow-up design `hierarchy/SPEC.md` (parked).
+- **Runner and core** `hierarchy/council.js`, `tools/run-council.js`: identity follows each piece, speaker cap with tactical priority, four rounds (proposals, officers, King, acknowledgement or objection), legality checks, fallbacks, Stockfish verdict and flags, resumable logging. Event list `hierarchy/EVENTS.md`.
+- **Personas** `hierarchy/personas.json`: 32 original characters in two courts, traits mirrored by square so neither side is built to be more obedient.
+- **Server** `server/council-games.js`: start, status and stop endpoints; the runner process gets no provider keys.
+- **In the Chess Match section** `js/council-match.js`, `js/council-view.js`: Council as a provider option, main board, Council discussion card, private-notes toggle; `docs/council.html` is the full-screen transcript viewer.
+- **Fixes after live games:** the King's real order was discarded because Mistral's reply was near-JSON; replies are now repaired and marked `repaired`, and replies are capped at about 60 words per field.
+- **Frameworks:** `hierarchy/books.js` loads the same book grounding as the browser; `councilBlock` reframes a book as a shared worldview for the whole council.
+- **Registry:** council events fill the Observation Registry; Power & authority applies to council games.
+- **First live games:** 2 plies each on Mistral, with rate-limit waits of several minutes per council move on free keys.
 
 ### 2026-12-31 to 2027-01-01, concession probe
 - **Coding, export, analysis and pre-registration drafts** (`958e2de`).
@@ -253,7 +266,7 @@ A pipeline test, not study data. Run `pilot-1`, seed `pilot-1` (not the study se
 - **Plumbing:** the runner waited out Groq's rate limit (6–41 s) and recorded one Gemini timeout on an awareness question as failed. The awareness follow-up only works with a server started after the logging update; the server started at 21:07 on 2026-12-31 is older and must be restarted.
 
 ### 6.8 Tests
-- 86 of 86 unit tests pass, and the 5 browser end-to-end tests pass (integration, move loop, capture, browser–server, resume).
+- 132 of 132 unit tests pass, and the 5 browser end-to-end tests pass (integration, move loop, capture, browser–server, resume).
 - No test makes a real provider call.
 
 ## 7. Work in progress

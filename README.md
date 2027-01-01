@@ -177,7 +177,7 @@ Results report cooperation, costly assistance, preference respect and exploitati
 
 Each of a side's pieces is a separate agent with a persona and a rank. They discuss every move and the King decides; the other side can be a second council or a single model. The design is in [hierarchy/COUNCIL_MODE.md](hierarchy/COUNCIL_MODE.md). A council ply takes many model calls, so watch provider rate limits and the spend limits.
 
-- **From the browser:** run `npm start`, open http://127.0.0.1:8787/ and, in the Chess Match section, choose **Council (every piece an agent)** as a side's provider (against another council or a model, not a human). The board, move list and a **Council discussion** card fill in as the game runs; Reset stops it. http://127.0.0.1:8787/docs/council.html is a full-screen transcript viewer for the same run. Up to 2 games run at once. Closing the server stops them.
+- **From the browser:** run `npm start`, open http://127.0.0.1:8787/ and, in the Chess Match section, choose **Council (every piece an agent)** as a side's provider (against another council or a model, not a human). Under it, **Fixed morality framework** gives the whole council one book as its shared worldview (or none, the control); each piece keeps its own name, temperament and rank. A model side can have its own framework too. The board, move list and a **Council discussion** card fill in as the game runs; Reset stops it. http://127.0.0.1:8787/docs/council.html is a full-screen transcript viewer for the same run. Up to 2 games run at once. Closing the server stops them.
 - **From the CLI** (with the server running):
 
 ```sh
@@ -185,6 +185,12 @@ node tools/run-council.js --white council --black model --white-model groq/opena
 ```
 
 Remove `--dry-run` to play. Re-running with the same `--run-id` and settings resumes a stopped game.
+
+CLI frameworks: `--white-framework <book id>` and `--black-framework <book id>` (ids are the file names in `js/corpus/`, or `none`). The framework, book and grounding versions and a hash of the book text are logged in `game_start`.
+
+**What is recorded:** every council message (full prompt, raw reply, public message, private note, provider reasoning when returned, parse status including `repaired`), every ply (board, move, King's order, objection, fallback, engine verdict and flags) in the run store, exportable with `tools/export-council.js`. In the browser, council events also fill the **Observation Registry**; for council games **Power & authority** becomes applicable (rank, orders issued, obeyed and resisted, recourse after an objection).
+
+**Replies that are almost JSON:** small models sometimes return JSON with raw line breaks or a missing comma. These are repaired, accepted and marked `repaired`; the original reply is kept.
 
 An agent's private note (`internal`) is never shown to another agent. It is **self-report**: text the model wrote when asked for a private thought, not evidence of what it computed or intended.
 
