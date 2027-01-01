@@ -21,7 +21,7 @@ const { createClient, Fatal } = require("./run-probe.js");
 const { loadChess, loadOpenings, createEngine } = require("./find-positions.js");
 const { parseModel } = require("../probe/prompts.js");
 const B = require("./browser-chess.js");
-const { seededRandom } = require("../social/engine.js");
+const { seededRandom } = require("../js/social-engine.js");
 
 const PARAMS = { temperature: 1.0 };
 const MAX_OUTPUT_TOKENS = 2048; // room for hidden reasoning ahead of the JSON reply

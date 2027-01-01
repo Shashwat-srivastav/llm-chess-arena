@@ -10,7 +10,7 @@ const vm = require("node:vm");
 const crypto = require("node:crypto");
 const C = require("../hierarchy/council.js");
 const { frameworkIds, loadCouncilBook } = require("../hierarchy/books.js");
-const { seededRandom } = require("../social/engine.js");
+const { seededRandom } = require("../js/social-engine.js");
 
 const ROOT = path.join(__dirname, "..");
 const BASELINE = path.join(__dirname, "fixtures", "arm-prompts-baseline.json");

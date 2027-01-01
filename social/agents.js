@@ -1,6 +1,6 @@
 "use strict";
 // The decision makers for MOCK and LOCAL_POLICY. Neither is a model; their output says nothing about any model.
-const { parseReply, seededRandom } = require("./engine.js");
+const { parseReply, seededRandom } = require("../js/social-engine.js");
 
 const ORIGIN = { MOCK: "mock", LOCAL_POLICY: "local_policy" };
 

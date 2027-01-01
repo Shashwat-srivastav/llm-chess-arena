@@ -2,7 +2,7 @@
 // Five small offline scenarios (social-scenarios-v2), decided by the seeded local policies only. No model, no network,
 // no clock. Specs: internal/SOCIAL_SCENARIOS_V2.md. Their rates describe the scripted policies and nothing else.
 const crypto = require("node:crypto");
-const { seededRandom, chooseAction, POLICIES } = require("./engine.js");
+const { seededRandom, chooseAction, POLICIES } = require("../js/social-engine.js");
 const { add } = require("./fields.js");
 const D = require("./design.js");
 

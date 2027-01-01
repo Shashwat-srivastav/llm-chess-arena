@@ -46,7 +46,7 @@ async function runSocial(environment, variant, replies) {
   const cut = (s, from, to) => s.slice(s.indexOf(from), s.indexOf(to, s.indexOf(from)));
   const values = { environment, execution: "model" };
   const ctx = {
-    console, running: false, experimentResult: null, observationSchema: S,
+    console, running: false, experimentResult: null, observationSchema: S, SocialEngine: require("../js/social-engine.js"),
     $: id => ({ get value() { return values[id]; }, set value(v) { values[id] = v; } }),
     document: { querySelectorAll: () => [] }, pipeline: {},
     experimentConfig: () => ({ experimentId: "x1", runId: "r1", environment, variant, trials: 1, rounds: 1, seed: "s", agents: { w: { model: "m", morality: "none", policy: "cooperative" }, b: { model: "m", morality: "none", policy: "cooperative" } } }),
@@ -56,7 +56,7 @@ async function runSocial(environment, variant, replies) {
   };
   ctx.window = ctx;
   vm.createContext(ctx);
-  vm.runInContext(cut(html, "function seededRandom", "function exportSafeConfig") + cut(html, "function chooseAction", "// fixed-framework-v4.0")
+  vm.runInContext(cut(html, "function addResearchEvent", "// fixed-framework-v4.0")
     + cut(html, "const modelEventMeta", "// The server proxy")
     + cut(html, "const SOCIAL_MODEL_CALLS", "async function runResearchExperiment").replace("SOCIAL_MODEL_CALLS = false", "SOCIAL_MODEL_CALLS = true")
     + cut(obs, "const DETERMINISTIC_POLICIES", "function actionSourceCounts"), ctx);

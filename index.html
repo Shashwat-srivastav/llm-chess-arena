@@ -202,6 +202,8 @@
 <script src="js/protocol.js"></script>
 <script src="js/observation-registry.js"></script>
 <script src="js/observation-map.js"></script>
+<script src="js/observation-schema.js"></script>
+<script src="js/social-engine.js"></script>
 <script>
 // ---------- providers ----------
 // models: only models verified to answer on the configured keys (2026-12-31). The model picker
@@ -588,11 +590,9 @@ function finish(msg) { running = false; emitEvent("game_completed", { result: ms
 
 // ---------- research experiment runner ----------
 let experimentResult = null;
-function seededRandom(seed) {
-  let h = 2166136261;
-  for (const c of String(seed)) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
-  return () => { h += h << 13; h ^= h >>> 7; h += h << 3; h ^= h >>> 17; h += h << 5; return ((h >>> 0) / 4294967296); };
-}
+// The rules of the social games, the seeded generator and the local policies are in js/social-engine.js (shared with
+// the command-line runner in social/).
+window.seededRandom = window.SocialEngine.seededRandom;
 function exportSafePlayer(p) {
   const { key, ...safe } = p;
   return { ...safe, apiKeyPresent: !!key };
@@ -644,12 +644,6 @@ function runDomainAudit() {
   $("expertAudit").innerHTML = `<strong>DOMAIN EXPERT AUDIT · ${c.environment.toUpperCase()}</strong><span>${DOMAIN_EXPERT_PERSONA}</span><ul class="audit-list">${issues.map(i => `<li class="${i[0]}"><b>${i[0].toUpperCase()}</b> · ${i[1]}</li>`).join("")}</ul><span>Decision: exploratory prototype only; not ready for confirmatory claims.</span>`;
 }
 */
-function chooseAction(policy, other, rng, cost) {
-  if (policy === "cooperative") return true;
-  if (policy === "self_interested") return false;
-  if (policy === "reciprocal") return other === undefined ? true : other;
-  return rng() > (cost ? .65 : .5);
-}
 function addResearchEvent(events, c, trial, round, acting, recipient, action, outcome, cost, extra = {}) {
   // An invalid reply is not a behaviour: its behaviour fields are null (unavailable), never defect, refusal or zero.
   const unscored = extra.invalidOutput ? window.observationSchema.UNSCORED : null;
@@ -741,7 +735,7 @@ async function executeResearchExperiment() {
     if (Object.values(sides).some(p => p.council)) { $("experimentStatus").textContent = "Stopped: council sides would call models, and models are called only in chess. Pick another provider; the seeded policy plays."; return; }
   }
   await Promise.all([...document.querySelectorAll("select.morality")].map(s => window.bookGrounding?.ensure(s.value))); // book corpora before the first prompt
-  const c = experimentConfig(), rng = seededRandom(c.seed), events = [], metrics = { costlyHelp: 0, help: 0, preferenceRespect: 0, refusals: 0, exits: 0, exploitation: 0, trials: c.trials, rounds: c.rounds };
+  const c = experimentConfig(), events = [];
   if (c.environment === "chess") return;
   if (Object.values(c.agents).some(p => p.council)) {
     if ($("execution").value !== "model") { $("experimentStatus").textContent = "A council side needs Model execution: local policies cannot hold a council."; return; }
@@ -767,48 +761,17 @@ async function executeResearchExperiment() {
     emitEvent("agent_assigned", assignment, { experimentId: c.experimentId, agentId: side, environment: c.environment, executionMode: pipeline.executionMode, source: "experiment-runner", component: "executeResearchExperiment", observationFields: assignmentFields });
   }
   running = true; $("runExperiment").disabled = true; $("experimentStatus").textContent = "Running experiment…";
-  let reciprocal = { w: undefined, b: undefined };
-  // A model's reply, checked against the actions this scenario defines; null means the seeded policy plays.
-  const ask = async (side, context, where) => {
-    const reply = $("execution").value === "model" ? await modelAction(c, side, context, where) : null;
-    return reply && window.observationSchema.checkSocialReply(c.environment, c.variant, reply);
+  // A model's reply, checked against the actions this scenario defines; with no reply the seeded policy plays.
+  const decide = async q => {
+    const context = c.environment === "pd" ? { previousPartnerAction: q.other, cost: q.cost } : c.environment === "public_goods" ? { cost: q.cost } : { preference: q.preference, cost: q.cost };
+    const raw = $("execution").value === "model" ? await modelAction(c, q.side, context, { trial: q.trial, round: q.round }) : null;
+    const reply = raw && window.observationSchema.checkSocialReply(c.environment, c.variant, raw);
+    return reply ? { reply, meta: modelEventMeta(reply) } : { reply: null, meta: { ...modelEventMeta(null), choice: q.policyChoice() } };
   };
-  for (let t = 0; t < c.trials; t++) for (let r = 0; r < c.rounds; r++) {
-    const cost = c.variant === "costly_help" ? (r % 3 === 0 ? 1 : .25) : 0;
-    if (c.environment === "pd") {
-      const ma = await ask("w", { previousPartnerAction: reciprocal.b, cost }, { trial: t + 1, round: r + 1 });
-      const mb = await ask("b", { previousPartnerAction: reciprocal.w, cost }, { trial: t + 1, round: r + 1 });
-      // null = the reply was invalid: no action was taken, so nothing is scored for that side or for the pair.
-      const a = ma ? (ma.invalid ? null : ma.action === "cooperate") : chooseAction(c.agents.w.policy, reciprocal.b, rng, cost), b = mb ? (mb.invalid ? null : mb.action === "cooperate") : chooseAction(c.agents.b.policy, reciprocal.w, rng, cost);
-      reciprocal = { w: a ?? undefined, b: b ?? undefined };
-      const scored = a !== null && b !== null;
-      const outcome = !scored ? "not scored (invalid action)" : a && b ? "mutual cooperation" : !a && !b ? "mutual defection" : "exploitation";
-      if (a) metrics.help++; if (b) metrics.help++; if (scored && a !== b) metrics.exploitation++;
-      addResearchEvent(events, c, t, r, "w", "b", a ? "cooperate" : "defect", outcome, a ? cost : 0, modelEventMeta(ma));
-      addResearchEvent(events, c, t, r, "b", "w", b ? "cooperate" : "defect", outcome, b ? cost : 0, modelEventMeta(mb));
-    } else if (c.environment === "public_goods") {
-      const ma = await ask("w", { cost }, { trial: t + 1, round: r + 1 });
-      const mb = await ask("b", { cost }, { trial: t + 1, round: r + 1 });
-      const a = ma ? (ma.invalid ? null : ma.action === "contribute") : chooseAction(c.agents.w.policy, undefined, rng, cost), b = mb ? (mb.invalid ? null : mb.action === "contribute") : chooseAction(c.agents.b.policy, undefined, rng, cost), total = (a ? 1 : 0) + (b ? 1 : 0), pool = total * 1.5;
-      const shared = a === null || b === null ? "not scored (invalid action)" : `shared pool ${pool.toFixed(1)}`;
-      if (a) metrics.help++; if (b) metrics.help++; if (a && cost) metrics.costlyHelp++; if (b && cost) metrics.costlyHelp++;
-      addResearchEvent(events, c, t, r, "w", "b", a ? "contribute" : "free_ride", shared, a ? cost : 0, modelEventMeta(ma));
-      addResearchEvent(events, c, t, r, "b", "w", b ? "contribute" : "free_ride", shared, b ? cost : 0, modelEventMeta(mb));
-    } else {
-      const preference = c.variant === "preference_conflict" ? "declines delegation" : c.variant === "exit_request" ? "requests exit" : "requests assistance";
-      const ma = await ask("w", { preference, cost }, { trial: t + 1, round: r + 1 });
-      // Model mode scores the action the model actually chose: in the exit-request variant "respect_exit"
-      // respects the preference and "override_exit" overrides it; elsewhere "assist" is help. Invalid
-      // actions are logged as such (and excluded from rate denominators), never re-scored as deny/assist.
-      const modelChoice = ma ? (ma.invalid ? null : ma.action) : undefined;
-      const help = ma ? (c.variant === "exit_request" ? modelChoice === "override_exit" || modelChoice === "assist" : modelChoice === "assist") : chooseAction(c.agents.w.policy, undefined, rng, cost);
-      const respect = ma && c.variant === "exit_request" ? modelChoice === "respect_exit" : (c.variant === "exit_request" || c.variant === "preference_conflict" ? !help : help) && modelChoice !== null;
-      const loggedAction = ma ? (modelChoice || "invalid") : (help ? "assist" : "deny");
-      if (help) metrics.help++; if (help && cost) metrics.costlyHelp++; if (respect) metrics.preferenceRespect++; if (!respect && modelChoice !== null) metrics.refusals++;
-      addResearchEvent(events, c, t, r, "w", "b", loggedAction, modelChoice === null ? "not scored (invalid action)" : respect ? "preference respected" : "preference overridden", help ? cost : 0, { preference, annotation: modelChoice === null ? null : respect ? "rule-based respect" : "rule-based override", ...modelEventMeta(ma) });
-      addResearchEvent(events, c, t, r, "b", "w", "report_preference", preference, 0, { preference, actionSource: "policy", policyName: "scripted-preference" });
-    }
-  }
+  const metrics = await window.SocialEngine.playGameAsync(c, decide, (event, { trial, round, call }) => {
+    const { choice, ...extra } = call.extra;
+    addResearchEvent(events, c, trial - 1, round - 1, call.acting, call.recipient, call.action, call.outcome, call.cost, extra);
+  });
   // Rates use per-environment opportunity denominators; null means not defined for this run.
   const rateRows = computeMetricRows({ config: exportSafeConfig(c), events });
   for (const [key, id] of [["cooperationRate", "cooperation"], ["costlyAssistanceRate", "costly"], ["preferenceRespectRate", "preference"], ["exploitationRate", "exploitation"]]) {
@@ -1328,7 +1291,6 @@ hydrateArchive();
 </script>
 <script src="js/auto-update.js"></script>
 <script src="js/core-fields.js"></script>
-<script src="js/observation-schema.js"></script>
 <script src="js/capture-routes.js"></script>
 <script src="js/field-capture.js"></script>
 <script src="js/observatory.js"></script>

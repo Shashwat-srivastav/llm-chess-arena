@@ -4,7 +4,7 @@
 // (LIVE_MODEL is not implemented), so they are material for a later study, not a treatment that has been applied.
 const fs = require("node:fs");
 const crypto = require("node:crypto");
-const { seededRandom, ENVIRONMENTS } = require("./engine.js");
+const { seededRandom, ENVIRONMENTS } = require("../js/social-engine.js");
 const PR = require("../tools/preregistration.js");
 const FT = require("../js/filler-text.js");
 

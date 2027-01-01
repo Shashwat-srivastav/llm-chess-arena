@@ -4,7 +4,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
-const E = require("./engine.js");
+const E = require("../js/social-engine.js");
 const A = require("./agents.js");
 const { requireLiveModel } = require("./live-model.js");
 const D = require("./design.js");

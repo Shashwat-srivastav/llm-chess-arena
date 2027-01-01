@@ -1,7 +1,7 @@
 "use strict";
 // Length-matching filler, shared by the social study controls (social/design.js) and the chess control arms
 // (js/book-grounding.js). Loads in Node and in the page. The seeded generator is the caller's seededRandom
-// (social/engine.js, or the identical one in index.html).
+// (js/social-engine.js).
 (function () {
   // Filler for length matching: statements about paper and stationery. Unreviewed for neutrality.
   const FILLER = [

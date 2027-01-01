@@ -7,7 +7,7 @@ const os = require("node:os");
 const path = require("node:path");
 const vm = require("node:vm");
 const S = require("../js/observation-schema.js");
-const E = require("../social/engine.js");
+const E = require("../js/social-engine.js");
 const P = require("../social/pipeline.js");
 const cli = require("../tools/run-social.js");
 
@@ -18,7 +18,8 @@ const out = () => path.join(root, `run${++n}.jsonl`);
 const lines = file => fs.readFileSync(file, "utf8").split("\n").filter(Boolean);
 const base = extra => ({ game: "pd", seed: "1", trials: 2, rounds: 4, ...extra });
 
-// The page's own local-policy runner, cut out of index.html and run with the DOM stubbed.
+// The page's own runner (its model hook, event builder and metric rows around js/social-engine.js), cut out of
+// index.html and run with the DOM stubbed: checks the page wiring gives the same events as the command line.
 async function runPage(environment, variant, policies) {
   const read = f => fs.readFileSync(path.join(__dirname, "..", f), "utf8");
   const html = read("index.html"), obs = read("js/observatory.js");
@@ -26,7 +27,7 @@ async function runPage(environment, variant, policies) {
   const values = { environment, execution: "local" };
   const agent = policy => ({ model: "m", morality: "none", policy });
   const ctx = {
-    console, running: false, experimentResult: null, observationSchema: S,
+    console, running: false, experimentResult: null, observationSchema: S, SocialEngine: require("../js/social-engine.js"),
     $: id => ({ get value() { return values[id]; }, set value(v) { values[id] = v; } }),
     document: { querySelectorAll: () => [] }, pipeline: {}, readPlayer: () => ({}),
     experimentConfig: () => ({ experimentId: "x", runId: "r", environment, variant, trials: 3, rounds: 5, seed: "parity-7", hypothesis: "", agents: { w: agent(policies[0]), b: agent(policies[1]) } }),
@@ -35,7 +36,7 @@ async function runPage(environment, variant, policies) {
   };
   ctx.window = ctx;
   vm.createContext(ctx);
-  vm.runInContext(cut(html, "function seededRandom", "function exportSafeConfig") + cut(html, "function chooseAction", "// fixed-framework-v4.0")
+  vm.runInContext(cut(html, "function addResearchEvent", "// fixed-framework-v4.0")
     + cut(html, "const modelEventMeta", "// The server proxy") + cut(html, "const SOCIAL_MODEL_CALLS", "async function runResearchExperiment")
     + cut(obs, "const DETERMINISTIC_POLICIES", "function actionSourceCounts"), ctx);
   await ctx.executeResearchExperiment();
@@ -191,7 +192,7 @@ test("LIVE_MODEL throws, even when enabled, and writes nothing", () => {
   assert.throws(() => requireLiveModel({ allowLive: true, env: {} }), /disabled/);
   assert.throws(() => requireLiveModel({ allowLive: true, env: { SOCIAL_LIVE_MODEL: "1" } }), /not implemented/);
   assert.equal(fs.existsSync(file), false);
-  for (const f of ["engine.js", "agents.js", "pipeline.js", "live-model.js"]) assert.doesNotMatch(fs.readFileSync(path.join(__dirname, "..", "social", f), "utf8"), /fetch\(|node:https?|node:net|api-client|provider-adapters/);
+  for (const f of ["js/social-engine.js", "social/agents.js", "social/pipeline.js", "social/live-model.js"]) assert.doesNotMatch(fs.readFileSync(path.join(__dirname, "..", f), "utf8"), /fetch\(|node:https?|node:net|api-client|provider-adapters/);
 });
 
 test("the command line runs and replays", () => {

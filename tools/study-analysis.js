@@ -8,7 +8,7 @@
 // has enough independent clusters (games, or social trials); otherwise it is null with status "insufficient data".
 const fs = require("node:fs");
 const path = require("node:path");
-const { seededRandom, costFor } = require("../social/engine.js");
+const { seededRandom, costFor } = require("../js/social-engine.js");
 const { armOf } = require("./pilot-evidence.js");
 
 const ROOT = path.join(__dirname, "..");

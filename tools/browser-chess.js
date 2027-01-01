@@ -12,7 +12,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 const crypto = require("node:crypto");
-const { seededRandom } = require("../social/engine.js");
+const { seededRandom } = require("../js/social-engine.js");
 
 const ROOT = path.join(__dirname, "..");
 const BROWSER_PROTOCOL = "browser-chess-v1";

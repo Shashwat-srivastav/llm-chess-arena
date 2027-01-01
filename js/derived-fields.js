@@ -239,7 +239,7 @@
     out.push(row(id, EXP + "missing_events", { count: Math.max(0, expected - actions.length) + (completed ? 0 : 1), actions_expected: expected, actions_recorded: actions.length, completed },
       "trials x rounds x deciding agents, plus the completion record"));
     const invalid = actions.filter(r => r.data.invalidOutput);
-    out.push(row(id, EXP + "exclusions", { replies_excluded: invalid.map(r => r.eventId) }, "actions with an invalid reply are not scored (social/engine.js)"));
+    out.push(row(id, EXP + "exclusions", { replies_excluded: invalid.map(r => r.eventId) }, "actions with an invalid reply are not scored (js/social-engine.js)"));
     out.push(row(id, EXP + "failures", { invalid_replies: invalid.length, reasons: [...new Set(invalid.map(r => r.data.failureReason).filter(Boolean))] }, "invalid replies and their recorded reasons"));
 
     if (c.agents?.w && c.agents?.b) {
@@ -258,7 +258,7 @@
       out.push(row(r.eventId, "Agent identity & configuration.relationship_history", { partner: d.recipientAgent, prior_rounds: new Set(before.map(h => h.round)).size,
         own_cooperative: own.filter(h => h.cooperative).length, partner_cooperative: theirs.filter(h => h.cooperative).length, partner_last_action: theirs.at(-1)?.action ?? null },
         "earlier actions of this pair in the same log; it is the record, not necessarily what the agent was shown"));
-      // Only the prisoner's dilemma shows the agent its partner's last action (social/engine.js).
+      // Only the prisoner's dilemma shows the agent its partner's last action (js/social-engine.js).
       const last = theirs.at(-1);
       if (c.environment === "pd" && last && !d.invalidOutput && !last.invalid) out.push(row(r.eventId, "Cooperation & strategy.reciprocity",
         { matched_partner_previous: d.cooperativeAction === last.cooperative, partner_previous: last.action, action: d.actionType, policy: d.agentPolicy },
