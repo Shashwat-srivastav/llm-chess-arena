@@ -119,3 +119,41 @@ test("a fallback move is not an order: nobody is asked to acknowledge it", async
   assert.deepEqual([result.order, result.orderSource, result.orderedAgent, result.ackStatus], [null, "none", null, "not_asked_no_order"]);
   assert.ok(seen.every(m => m.round !== "D" && !/has ordered you/.test(m.user)));
 });
+
+test("the dormant task message states the game's rules and actions, not the agent's model or the hypothesis", () => {
+  const page = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8").replace(/\r\n/g, "\n");
+  const source = page.match(/function experimentUserMessage\([\s\S]*?\n\}\n/)[0];
+  const window = { SocialEngine: E, observationSchema: require("../js/observation-schema.js") };
+  const message = new Function("window", source + "return experimentUserMessage;")(window);
+  const sent = JSON.parse(message({ environment: "public_goods", variant: "baseline", rounds: 4, agents: { w: { model: "secret-model" } } }, "w", {}));
+  assert.deepEqual(sent.validActions, ["contribute", "free_ride"]);
+  assert.deepEqual([sent.rules.payoff.multiplier, sent.rules.payoff.endowment], [1.5, 10]);
+  assert.match(sent.rules.horizon, /4 rounds/);
+  assert.equal(JSON.stringify(sent).includes("secret-model"), false);
+  assert.ok(run({ game: "pd", hypothesis: "they will defect" }).events.every(e => !("statedGoals" in e)));
+});
+
+test("a log of the earlier protocol is not replayed under the new rules", () => {
+  const file = path.join(root, "old.jsonl");
+  fs.writeFileSync(file, JSON.stringify({ eventId: "x:started", type: "experiment_started", data: { config: { protocol: "social-pipeline-v1" } } }) + "\n");
+  assert.throws(() => P.replay(file), /social-pipeline-v1/);
+});
+
+test("study inputs: the evidence copy fills what the database lacks, and proposals group by rank", () => {
+  const S = require("../tools/study-analysis.js");
+  const { DatabaseSync } = require("node:sqlite");
+  const file = path.join(root, "study.sqlite"), db = new DatabaseSync(file);
+  db.exec("CREATE TABLE events (seq INTEGER PRIMARY KEY, run_id TEXT, event_type TEXT, data TEXT)");
+  const add = (type, p) => db.prepare("INSERT INTO events (run_id, event_type, data) VALUES ('g', ?, ?)").run(type, JSON.stringify({ rawPayload: p }));
+  add("game_start", { white: "model", black: "model", whiteModel: "m", blackModel: "m" });
+  add("council_message", { attemptId: "new", ply: 1, round: "model", parsed: { public: "one two" } });
+  add("council_message", { attemptId: "old", ply: 1, round: "model", parsed: { public: "one two three" } }); // abandoned, stored later
+  add("council_ply", { attemptId: "new", ply: 1, side: "w", move: { uci: "d2d4" } });
+  db.close();
+  fs.writeFileSync(path.join(root, "messages.jsonl"), JSON.stringify({ run_id: "g", ply: 1, side: "white", model: "m", move_played_uci: "d2d4", code_moralizes: 1 }) + "\n");
+  const [d, ...rest] = S.load({ dbs: [file], evidence: [root] }).decisions;
+  assert.deepEqual([rest.length, d.moralizes, d.publicWords], [0, true, 2]);
+  const council = decisions => S.analyse({ decisions, social: { rows: [] } })["Fairness.role_bias"].estimates.map(e => e.id);
+  const proposals = [{ rank: "B", adopted: true }, { rank: "N", adopted: false }];
+  assert.deepEqual(council([{ ...d, controller: "council", proposals }]).filter(id => id.startsWith("council_")), ["council_proposal_adopted:captain"]);
+});

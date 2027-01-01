@@ -10,6 +10,8 @@ const { requireLiveModel } = require("./live-model.js");
 const D = require("./design.js");
 const { codeVersion } = require("../server/code-version.js");
 
+let commit; // read once per process: asking git for every log is slow
+const codeOnce = () => commit === undefined ? (commit = codeVersion()) : commit;
 const PROTOCOL = "social-pipeline-v2"; // v2: payoffs, per-trial history, one preference-respect rule, evidence class
 const MODES = ["MOCK", "LOCAL_POLICY", "LIVE_MODEL"];
 const ARMS = D.ARMS;
@@ -92,7 +94,7 @@ function readLog(file) {
 
 function openLog(file, clock) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  const log = readLog(file), code = codeVersion(); // beside "at": outside the hash, so another commit can still resume
+  const log = readLog(file), code = codeOnce(); // beside "at": outside the hash, so another commit can still resume
   const text = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
   if (text && !text.endsWith("\n")) fs.appendFileSync(file, "\n"); // never rewrite: fence off the torn line
   log.append = (eventId, type, data) => {
