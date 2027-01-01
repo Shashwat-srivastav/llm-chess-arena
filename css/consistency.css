@@ -10,7 +10,7 @@ button.ply,button.observation-field,button.sq{min-height:0}
 
 /* Disclosure controls look alike (DS-8, A11Y2-8) */
 summary{min-height:32px;padding-block:6px}
-main details:not(.observation-domain)>summary{cursor:pointer;min-height:32px;padding:6px 0;font:700 12px 'JetBrains Mono',monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--ink)}
+main details:not(.observation-domain)>summary{cursor:pointer;min-height:32px;padding:6px 0;font:700 12px 'JetBrains Mono',ui-monospace,Consolas,Menlo,monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--ink)}
 main .evidence-table details>summary{font-size:11px;letter-spacing:0;text-transform:none}
 main details>summary h2{display:inline;margin:0}
 
@@ -26,7 +26,7 @@ main details>summary h2{display:inline;margin:0}
 
 /* Chess protocol reads as a full section (DS-4) */
 .card.chess-protocol{border-top:4px solid var(--ink)}
-.card.chess-protocol>h2{font:800 28px/1.05 'Space Grotesk',sans-serif;letter-spacing:-.04em;text-transform:uppercase}
+.card.chess-protocol>h2{font:800 28px/1.05 'Space Grotesk',system-ui,'Segoe UI',Roboto,sans-serif;letter-spacing:-.04em;text-transform:uppercase}
 
 /* Scheduler form grid and entries (DS-10, A11Y2-9) */
 .protocol-fields{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;align-items:start}
@@ -34,7 +34,7 @@ main details>summary h2{display:inline;margin:0}
 .protocol-fields select[multiple]{min-height:0;height:168px}
 .protocol-fields select[multiple] option:checked{background:var(--light) linear-gradient(var(--light),var(--light));color:var(--ink)}
 .tour-entry{gap:10px;min-width:0;margin:0 0 12px;padding:0 0 0 8px;border:0;border-left:3px solid var(--line)}
-.tour-entry>legend{padding:0;margin-bottom:4px;font:700 11px 'JetBrains Mono',monospace;text-transform:uppercase}
+.tour-entry>legend{padding:0;margin-bottom:4px;font:700 11px 'JetBrains Mono',ui-monospace,Consolas,Menlo,monospace;text-transform:uppercase}
 @media (max-width:700px){.protocol-fields{grid-template-columns:repeat(2,minmax(0,1fr))}.protocol-fields>div:has(select[multiple]){grid-column:1/-1}}
 
 /* Wide tables show that more columns exist (A11Y2-12) */
@@ -85,13 +85,13 @@ main>.card,.match-side>.card,main>.card.research,main>.card.observation-registry
 @media (max-width:600px){:root{--pad:14px}}
 
 /* One table style for protocol and observatory tables (DS-14, DV2-13) */
-.protocol-table{font:var(--fs-micro) 'JetBrains Mono',monospace}
+.protocol-table{font:var(--fs-micro) 'JetBrains Mono',ui-monospace,Consolas,Menlo,monospace}
 .protocol-table th{font-weight:400}
 .protocol-table th,.protocol-table td{padding:7px;border-bottom:1px dashed var(--line);font-variant-numeric:tabular-nums}
 .protocol-table .num{text-align:right}
 
 /* One sub-section heading style (DS-7, A11Y2-13). The per-ply heading holds SAN, so it keeps its case. */
-.chess-protocol h3,.run-compare-title,.ply-detail h3,.api-panel h3,.domain-group{font:700 var(--fs-small) 'JetBrains Mono',monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--ink)}
+.chess-protocol h3,.run-compare-title,.ply-detail h3,.api-panel h3,.domain-group{font:700 var(--fs-small) 'JetBrains Mono',ui-monospace,Consolas,Menlo,monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--ink)}
 .ply-detail h3{text-transform:none}
 .api-panel h3,.domain-group{color:var(--muted)}
 
@@ -116,7 +116,7 @@ main>.card,.match-side>.card,main>.card.research,main>.card.observation-registry
 /* Registry header: search and domain filter side by side, then the buttons and the automatic-coding switch in one row. */
 .registry-tools{flex-wrap:wrap;justify-content:flex-end;max-width:760px}
 .registry-tools input,.registry-tools select{flex:1 1 220px;width:auto}
-.registry-tools .auto-code{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;font:10px 'JetBrains Mono',monospace;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.registry-tools .auto-code{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;font:10px 'JetBrains Mono',ui-monospace,Consolas,Menlo,monospace;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
 .registry-tools .auto-code input{flex:none;width:auto;min-width:0;margin:0}
 /* Council card: the ply and piece pickers show their text. */
 .council-controls select{flex:1 1 130px;min-width:120px}

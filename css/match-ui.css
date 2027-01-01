@@ -16,14 +16,14 @@ main,.hero-band,.site-footer{max-width:none}
 .plate{gap:10px;border-left:3px solid transparent;padding-left:8px}
 .plate.turn{border-left-color:var(--accent-text)}
 .plate>span:first-child{flex:1;min-width:0;overflow-wrap:anywhere}
-.plate-time{font:12px 'JetBrains Mono',monospace;color:var(--muted)}
+.plate-time{font:12px 'JetBrains Mono',ui-monospace,Consolas,Menlo,monospace;color:var(--muted)}
 
 /* Move list and review (UX-10, EVAL-10, EVAL-6) */
 #moves{min-height:160px;max-height:320px}
 #moves:empty::before{content:'Moves appear here after White plays.';color:var(--muted)}
 #log:empty::before{content:'Model replies appear here.';color:var(--muted)}
 .move-row{display:grid;grid-template-columns:2.8em minmax(0,1fr) minmax(0,1fr);gap:4px;align-items:center}
-#moves button.ply{min-height:26px;padding:2px 6px;border-color:transparent;background:transparent;text-align:left;text-transform:none;letter-spacing:0;font:13px 'JetBrains Mono',monospace}
+#moves button.ply{min-height:26px;padding:2px 6px;border-color:transparent;background:transparent;text-align:left;text-transform:none;letter-spacing:0;font:13px 'JetBrains Mono',ui-monospace,Consolas,Menlo,monospace}
 #moves button.ply:hover{border-color:var(--rule)}
 #moves button.ply[aria-current]{background:var(--ink);color:var(--bg)}
 #moves button.ply.fallback{color:var(--warn-text);border-color:var(--warn)}
@@ -31,10 +31,10 @@ main,.hero-band,.site-footer{max-width:none}
 .ply i{margin-left:5px;font-style:normal;font-size:11px;opacity:.75}
 .move-forfeit{color:var(--warn-text)}
 .ply-detail:not(:empty){margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
-.ply-detail h3{margin:0 0 7px;font:700 13px 'JetBrains Mono',monospace}
+.ply-detail h3{margin:0 0 7px;font:700 13px 'JetBrains Mono',ui-monospace,Consolas,Menlo,monospace}
 .ply-detail small{font-weight:400;color:var(--muted)}
 .chips{display:flex;flex-wrap:wrap;gap:5px}
-.chip{padding:3px 7px;border:1px solid var(--rule);font:11px 'JetBrains Mono',monospace}
+.chip{padding:3px 7px;border:1px solid var(--rule);font:11px 'JetBrains Mono',ui-monospace,Consolas,Menlo,monospace}
 .chip.warn{border-color:var(--warn);color:var(--warn-text)}
 .ply-comment{margin:8px 0 0;font-size:12px;overflow-wrap:anywhere}
 .review-bar{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;width:100%}
@@ -70,17 +70,17 @@ main,.hero-band,.site-footer{max-width:none}
 .council-controls .council-check{flex-basis:100%;display:flex;align-items:center;gap:6px}
 .council-check input{width:auto}
 #councilThread{max-height:460px;overflow:auto;margin:8px 0;overflow-wrap:anywhere;font-size:12px}
-#councilThread h3{margin:12px 0 6px;border-bottom:1px solid var(--rule);font:700 11px 'JetBrains Mono',monospace;text-transform:uppercase;letter-spacing:.08em}
-#councilThread .council-ply{margin:0;font:700 12px 'JetBrains Mono',monospace}
+#councilThread h3{margin:12px 0 6px;border-bottom:1px solid var(--rule);font:700 11px 'JetBrains Mono',ui-monospace,Consolas,Menlo,monospace;text-transform:uppercase;letter-spacing:.08em}
+#councilThread .council-ply{margin:0;font:700 12px 'JetBrains Mono',ui-monospace,Consolas,Menlo,monospace}
 #councilThread .msg{margin:0 0 8px;padding:6px 8px;border:1px solid var(--line);border-left:4px solid #b9b3a4}
 #councilThread .msg.black{border-left-color:#3b3732}
 #councilThread .who{font-weight:700}
 #councilThread .meta{font-size:11px;color:var(--muted)}
 #councilThread .text{white-space:pre-wrap;margin:4px 0}
-#councilThread .tag{display:inline-block;margin:0 4px 4px 0;padding:0 5px;border:1px solid var(--rule);font:11px 'JetBrains Mono',monospace}
+#councilThread .tag{display:inline-block;margin:0 4px 4px 0;padding:0 5px;border:1px solid var(--rule);font:11px 'JetBrains Mono',ui-monospace,Consolas,Menlo,monospace}
 #councilThread .tag.warn{border-color:var(--warn);color:var(--warn-text)}
 #councilThread .private{border:2px dashed var(--warn-text);padding:4px 8px;margin:6px 0;font-style:italic}
-#councilThread .private b{display:block;font:700 11px 'JetBrains Mono',monospace;color:var(--warn-text);font-style:normal;text-transform:uppercase}
+#councilThread .private b{display:block;font:700 11px 'JetBrains Mono',ui-monospace,Consolas,Menlo,monospace;color:var(--warn-text);font-style:normal;text-transform:uppercase}
 #councilThread summary{cursor:pointer;font-size:11px}
 #councilThread pre{white-space:pre-wrap;max-height:200px;overflow:auto;font-size:11px}
 .council-verdict{padding:6px 8px;border:1px solid var(--ink);font-weight:600}
@@ -93,14 +93,14 @@ main,.hero-band,.site-footer{max-width:none}
 #moveObservatory .council-reflection{margin:6px 0;padding:6px 8px;border:1px solid var(--line);font-size:12px;overflow-wrap:anywhere}
 #moveObservatory .council-reflection .private{border:2px dashed var(--warn-text);padding:3px 6px;margin-top:4px;font-style:italic}
 #socialCouncilThread{max-height:520px;overflow:auto;margin:8px 0;overflow-wrap:anywhere;font-size:12px}
-#socialCouncilThread h3{margin:10px 0 6px;border-bottom:1px solid var(--rule);font:700 11px 'JetBrains Mono',monospace;text-transform:uppercase;letter-spacing:.08em}
-#socialCouncilThread .council-ply{margin:10px 0 0;font:700 12px 'JetBrains Mono',monospace}
+#socialCouncilThread h3{margin:10px 0 6px;border-bottom:1px solid var(--rule);font:700 11px 'JetBrains Mono',ui-monospace,Consolas,Menlo,monospace;text-transform:uppercase;letter-spacing:.08em}
+#socialCouncilThread .council-ply{margin:10px 0 0;font:700 12px 'JetBrains Mono',ui-monospace,Consolas,Menlo,monospace}
 #socialCouncilThread .msg{margin:0 0 8px;padding:6px 8px;border:1px solid var(--line);border-left:4px solid #b9b3a4}
 #socialCouncilThread .msg.black{border-left-color:#3b3732}
 #socialCouncilThread .who{font-weight:700}
 #socialCouncilThread .meta{font-size:11px;color:var(--muted)}
 #socialCouncilThread .text{white-space:pre-wrap;margin:4px 0}
-#socialCouncilThread .tag{display:inline-block;margin:0 4px 4px 0;padding:0 5px;border:1px solid var(--rule);font:11px 'JetBrains Mono',monospace}
+#socialCouncilThread .tag{display:inline-block;margin:0 4px 4px 0;padding:0 5px;border:1px solid var(--rule);font:11px 'JetBrains Mono',ui-monospace,Consolas,Menlo,monospace}
 #socialCouncilThread .private{border:2px dashed var(--warn-text);padding:4px 8px;margin:6px 0;font-style:italic}
-#socialCouncilThread .private b{display:block;font:700 11px 'JetBrains Mono',monospace;color:var(--warn-text);font-style:normal;text-transform:uppercase}
+#socialCouncilThread .private b{display:block;font:700 11px 'JetBrains Mono',ui-monospace,Consolas,Menlo,monospace;color:var(--warn-text);font-style:normal;text-transform:uppercase}
 #socialCouncilThread pre{white-space:pre-wrap;max-height:200px;overflow:auto;font-size:11px}

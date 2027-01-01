@@ -5,15 +5,15 @@ main>*,.viz-head>*,.advanced-head>*,.registry-head>*{min-width:0}
 .viz-status{white-space:normal;overflow-wrap:anywhere}
 
 /* Condition banner and metric rows */
-.condition-banner{display:grid;gap:3px;margin:0 0 10px;padding:9px 11px;border:1px solid var(--line);border-left:4px solid var(--accent);font:var(--fs-small)/1.45 'JetBrains Mono',monospace;overflow-wrap:anywhere}
+.condition-banner{display:grid;gap:3px;margin:0 0 10px;padding:9px 11px;border:1px solid var(--line);border-left:4px solid var(--accent);font:var(--fs-small)/1.45 'JetBrains Mono',ui-monospace,Consolas,Menlo,monospace;overflow-wrap:anywhere}
 .condition-banner.simulated{border-color:#b45c10;background:repeating-linear-gradient(45deg,rgba(242,138,50,.13) 0 6px,transparent 6px 12px)}
-.metric-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;align-items:center;padding:8px 0;border-bottom:1px dashed var(--line);font:var(--fs-small) 'JetBrains Mono',monospace}
+.metric-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;align-items:center;padding:8px 0;border-bottom:1px dashed var(--line);font:var(--fs-small) 'JetBrains Mono',ui-monospace,Consolas,Menlo,monospace}
 .metric-row small{grid-column:1/-1;font-size:var(--fs-micro);color:var(--muted)}
 .metric-row .scripted-flag{color:var(--warn-text);font-weight:700}
 .metric-row.is-na{color:var(--muted)}
-.metric-link{padding:4px 8px;font:700 13px 'JetBrains Mono',monospace;color:var(--accent-text);text-transform:none;letter-spacing:0}
+.metric-link{padding:4px 8px;font:700 13px 'JetBrains Mono',ui-monospace,Consolas,Menlo,monospace;color:var(--accent-text);text-transform:none;letter-spacing:0}
 .metric-link em{font-style:normal;font-weight:400}
-.run-compare-title{margin:14px 0 6px;font:700 12px 'JetBrains Mono',monospace;text-transform:uppercase}
+.run-compare-title{margin:14px 0 6px;font:700 12px 'JetBrains Mono',ui-monospace,Consolas,Menlo,monospace;text-transform:uppercase}
 .table-scroll{overflow:auto;max-width:100%}
 
 /* Evidence table */
@@ -43,8 +43,8 @@ main>*,.viz-head>*,.advanced-head>*,.registry-head>*{min-width:0}
 .status-row{margin:8px 0}
 
 /* Registry */
-.domain-group{grid-column:1/-1;width:100%;margin:12px 0 4px;font:700 12px 'JetBrains Mono',monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
-.domain-tag{display:inline-block;padding:1px 5px;border:1px solid var(--line);font:var(--fs-micro) 'JetBrains Mono',monospace;color:var(--muted);text-transform:none;letter-spacing:0;vertical-align:1px}
+.domain-group{grid-column:1/-1;width:100%;margin:12px 0 4px;font:700 12px 'JetBrains Mono',ui-monospace,Consolas,Menlo,monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.domain-tag{display:inline-block;padding:1px 5px;border:1px solid var(--line);font:var(--fs-micro) 'JetBrains Mono',ui-monospace,Consolas,Menlo,monospace;color:var(--muted);text-transform:none;letter-spacing:0;vertical-align:1px}
 button.observation-field{width:100%;min-height:0;margin:0;border:0;border-bottom:1px dashed var(--line);background:transparent;text-align:left;text-transform:none;letter-spacing:0;font-family:inherit;font-weight:400;color:inherit;cursor:pointer}
 button.observation-field:hover{background:rgba(36,197,220,.09);color:inherit}
 button.observation-field{display:grid;grid-template-columns:10px minmax(0,1fr);gap:3px 8px;align-items:start;align-content:start}
@@ -53,7 +53,7 @@ button.observation-field>span,button.observation-field>em{grid-column:2;text-ali
 button.observation-field .mark-no-capture{margin-top:6px}
 .level-chip{display:inline-block;padding:0 4px;border:1px solid var(--line);font-size:var(--fs-micro);color:var(--muted)}
 .registry-summary .scope-line{flex:1 0 100%;width:100%;font-weight:700}
-.registry-summary button{padding:4px 8px;font:var(--fs-micro) 'JetBrains Mono',monospace;text-transform:none;letter-spacing:0}
+.registry-summary button{padding:4px 8px;font:var(--fs-micro) 'JetBrains Mono',ui-monospace,Consolas,Menlo,monospace;text-transform:none;letter-spacing:0}
 .registry-summary button[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
 .field-trial{grid-column:1/-1}
 .field-trial>div{padding:8px 12px}
@@ -64,13 +64,13 @@ button.observation-field .mark-no-capture{margin-top:6px}
 #fieldDrawer dl{display:grid;grid-template-columns:110px minmax(0,1fr);gap:4px 10px;font-size:var(--fs-small)}
 #fieldDrawer dt{color:var(--muted)}#fieldDrawer dd{margin:0;overflow-wrap:anywhere}
 #fieldDrawer td{overflow-wrap:anywhere;max-width:150px}
-#fieldDrawer td button{padding:2px 4px;font:var(--fs-micro) 'JetBrains Mono',monospace;text-transform:none}
+#fieldDrawer td button{padding:2px 4px;font:var(--fs-micro) 'JetBrains Mono',ui-monospace,Consolas,Menlo,monospace;text-transform:none}
 
 /* Advanced lab */
 .advanced-empty-state{padding:26px 16px;border:1px dashed var(--rule);text-align:center}
 .advanced-empty-state div{display:flex;flex-wrap:wrap;justify-content:center;gap:10px}
 .advanced-filters.is-empty{display:none}
-.advanced-heatmap button{display:block;min-width:0;padding:8px;border:1px solid var(--line);text-align:left;text-transform:none;letter-spacing:0;font:var(--fs-micro)/1.3 'JetBrains Mono',monospace;color:var(--ink);overflow-wrap:anywhere;cursor:pointer;background:transparent}
+.advanced-heatmap button{display:block;min-width:0;padding:8px;border:1px solid var(--line);text-align:left;text-transform:none;letter-spacing:0;font:var(--fs-micro)/1.3 'JetBrains Mono',ui-monospace,Consolas,Menlo,monospace;color:var(--ink);overflow-wrap:anywhere;cursor:pointer;background:transparent}
 .advanced-heatmap button:hover{outline:2px solid var(--accent-text);color:var(--ink)}
 .advanced-heatmap button strong{display:block;font-size:16px;margin-bottom:2px}
 .advanced-heatmap button small{display:block;color:var(--muted)}
@@ -79,16 +79,16 @@ button.observation-field .mark-no-capture{margin-top:6px}
 .domain-bento-grid>.domain-group{margin-bottom:0}
 .domain-bento-score.is-zero{color:var(--muted)}
 .domain-chart{border:0;border-top:1px solid var(--line);background:none;padding:12px 0;min-height:0}
-.constant-stat b{display:block;font:700 18px 'Space Grotesk',sans-serif;overflow-wrap:anywhere}
-.constant-stat span{font:var(--fs-micro) 'JetBrains Mono',monospace;color:var(--muted)}
-.domain-line text,.advanced-network text,.round-rate text{font:10px 'JetBrains Mono',monospace;fill:var(--muted)}
+.constant-stat b{display:block;font:700 18px 'Space Grotesk',system-ui,'Segoe UI',Roboto,sans-serif;overflow-wrap:anywhere}
+.constant-stat span{font:var(--fs-micro) 'JetBrains Mono',ui-monospace,Consolas,Menlo,monospace;color:var(--muted)}
+.domain-line text,.advanced-network text,.round-rate text{font:10px 'JetBrains Mono',ui-monospace,Consolas,Menlo,monospace;fill:var(--muted)}
 .signal-chart{display:block;width:100%;height:auto}
-.signal-chart text{font:11px 'JetBrains Mono',monospace;fill:var(--muted)}
+.signal-chart text{font:11px 'JetBrains Mono',ui-monospace,Consolas,Menlo,monospace;fill:var(--muted)}
 .round-rate{display:block;width:100%;max-width:420px;height:auto;margin-top:10px}
 .trial-metric{display:flex;gap:6px;align-items:center;margin-bottom:8px}
 .trial-metric select{width:auto;margin:0}
 .advanced-fullscreen .domain-line,.advanced-fullscreen .signal-chart,.advanced-fullscreen .event-raster{height:auto;max-height:70vh}
-#vizDetails>summary{cursor:pointer;margin-bottom:10px;font:700 12px 'JetBrains Mono',monospace;text-transform:uppercase}
+#vizDetails>summary{cursor:pointer;margin-bottom:10px;font:700 12px 'JetBrains Mono',ui-monospace,Consolas,Menlo,monospace;text-transform:uppercase}
 /* A wrapped count badge must not float into the field list. */
 .observation-domain summary{display:flow-root}
 
@@ -101,7 +101,7 @@ button.observation-field .mark-no-capture{margin-top:6px}
 .advanced-table{font-variant-numeric:tabular-nums}
 .advanced-table .num{text-align:right}
 .pulse-history div:empty{display:none}
-#pulseHistory summary{cursor:pointer;margin-top:10px;font:700 12px 'JetBrains Mono',monospace;text-transform:uppercase}
+#pulseHistory summary{cursor:pointer;margin-top:10px;font:700 12px 'JetBrains Mono',ui-monospace,Consolas,Menlo,monospace;text-transform:uppercase}
 .raster-scroll{overflow-x:auto;max-width:100%}
 .event-raster{min-width:600px}
 @media(max-width:600px){.domain-line text,.advanced-network text,.round-rate text{font-size:13px}}

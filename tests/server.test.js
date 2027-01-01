@@ -186,6 +186,15 @@ test("static server is an allowlist: no .env, server/, tests/, .git or traversal
   } finally { fs.unlinkSync(path.join(__dirname, "..", ".env.test-probe")); }
   const r = await fetch(base + "/"); assert.equal(r.status, 200);
   assert.ok((r.headers.get("content-security-policy") || "").includes("connect-src 'self'"));
+  // L2: inline scripts run by hash only; the listed hash is the page's own inline script. L3: no external font host.
+  const csp = r.headers.get("content-security-policy"), page = await r.text();
+  const scriptSrc = csp.split(";").find(d => d.trim().startsWith("script-src"));
+  assert.ok(!/unsafe-inline/.test(scriptSrc), scriptSrc);
+  const inline = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => "'sha256-" + require("node:crypto").createHash("sha256").update(m[1].replace(/\r\n?/g, "\n")).digest("base64") + "'");
+  assert.ok(inline.length >= 1 && inline.every(h => scriptSrc.includes(h)));
+  assert.ok(!/fonts\.googleapis|fonts\.gstatic/.test(csp + page));
+  const council = await fetch(base + "/docs/council.html"), view = (await council.text()).match(/<script id="view">([\s\S]*?)<\/script>/)[1];
+  assert.ok(council.headers.get("content-security-policy").includes(require("node:crypto").createHash("sha256").update(view.replace(/\r\n?/g, "\n")).digest("base64")), "an inline script with attributes is hashed too");
   assert.equal((await fetch(base + "/js/api-client.js")).status, 200);
 });
 

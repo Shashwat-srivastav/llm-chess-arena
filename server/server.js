@@ -384,8 +384,14 @@ function createServer(options = {}) {
   const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
     ".json": "application/json", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".svg": "image/svg+xml", ".webp": "image/webp",
     ".ico": "image/x-icon", ".wasm": "application/wasm", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8" };
-  const CSP = "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
-    "font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
+  // Inline scripts run only if their SHA-256 is listed (no 'unsafe-inline' for scripts), so an injected <script> or on*=
+  // attribute does not run. The hashes are of the page as it is on disk, computed when the page is served; the browser
+  // hashes the script after turning CR LF and lone CR into LF, so the same is done here.
+  const cspFor = html => {
+    const hashes = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)].map(m => `'sha256-${crypto.createHash("sha256").update(m[1].replace(/\r\n?/g, "\n"), "utf8").digest("base64")}'`);
+    return `default-src 'self'; script-src 'self' ${hashes.join(" ")}${hashes.length ? " " : ""}'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; ` +
+      "font-src 'self' data:; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
+  };
   function serveStatic(req, res, url) {
     if (req.method !== "GET" && req.method !== "HEAD") return send(res, 405, { error: { name: "MethodNotAllowed", message: "GET only" } });
     let rel;
@@ -402,7 +408,14 @@ function createServer(options = {}) {
       if (err || !st.isFile()) return send(res, 404, { error: { name: "NotFound", message: "Not found" } });
       const headers = { "content-type": type, "content-length": st.size, "cache-control": "no-cache", "x-content-type-options": "nosniff",
         "referrer-policy": "no-referrer", "x-frame-options": "DENY", "cross-origin-opener-policy": "same-origin" };
-      if (cfg.csp && type.startsWith("text/html")) headers["content-security-policy"] = CSP;
+      if (cfg.csp && type.startsWith("text/html")) {
+        // Read the page once and send those same bytes, so the hashes always match what the browser runs.
+        return fs.readFile(file, (e, buf) => {
+          if (e) return send(res, 404, { error: { name: "NotFound", message: "Not found" } });
+          res.writeHead(200, { ...headers, "content-length": buf.length, "content-security-policy": cspFor(buf.toString("utf8")) });
+          res.end(req.method === "HEAD" ? undefined : buf);
+        });
+      }
       res.writeHead(200, headers);
       if (req.method === "HEAD") return res.end();
       fs.createReadStream(file).pipe(res);

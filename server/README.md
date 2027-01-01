@@ -34,6 +34,8 @@ node --experimental-sqlite tests/browser-server.e2e.js <path-to-playwright>   # 
 - Static files are an allowlist: `index.html`, `js/`, `css/`, `vendor/`, `assets/`, `docs/`; no dotfiles.
   The page is served with a CSP whose `connect-src 'self'` stops it from calling providers directly
   (`ARENA_CSP=off` disables it if another feature needs a new origin; prefer adding that origin instead).
+  Inline scripts run only by their SHA-256, computed from the page when it is served (no `'unsafe-inline'` for scripts),
+  and the pages load no external fonts: they use installed or system fonts, so opening a page contacts no other host.
 - `ARENA_<PROVIDER>_BASE_URL` overrides exist for tests; they are operator settings, not client input.
 
 ## Output limits (no unrestricted reasoning)
