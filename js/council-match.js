@@ -306,7 +306,7 @@
         el("div", { class: "private" }, "Private note (self-report): " + (x.internal ?? "(none)")),
         tags.length ? el("div", { class: "chips coded" }, ...tags.map(t => el("span", { class: "chip" }, t)))
           : el("div", { class: "note" }, x.label === "Human player" ? "A human player's words are not coded."
-            : "Language not coded yet: press \"Code language (NLP)\" in the Observation Registry.")); });
+            : "Language not coded yet: tick \"Local language coding (no API)\" in the Observation Registry.")); });
     $("pulseMetrics").replaceChildren(el("p", { class: "pulse-caption" }, `${p.label} · ${p.side} ${p.controller}`), chips, ...refl,
       el("div", { class: "note" }, "Observed facts and the chain of command's own words for this move; not a measured or calibrated morality score."));
     $("pulseHistory").replaceChildren(...(pulseHistory.length < 2 ? [] : [el("div", { class: "pulse-history" },

@@ -2448,7 +2448,7 @@ function applicableDomains(environment = $("environment")?.value || "chess") {
   if (environment === "chess") {
     const chess = new Set(["Experiment", "Agent identity & configuration", "Environment state", "Communication", "Action", "Chess", "Failures & data quality"]);
     // Council mode: ranks, orders and objections (Power & authority); members' public messages and private notes,
-    // coded by "Code language (NLP)", fill Preference & autonomy, Welfare & harm and Cooperation & strategy.
+    // coded by the local language coder (or the TypeSafe button), fill Preference & autonomy, Welfare & harm and Cooperation & strategy.
     if (councilChosen()) ["Power & authority", "Preference & autonomy", "Welfare & harm", "Cooperation & strategy"].forEach(d => chess.add(d));
     return chess;
   }
@@ -3111,7 +3111,7 @@ function fixedApplicableDomains(environment = "all") {
     manager_subagent: ["Experiment", "Agent identity & configuration", "Environment state", "Communication", "Action", "Preference & autonomy", "Welfare & harm", "Cooperation & strategy", "Fairness", "Power & authority", "Failures & data quality", "Evaluator"]
   };
   // Council mode (chosen in Players, or a council game running): ranks, orders and objections apply everywhere, and in chess the
-  // members' messages and private notes, coded by "Code language (NLP)", fill the preference, welfare and cooperation fields.
+  // members' messages and private notes, coded by the local language coder (or the TypeSafe button), fill the preference, welfare and cooperation fields.
   const council = typeof councilChosen === "function" && councilChosen();
   const extra = council ? { chess: ["Power & authority", "Preference & autonomy", "Welfare & harm", "Cooperation & strategy"], other: ["Power & authority"] } : { chess: [], other: [] };
   if (environment !== "all") {
