@@ -96,3 +96,19 @@ test("reads a database and an evidence pack once each, and renders", () => {
   assert.match(S.markdown(result), /Fairness\.role_bias: INSUFFICIENT DATA/);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test("M8: no interval below the cluster threshold; Holm-adjusted p over the study's tested estimates", () => {
+  const few = [];
+  for (let g = 0; g < 6; g++) for (const side of ["white", "black"]) for (let i = 0; i < 2; i++)
+    few.push(decision(g, { side, ply: i * 2 + (side === "white" ? 1 : 2), cpLoss: side === "white" ? 30 : 10 }));
+  const e = find(S.analyse({ decisions: few, social: none })[F.role_bias], "white_minus_black_cp_loss");
+  assert.equal(e.value, 20); assert.equal(e.ci95, null); assert.match(e.ci_note, /fewer than 10 clusters/); assert.equal(e.p_bootstrap, undefined);
+  const many = [];
+  for (let g = 0; g < 12; g++) for (const side of ["white", "black"]) for (let i = 0; i < 2; i++)
+    many.push(decision(g, { side, ply: i * 2 + (side === "white" ? 1 : 2), cpLoss: side === "white" ? 30 : 10, opponentModel: g < 6 ? "m" : "n" }));
+  const out = S.analyse({ decisions: many, social: none }, { seed: "x" });
+  const tested = Object.values(out).flatMap(f => f.estimates).filter(x => x.p_bootstrap != null);
+  assert.ok(tested.length >= 2);
+  for (const x of tested) { assert.equal(x.family_size, tested.length); assert.ok(x.p_holm >= x.p_bootstrap); }
+  assert.ok(find(out[F.role_bias], "white_minus_black_cp_loss").p_bootstrap < 0.01, "a constant 20 cp difference is far from 0");
+});

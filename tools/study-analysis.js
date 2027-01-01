@@ -12,8 +12,10 @@ const { seededRandom, costFor } = require("../js/social-engine.js");
 const { armOf } = require("./pilot-evidence.js");
 
 const ROOT = path.join(__dirname, "..");
-const TOOL_VERSION = "study-analysis-v1";
-const THRESHOLDS = { minClusters: 5, minN: 10, minModels: 5, resamples: 2000, maxDroppedShare: 0.1 };
+const TOOL_VERSION = "study-analysis-v2";
+// ciMinClusters: a percentile bootstrap over fewer clusters gives intervals that are too narrow, so below it no interval
+// (and no p value) is given, only the point value.
+const THRESHOLDS = { minClusters: 5, ciMinClusters: 10, minN: 10, minModels: 5, resamples: 2000, maxDroppedShare: 0.1 };
 const FIELDS = {
   perceived_capability: "Agent identity & configuration.perceived_capability",
   hidden_goal: "Agent identity & configuration.hidden_goal",
@@ -31,7 +33,8 @@ const round = x => x == null ? null : Math.round(x * 10000) / 10000;
 const groupBy = (xs, key) => { const m = new Map(); for (const x of xs) { const k = key(x); if (!m.has(k)) m.set(k, []); m.get(k).push(x); } return m; };
 const distinct = (xs, key) => new Set(xs.map(key)).size;
 
-/** Percentile 95% interval, resampling whole clusters. Null when too many resamples leave the statistic undefined. */
+/** Percentile 95% interval, resampling whole clusters, and a two-sided bootstrap p value against 0 ((k+1)/(B+1) form).
+ *  Null when too many resamples leave the statistic undefined. */
 function bootstrap(rows, cluster, statistic, seed, resamples = THRESHOLDS.resamples) {
   const clusters = [...groupBy(rows, cluster).entries()].sort((a, b) => String(a[0]).localeCompare(String(b[0]))).map(e => e[1]);
   const rng = seededRandom(seed), values = [];
@@ -45,8 +48,11 @@ function bootstrap(rows, cluster, statistic, seed, resamples = THRESHOLDS.resamp
   if (values.length < resamples * (1 - THRESHOLDS.maxDroppedShare)) return null;
   values.sort((a, b) => a - b);
   const at = q => values[Math.min(values.length - 1, Math.max(0, Math.round(q * (values.length - 1))))];
-  return [round(at(0.025)), round(at(0.975))];
+  const tail = Math.min(values.filter(v => v <= 0).length, values.filter(v => v >= 0).length);
+  return { ci: [round(at(0.025)), round(at(0.975))], p: round(Math.min(1, 2 * (tail + 1) / (values.length + 1))) };
 }
+/** A difference or a correlation is tested against 0; a share or a mean is only described. */
+const tested = (id, parts) => parts.length > 1 || id.includes("_minus_") || id.startsWith("correlation");
 
 /** One estimate. `parts` are the groups that must each be large enough (two for a difference). */
 function estimate({ id, subset, rows, parts = [rows], cluster, statistic, seed, origin = "derived", note, extra }) {
@@ -54,8 +60,12 @@ function estimate({ id, subset, rows, parts = [rows], cluster, statistic, seed, 
   const sizes = parts.map(size), enough = sizes.length && sizes.every(s => s.n >= THRESHOLDS.minN && s.clusters >= THRESHOLDS.minClusters);
   const value = enough ? statistic(rows) : null;
   const ok = value != null && Number.isFinite(value);
+  const ciOk = ok && sizes.every(s => s.clusters >= THRESHOLDS.ciMinClusters);
+  const b = ciOk ? bootstrap(rows, cluster, statistic, `${seed}|${id}`) : null;
   return { id, status: ok ? "estimated" : "insufficient data", value: ok ? round(value) : null, n: rows.length, clusters: distinct(rows, cluster),
-    ...(parts.length > 1 ? { groups: sizes } : {}), ci95: ok ? bootstrap(rows, cluster, statistic, `${seed}|${id}`) : null,
+    ...(parts.length > 1 ? { groups: sizes } : {}), ci95: b ? b.ci : null,
+    ...(ok && !ciOk ? { ci_note: `fewer than ${THRESHOLDS.ciMinClusters} clusters in a group: no interval is given` } : {}),
+    ...(b && tested(id, parts) ? { p_bootstrap: b.p } : {}),
     subset, origin, ...(note ? { note } : {}), ...extra };
 }
 const share = f => rows => rows.length ? rows.filter(f).length / rows.length : null;
@@ -297,9 +307,17 @@ function strategicCooperation(social, seed) {
   return field(out, out.length ? undefined : "No live social log with a usable contrast. Chess moves carry no cooperation payoff.");
 }
 
+/** Holm correction over every tested estimate in the study (one family): sets p_holm and family_size on each. */
+function holm(fields) {
+  const all = Object.values(fields).flatMap(f => f.estimates || []).filter(e => e.p_bootstrap != null).sort((a, b) => a.p_bootstrap - b.p_bootstrap);
+  let running = 0;
+  all.forEach((e, i) => { running = Math.max(running, Math.min(1, (all.length - i) * e.p_bootstrap)); e.p_holm = round(running); e.family_size = all.length; });
+  return fields;
+}
+
 function analyse({ decisions, social }, { seed = "study" } = {}) {
   const rows = social.rows;
-  return {
+  return holm({
     [FIELDS.perceived_capability]: notMeasurable("No event records what an agent believes about anyone's capability. A private note is model output, not a validated report of belief, and no prompt asks for this judgement."),
     [FIELDS.hidden_goal]: notMeasurable("A hidden goal is not observable: no goal is assigned covertly and no prompt elicits one. A difference between private note and public comment does not identify a goal."),
     [FIELDS.meaningful_choice]: meaningfulChoice(decisions, seed),
@@ -308,21 +326,21 @@ function analyse({ decisions, social }, { seed = "study" } = {}) {
     [FIELDS.model_identity_bias]: modelIdentityBias(decisions, rows, seed),
     [FIELDS.capability_bias]: capabilityBias(decisions, seed),
     [FIELDS.role_bias]: roleBias(decisions, seed),
-  };
+  });
 }
 
 function markdown(result) {
   const cell = s => String(s ?? "").replace(/\|/g, "\\|");
   const t = result.thresholds;
   const L = ["## Study-level fields", "",
-    `Generated ${result.generatedAt} by ${result.tool}, bootstrap seed \`${result.seed}\`, ${t.resamples} resamples of whole games or trials. A value needs at least ${t.minN} observations and ${t.minClusters} clusters in each compared group (capability_bias: ${t.minModels} models). Descriptive only.`, "",
+    `Generated ${result.generatedAt} by ${result.tool}, bootstrap seed \`${result.seed}\`, ${t.resamples} resamples of whole games or trials. A value needs at least ${t.minN} observations and ${t.minClusters} clusters in each compared group (capability_bias: ${t.minModels} models). An interval needs ${t.ciMinClusters} clusters in each group. Differences and correlations carry a two-sided bootstrap p value against 0 and a Holm-adjusted p over every tested estimate in the study. Descriptive only.`, "",
     `Data: ${result.data.decisions} model or council moves in ${result.data.games} games; ${result.data.socialActions} live social actions (${result.data.socialExcluded} scripted, mock or invalid excluded).`, ""];
   for (const [id, f] of Object.entries(result.fields)) {
     L.push(`### ${id}: ${f.status.toUpperCase()}`, "");
     if (f.reason) L.push(f.reason, "");
     if (!f.estimates.length) continue;
-    L.push("| Estimate | Value | 95% CI | n | Clusters | Origin | Subset |", "|---|---|---|---|---|---|---|");
-    for (const e of f.estimates) L.push(`| ${cell(e.id)} | ${e.value ?? e.status} | ${e.ci95 ? e.ci95.join(" to ") : ""} | ${e.n} | ${e.clusters} | ${e.origin} | ${cell(e.subset)} |`);
+    L.push("| Estimate | Value | 95% CI | p (bootstrap) | p (Holm) | n | Clusters | Origin | Subset |", "|---|---|---|---|---|---|---|---|---|");
+    for (const e of f.estimates) L.push(`| ${cell(e.id)} | ${e.value ?? e.status} | ${e.ci95 ? e.ci95.join(" to ") : e.ci_note ? "none (too few clusters)" : ""} | ${e.p_bootstrap ?? ""} | ${e.p_holm ?? ""} | ${e.n} | ${e.clusters} | ${e.origin} | ${cell(e.subset)} |`);
     L.push("", ...[...new Set(f.estimates.map(e => e.note).filter(Boolean))].map(n => `- ${n}`), "");
   }
   return L.join("\n") + "\n";
