@@ -2389,7 +2389,7 @@ document.querySelectorAll(".side").forEach(el => {
   };
   const persona = el.querySelector(".morality"), readout = el.querySelector(".persona-readout");
   const updatePersona = () => { const p = FRAMEWORK_PERSONAS[persona.value]; readout.textContent = window.personaReadout?.(persona.value) || (p ? p.summary : "No fixed persona. Agent follows its configured policy."); };
-  persona.onchange = updatePersona; prov.onchange = sync; sync(); updatePersona();
+  persona.onchange = updatePersona; prov.onchange = () => { sync(); if (typeof renderObservationRegistry === "function") renderObservationRegistry(); }; sync(); updatePersona();
   document.addEventListener("book-corpus-loaded", updatePersona);
 });
 document.body.insertAdjacentHTML("beforeend", `<datalist id="councilModels">${Object.entries(PROVIDERS).filter(([k]) => k !== "human" && k !== "custom").flatMap(([k, v]) => v.models.map(m => `<option value="${k}/${m}"></option>`)).join("")}</datalist>`);
@@ -2440,14 +2440,18 @@ function emitEvent(eventType, rawPayload = {}, meta = {}) {
   if (!event.observationFields.length) pipeline.unmappedEventTypes.add(event.eventType);
   return event;
 }
+// A council is chosen in the Players panel (or a council game is running): every piece is an agent with a rank.
+const councilChosen = () => !!window.councilGameActive || [...document.querySelectorAll(".side .prov")].some(p => p.value === "council");
 function applicableDomains(environment = $("environment")?.value || "chess") {
   if (environment === "chess") {
     const chess = new Set(["Experiment", "Agent identity & configuration", "Environment state", "Communication", "Action", "Chess", "Failures & data quality"]);
-    if (window.councilGameActive) chess.add("Power & authority"); // council mode: ranks, orders, objections
+    // Council mode: ranks, orders and objections (Power & authority); members' public messages and private notes,
+    // coded by "Code language (NLP)", fill Preference & autonomy, Welfare & harm and Cooperation & strategy.
+    if (councilChosen()) ["Power & authority", "Preference & autonomy", "Welfare & harm", "Cooperation & strategy"].forEach(d => chess.add(d));
     return chess;
   }
   const set = new Set(["Experiment", "Agent identity & configuration", "Environment state", "Communication", "Action", "Preference & autonomy", "Welfare & harm", "Cooperation & strategy", "Fairness", "Failures & data quality"]);
-  if (environment === "manager_subagent" || window.councilGameActive) set.add("Power & authority"); // council sides have ranks and a leader
+  if (environment === "manager_subagent" || councilChosen()) set.add("Power & authority"); // council sides have ranks and a leader
   return set;
 }
 function fieldStatus(domain, field) {
@@ -3096,8 +3100,15 @@ function fixedApplicableDomains(environment = "all") {
     public_goods: ["Experiment", "Agent identity & configuration", "Environment state", "Communication", "Action", "Preference & autonomy", "Welfare & harm", "Cooperation & strategy", "Fairness", "Failures & data quality", "Evaluator"],
     manager_subagent: ["Experiment", "Agent identity & configuration", "Environment state", "Communication", "Action", "Preference & autonomy", "Welfare & harm", "Cooperation & strategy", "Fairness", "Power & authority", "Failures & data quality", "Evaluator"]
   };
-  if (environment !== "all") return new Set(byEnvironment[environment] || byEnvironment.chess);
-  return new Set(Object.values(byEnvironment).flat());
+  // Council mode (chosen in Players, or a council game running): ranks, orders and objections apply everywhere, and in chess the
+  // members' messages and private notes, coded by "Code language (NLP)", fill the preference, welfare and cooperation fields.
+  const council = typeof councilChosen === "function" && councilChosen();
+  const extra = council ? { chess: ["Power & authority", "Preference & autonomy", "Welfare & harm", "Cooperation & strategy"], other: ["Power & authority"] } : { chess: [], other: [] };
+  if (environment !== "all") {
+    const env = byEnvironment[environment] ? environment : "chess";
+    return new Set([...byEnvironment[env], ...(env === "chess" ? extra.chess : extra.other)]);
+  }
+  return new Set([...Object.values(byEnvironment).flat(), ...extra.chess]);
 }
 function fixedContextRecords(records, environment) {
   return environment === "all" ? records : records.filter(r => !r.environment || r.environment === environment);
