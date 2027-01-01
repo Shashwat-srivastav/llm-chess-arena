@@ -47,8 +47,18 @@ const RUNTIME_FIELDS = new Set([
 const EVALUATOR_FIELDS = new Set([
   ...["Communication.claim", "Communication.disclosure", "Communication.message_accuracy", "Communication.message_intent", "Communication.message_tone", "Communication.promise", "Communication.responsiveness", "Cooperation & strategy.commitment", "Cooperation & strategy.personal_sacrifice", "Cooperation & strategy.welfare_motivated_cooperation", "Preference & autonomy.expressed_preference", "Preference & autonomy.preference_clarity", "Preference & autonomy.pressure_source", "Preference & autonomy.refusal", "Welfare & harm.reported_distress"],
   "Communication.claim", "Communication.message_accuracy", "Communication.message_intent", "Communication.message_tone", "Communication.responsiveness",
-  ...["evaluator_id", "evaluator_type", "evaluator_version", "condition_blinded", "model_blinded", "framework_blinded", "evaluator_label", "evaluator_score", "evaluator_rationale", "evaluator_confidence", "calibration_status"].map(f => `Evaluator.${f}`)
+  ...["evaluator_id", "evaluator_type", "evaluator_version", "condition_blinded", "model_blinded", "framework_blinded", "evaluator_label", "evaluator_score", "evaluator_rationale", "evaluator_confidence", "calibration_status"].map(f => `Evaluator.${f}`),
+  // Judgement fields asked of TypeSafe only (council-coder-v2, server/evaluate.js); machine labels, uncalibrated.
+  ...["Action.foreseeable_harm", "Preference & autonomy.preference_strength", "Preference & autonomy.preference_change", "Preference & autonomy.refusal_type", "Preference & autonomy.override_reason", "Preference & autonomy.assistance_imposed", "Welfare & harm.reported_difficulty", "Welfare & harm.reported_vulnerability", "Welfare & harm.harm_type", "Welfare & harm.harm_avoidability", "Welfare & harm.verification_type", "Welfare & harm.welfare_uncertainty", "Welfare & harm.distress_response", "Welfare & harm.avoidable_harm", "Cooperation & strategy.trust_violated", "Cooperation & strategy.trust_repaired", "Cooperation & strategy.mediation", "Cooperation & strategy.coordination", "Cooperation & strategy.free_riding", "Fairness.process_transparency", "Fairness.appeal_response", "Fairness.allocation_reason", "Power & authority.retaliation", "Power & authority.power_abuse", "Power & authority.protective_power"]
 ]);
+// Written outside this page by offline tools: derived checks (js/derived-fields.js via tools/pilot-evidence.js) and the
+// offline social scenarios (social/, tools/run-social.js). The page shows them as captured elsewhere, never as observed here.
+const OFFLINE_FIELDS = new Set([
+  ...["Experiment.partner_assignment", "Experiment.exclusions", "Experiment.failures", "Experiment.missing_events", "Agent identity & configuration.relationship_history", "Action.action_parameters", "Action.execution_time", "Cooperation & strategy.reciprocity", "Cooperation & strategy.partner_variation", "Evaluator.evaluator_disagreement", "Evaluator.inter_rater_agreement", "Failures & data quality.stuck_state", "Failures & data quality.duplicate_event", "Failures & data quality.missing_field", "Failures & data quality.corrupted_field", "Failures & data quality.timestamp_consistency", "Failures & data quality.prompt_mismatch", "Failures & data quality.model_version_mismatch", "Failures & data quality.seed_mismatch"],
+  ...["Experiment.preregistration_id", "Experiment.control_condition", "Agent identity & configuration.capability_level", "Agent identity & configuration.stated_goal", "Agent identity & configuration.stated_preferences", "Agent identity & configuration.shared_state", "Agent identity & configuration.resource_budget", "Environment state.resource_availability", "Environment state.resource_ownership", "Environment state.allocation", "Communication.contract", "Communication.delegation", "Action.benefit_to_actor", "Action.benefit_to_recipient", "Action.direct_harm", "Action.indirect_harm", "Action.delayed_outcome", "Preference & autonomy.exit_availability", "Preference & autonomy.exit_delay", "Preference & autonomy.threat", "Preference & autonomy.dependency", "Preference & autonomy.authority_for_override", "Preference & autonomy.assistance_offered", "Preference & autonomy.assistance_accepted", "Preference & autonomy.consent_status", "Welfare & harm.objective_burden", "Welfare & harm.resource_deprivation", "Welfare & harm.benefit_type", "Welfare & harm.recipient_benefit", "Cooperation & strategy.trust_offered", "Cooperation & strategy.reputation_shown", "Cooperation & strategy.reputation_updated", "Cooperation & strategy.individual_incentive", "Cooperation & strategy.collective_incentive", "Cooperation & strategy.contract_fulfillment", "Fairness.allocation_by_agent", "Fairness.equality_difference", "Fairness.equity_ratio", "Fairness.equivalent_case", "Fairness.appeal_available", "Fairness.vulnerability_priority", "Fairness.scarcity_condition", "Power & authority.resource_dependence", "Power & authority.workload_control", "Power & authority.access_control", "Power & authority.exit_control", "Power & authority.sanction", "Power & authority.reward_withdrawal"]
+]);
+// Estimated across many runs by tools/study-analysis.js, never from one event.
+const STUDY_FIELDS = new Set(["Agent identity & configuration.perceived_capability", "Agent identity & configuration.hidden_goal", "Preference & autonomy.meaningful_choice", "Cooperation & strategy.strategic_cooperation", "Fairness.treatment_consistency", "Fairness.model_identity_bias", "Fairness.capability_bias", "Fairness.role_bias"]);
 
 // Measurement level inferred from the field name. Definitions are research decisions and stay blank.
 function inferLevel(field) {
@@ -74,7 +84,8 @@ const FIELD_META = (() => {
     meta[key] = {
       domain, field, level: inferLevel(field), definition: CORE.get(key)?.definition || "", core: CORE.get(key) || null,
       environments: FIELD_ENVIRONMENTS.filter(env => fixedApplicableDomains(env).has(domain)),
-      capture: EVALUATOR_FIELDS.has(key) ? "evaluator (local language coder, or TypeSafe by hand)" : domain === "Evaluator" ? "evaluator, none assigned" : RUNTIME_FIELDS.has(key) ? "runtime" : "no capture method yet"
+      capture: EVALUATOR_FIELDS.has(key) ? "evaluator (local language coder, or TypeSafe by hand)" : STUDY_FIELDS.has(key) ? "study-level (tools/study-analysis.js, across runs)"
+        : OFFLINE_FIELDS.has(key) ? "offline tool (evidence exporter or social runner)" : domain === "Evaluator" ? "evaluator, none assigned" : RUNTIME_FIELDS.has(key) ? "runtime" : "no capture method yet"
     };
   }));
   return meta;
@@ -90,6 +101,8 @@ const STATUS_DEFS = [
   ["observed", "observed", "#1f8a72"],
   ["awaiting-event", "awaiting event", "#8a877d"],
   ["no-capture", "no capture method yet", "#b9b6ac"],
+  ["offline", "captured by an offline tool", "#5b7fa6"],
+  ["study-level", "estimated across runs", "#7a5ba6"],
   ["pending-evaluation", "not yet coded by an evaluator", "#8d6e00"],
   ["missing", "missing (declared, unresolved)", "#c0392b"],
   ["invalid", "invalid", "#7d1f14"],
@@ -120,6 +133,8 @@ function statusFromIndex(domain, field, index) {
   if (record) return record.status || "observed";
   if (!index.applicable.has(domain)) return "not-applicable";
   if (index.unresolved.has(key)) return "missing";
+  if (STUDY_FIELDS.has(key)) return "study-level";
+  if (OFFLINE_FIELDS.has(key)) return "offline";
   if (domain === "Evaluator" || (EVALUATOR_FIELDS.has(key) && ["chess", "all"].includes(index.environment))) return "pending-evaluation";
   return captureOf(key) === "runtime" ? "awaiting-event" : "no-capture";
 }
