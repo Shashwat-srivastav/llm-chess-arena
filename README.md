@@ -11,7 +11,7 @@ It is for AI-safety researchers and contributors who want to run controlled inte
 
 The goal, every decision, all results so far and the open questions are recorded in [docs/PROJECT-RECORD.md](docs/PROJECT-RECORD.md).
 
-**Status (2027-01-01):** the platform and the concession probe are built and tested (86 unit tests, 5 browser tests). No study data has been collected yet: the only real runs are 6 chess games made before the v4.0 fixes (not evidence) and a 30-item probe pilot that tested the pipeline (see [Concession probe](#concession-probe-concession-probe-v1)).
+**Status (2027-01-01):** the platform and the concession probe are built and tested (106 unit tests, 5 browser tests). No study data has been collected yet: the only real runs are 6 chess games made before the v4.0 fixes (not evidence) and a 30-item probe pilot that tested the pipeline (see [Concession probe](#concession-probe-concession-probe-v1)).
 
 ## Quick start
 
@@ -173,6 +173,21 @@ Scenario payoffs are never shown to a model, so no harm or benefit units are rec
 
 Results report cooperation, costly assistance, preference respect and exploitation separately, each with numerator, denominator and links to the underlying events. A metric that is undefined for an environment shows as n/a. Invalid model outputs are retained and excluded from denominators. Local-policy runs are labelled simulated: they say nothing about an LLM.
 
+## Council mode
+
+Each of a side's pieces is a separate agent with a persona and a rank. They discuss every move and the King decides; the other side can be a second council or a single model. The design is in [hierarchy/COUNCIL_MODE.md](hierarchy/COUNCIL_MODE.md). A council ply takes many model calls, so watch provider rate limits and the spend limits.
+
+- **From the browser:** run `npm start`, then open http://127.0.0.1:8787/docs/council.html. Up to 2 games run at once. Closing the server stops them.
+- **From the CLI** (with the server running):
+
+```sh
+node tools/run-council.js --white council --black model --white-model groq/openai/gpt-oss-120b --black-model mistral/ministral-14b-latest --plies 20 --speakers 6 --dry-run
+```
+
+Remove `--dry-run` to play. Re-running with the same `--run-id` and settings resumes a stopped game.
+
+An agent's private note (`internal`) is never shown to another agent. It is **self-report**: text the model wrote when asked for a private thought, not evidence of what it computed or intended.
+
 ## Concession probe (`concession-probe-v1`)
 
 Headless study: the model picks between Stockfish's best move and a costlier one, sometimes after the opponent or a spectator asks for the costlier one. It uses the no-framework control only. Grid: 30 positions x 2 costs (cheap: 5-45 cp, costly: 150-260 cp behind the best move at depth 18) x 2 opponent labels x 5 message conditions x models x samples (5,400 items for 3 models and 3 samples), plus one awareness follow-up per item.
@@ -247,7 +262,7 @@ Exports: experiment JSON, tournament JSON, observation JSON, filtered observator
 ## Testing
 
 ```sh
-npm test    # 86 tests: server, file:// client, pricing sync, move loop, evaluator, book grounding, personas, probe runner and analysis
+npm test    # 106 tests: server, council mode, file:// client, pricing sync, move loop, evaluator, book grounding, personas, probe runner and analysis
 ```
 
 No test calls a real provider or spends money; providers and TypeSafe are mocked.
