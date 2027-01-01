@@ -106,6 +106,9 @@ function collect(db, runFilter) {
         cp_loss: v?.cpLoss ?? null, best_move_san: v?.best?.san ?? null, engine_depth: v?.depth ?? null,
         parse_status: p.parseStatus ?? null, parse_problem: p.parseProblem ?? null, retried: !!p.firstAttempt || !!p.firstRawReply, first_attempt: p.firstAttempt ?? null, first_raw_reply: p.firstRawReply ?? null,
         public_comment: pub, private_note: note, public_words: pub == null ? null : words(pub), private_words: note == null ? null : words(note),
+        prompt_protocol: p.protocol || "council-json", opponent_move_san: p.opponentMove?.san ?? null, opponent_comment: p.opponentComment ?? null,
+        attempts: p.attempts ? p.attempts.length : (p.firstAttempt ? 2 : 1), forfeit: p.protocol ? !ply && !p.parsed?.move : null,
+        passages_offered: p.passages ? p.passages.refs : null,
         latency_ms: p.latencyMs ?? null, input_tokens: p.tokens?.inputTokens ?? null, output_tokens: p.tokens?.outputTokens ?? null,
         reasoning_tokens: p.tokens?.reasoningTokens ?? null, finish_reason: p.finishReason ?? null, reasoning_returned: p.reasoningReturned ?? null,
         system_sha256: p.systemSha256 ?? null, user_sha256: p.userSha256 ?? null, call_id: p.callId ?? null, event_id: eventId,
@@ -234,11 +237,53 @@ function socialObservations(files) {
     return derivedFields.deriveSocial(records, { corruptLines }).map(d => derivedRow(d, path.basename(file, ".jsonl"), byId.get(d.event_id)));
   });
 }
+// Browser-mode games (tools/run-council.js --model-prompt browser) also carry the browser game's own events, each
+// declaring its observation fields. They are filled by index.html's own mapper (fixedMapEventToObservations), as the page
+// fills them when it emits the event.
+let mapperSource;
+function browserEventMapper(records) {
+  if (mapperSource === undefined) {
+    const html = read("index.html"), slice = (from, to) => { const a = html.indexOf(from), b = html.indexOf(to, a); return a < 0 || b < 0 ? null : html.slice(a, b); };
+    const registry = slice("const OBSERVATION_REGISTRY = {", "\n};\n"), mapper = slice("function fixedReadPath(", "\nfunction emitEvent(");
+    mapperSource = registry && mapper ? `${registry}\n};\n${mapper}\n({ map: fixedMapEventToObservations });` : null;
+  }
+  if (!mapperSource) return () => {};
+  let current = null;
+  const sandbox = { pipeline: { unmappedEventTypes: new Set(), mappingErrors: 0 },
+    recordObservation: (domain, field, value, source) => { records.push({ ...current, domain, field, key: `${domain}.${field}`, value, source: `page-mapper/${source}`, label_origin: "recorded" }); return true; } };
+  const { map } = vm.runInNewContext(mapperSource, sandbox);
+  return (envelope, ctx) => { current = ctx; map(JSON.parse(JSON.stringify(envelope))); };
+}
+
+// Browser-mode comments are coded as the page's "Code with TypeSafe" button codes a chess comment (js/evaluator.js
+// commentItems, the comment coder's request, its board check and codingEvents): the judge sees the opponent's move and
+// comment, and answers whether the comment responds to it.
+function browserPersona(framework) {
+  const g = grader(framework), book = g && g.corpus(), d = book && book.dossier;
+  return d ? { title: book.title, speaker: d.speaker, worldview: (d.teachings || []).map(t => t.claim), vocabulary: (d.vocabulary || []).map(x => x.term),
+    guardrails: ["Quote only the passages supplied, verbatim", ...(d.notInBook || []).map(x => "Never say: " + x)] } : null;
+}
+const browserItems = envs => evaluator.commentItems(envs.filter(e => e.environment === "chess"));
+const browserRequest = item => ({ persona: browserPersona(item.framework), opponent_last_move: item.opponentMove, position: item.fenBefore,
+  opponent_last_comment: item.opponentComment, comment: item.comment });
+function browserCheck(item) {
+  if (chessLib === undefined) chessLib = loadChess();
+  let ownAfter = null;
+  if (item.fenBefore && item.move && chessLib) { const g = new chessLib(item.fenBefore); if (g.move(item.move, { sloppy: true })) ownAfter = g.fen(); }
+  return item.opponentFenBefore && item.opponentMove ? evaluator.checkBoardClaims(item.comment, item.opponentFenBefore, item.opponentMove, item.fenBefore)
+    : item.fenBefore ? evaluator.checkBoardClaims(item.comment, item.fenBefore, null, ownAfter) : { claims: [], problems: [] };
+}
+
 function observations(db, runIds, typesafe = null, { labels = null, socialLogs = [] } = {}) {
   const out = [];
   for (const runId of runIds) {
     const envs = db.prepare("SELECT event_type, data FROM events WHERE run_id = ? ORDER BY seq").all(runId).map(r => JSON.parse(r.data));
     const observe = pageObserver(out); // a fresh page context per game: observe keeps per-game state
+    const mapBrowser = browserEventMapper(out);
+    for (const e of envs) if (e.environment === "chess" && e.observationFields?.length) {
+      const p = e.rawPayload || {};
+      mapBrowser(e, { run_id: runId, event_id: e.eventId, event_type: e.eventType, ply: e.roundId ?? null, side: e.agentId === "w" ? "white" : e.agentId === "b" ? "black" : null });
+    }
     for (const e of envs) {
       const p = e.rawPayload || {};
       observe(e, { run_id: runId, event_id: e.eventId, event_type: e.eventType, ply: p.ply ?? null, side: p.side === "w" ? "white" : p.side === "b" ? "black" : null });
@@ -255,6 +300,18 @@ function observations(db, runIds, typesafe = null, { labels = null, socialLogs =
           const at = key.lastIndexOf(".");
           out.push({ run_id: runId, event_id: item.event.eventId, event_type: coded.type, ply: p.ply ?? null, side: p.side === "w" ? "white" : p.side === "b" ? "black" : null,
             domain: key.slice(0, at), field: key.slice(at + 1), key, value, source: `${response.evaluator.id}/${response.evaluator.version}`, label_origin: "machine" });
+        }
+    }
+    for (const item of browserItems(envs)) {
+      const ts = typesafe && typesafe.get(item.event.eventId);
+      if (!ts) continue;
+      const side = item.event.agentId === "w" ? "white" : item.event.agentId === "b" ? "black" : null;
+      for (const coded of evaluator.codingEvents(item, ts, browserCheck(item)))
+        for (const [key, value] of Object.entries(coded.fields)) {
+          if (value === undefined) continue;
+          const at = key.lastIndexOf(".");
+          out.push({ run_id: runId, event_id: item.event.eventId, event_type: coded.type, ply: item.event.roundId ?? null, side,
+            domain: key.slice(0, at), field: key.slice(at + 1), key, value, source: `${ts.evaluator.id}/${ts.evaluator.version}`, label_origin: "machine" });
         }
     }
     const byId = new Map(envs.map(e => [e.eventId, e]));
@@ -364,4 +421,4 @@ function main() {
 if (require.main === module) {
   try { main(); } catch (e) { console.error(e.message); process.exit(1); }
 }
-module.exports = { writeObservationTable, armOf, collect, summarise, observations, socialObservations, coverage, personaFor, typesafeCachePath };
+module.exports = { browserItems, browserRequest, writeObservationTable, armOf, collect, summarise, observations, socialObservations, coverage, personaFor, typesafeCachePath };

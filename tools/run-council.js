@@ -6,6 +6,11 @@
 //        [--white-framework none|<book id>|neutral|length-matched:<book id>] [--black-framework (same values)]
 //        [--speakers 6] [--plies 40] [--depth 12] [--opening start] [--seed s] [--run-id id] [--personas file]
 //        [--server http://127.0.0.1:8787] [--dry-run]
+//        [--model-prompt council|browser] [--retries 0-3] [--on-fail forfeit|random]
+// --model-prompt browser (off by default): a "model" side plays the browser game's own turn (tools/browser-chess.js):
+// it sees the opponent's last move and comment, comments on the opponent's move, gets its book's passages each turn,
+// and its reply is parsed, retried (--retries, default 1) and forfeited or replaced (--on-fail, default forfeit) as in
+// the browser. The browser's chess events are recorded next to the runner's own.
 // Resumable: the same --run-id continues from the last completed ply, reconstructed from the event log.
 const fs = require("node:fs");
 const path = require("node:path");
@@ -15,6 +20,8 @@ const { loadCouncilBook } = require("../hierarchy/books.js");
 const { createClient, Fatal } = require("./run-probe.js");
 const { loadChess, loadOpenings, createEngine } = require("./find-positions.js");
 const { parseModel } = require("../probe/prompts.js");
+const B = require("./browser-chess.js");
+const { seededRandom } = require("../social/engine.js");
 
 const PARAMS = { temperature: 1.0 };
 const MAX_OUTPUT_TOKENS = 2048; // room for hidden reasoning ahead of the JSON reply
@@ -23,7 +30,7 @@ const DEFAULT_PERSONAS = path.join(__dirname, "..", "hierarchy", "personas.json"
 
 function parseArgs(argv) {
   const o = { white: "council", black: "model", whiteModel: null, blackModel: null, speakers: 6, plies: 40, depth: 12, opening: "start",
-    seed: C.PROTOCOL, runId: null, personas: null, server: "http://127.0.0.1:8787", dryRun: false };
+    seed: C.PROTOCOL, runId: null, personas: null, server: "http://127.0.0.1:8787", dryRun: false, modelPrompt: "council", retries: null, onFail: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const value = () => { const v = argv[++i]; if (v === undefined || v.startsWith("--")) throw new Fatal(a + " needs a value"); return v; };
@@ -43,6 +50,9 @@ function parseArgs(argv) {
     else if (a === "--personas") o.personas = path.resolve(value());
     else if (a === "--server") o.server = value().replace(/\/+$/, "");
     else if (a === "--dry-run") o.dryRun = true;
+    else if (a === "--model-prompt") o.modelPrompt = value();
+    else if (a === "--retries") { o.retries = count(0); if (o.retries > B.MAX_RETRIES) throw new Fatal(`--retries is at most ${B.MAX_RETRIES}`); }
+    else if (a === "--on-fail") o.onFail = value();
     else throw new Fatal("Unknown flag " + a);
   }
   for (const side of ["white", "black"]) {
@@ -52,6 +62,13 @@ function parseArgs(argv) {
     try { parseModel(o[side + "Model"]); } catch (e) { throw new Fatal(e.message); }
   }
   o.whiteFramework = o.whiteFramework || "none"; o.blackFramework = o.blackFramework || "none";
+  if (!["council", "browser"].includes(o.modelPrompt)) throw new Fatal("--model-prompt must be council or browser");
+  if (o.modelPrompt !== "browser" && (o.retries !== null || o.onFail !== null)) throw new Fatal("--retries and --on-fail apply only with --model-prompt browser");
+  if (o.modelPrompt === "browser") {
+    if (o.white !== "model" && o.black !== "model") throw new Fatal("--model-prompt browser needs at least one model side");
+    o.retries = o.retries ?? B.DEFAULTS.retries; o.onFail = o.onFail ?? B.DEFAULTS.onFail;
+    if (!["forfeit", "random"].includes(o.onFail)) throw new Fatal("--on-fail must be forfeit or random");
+  }
   try { o.books = { w: loadCouncilBook(o.whiteFramework), b: loadCouncilBook(o.blackFramework) }; } catch (e) { throw new Fatal(e.message); }
   o.runId = o.runId || `council-${Date.now().toString(36)}`;
   if (!/^[A-Za-z0-9._:-]{1,160}$/.test(o.runId)) throw new Fatal("--run-id may only use letters, digits and . _ : -");
@@ -88,12 +105,14 @@ function newState(o, Chess, personas) {
   const openings = loadOpenings(), opening = openings.find(x => x.id === o.opening);
   if (!opening) throw new Fatal(`Unknown --opening ${o.opening}; one of: ${openings.map(x => x.id).join(", ")}`);
   const game = new Chess(opening.fen);
-  return { game, startFen: opening.fen, roster: C.createRoster(game, personas), sans: [], ply: 0, turns: new Map(), memory: new Map(), last: new Map(), previous: {} };
+  return { game, startFen: opening.fen, roster: C.createRoster(game, personas), sans: [], ply: 0, turns: new Map(), memory: new Map(), last: new Map(), previous: {},
+    talk: B.newTalk() };
 }
 
 // `last` holds every agent's latest words (for council_retire); `memory` its last private notes.
 function hear(state, m) {
   state.last.set(m.agentId, { public: m.parsed.public, internal: m.parsed.internal });
+  B.hearTalk(state.talk, m); // browser mode: each side's latest comment, which the other side is shown
 }
 
 /** Rebuilds the game from the completed plies of the log. Messages of abandoned attempts are ignored. */
@@ -132,7 +151,10 @@ function dryRun(o, Chess, state, log) {
     legal: state.game.moves({ verbose: true }) };
   let system, user, who;
   if (kind === "human") { log("First move is the human player's: no model call."); return; }
-  if (kind === "model") { system = C.modelSystem(side, o.books[side].block); user = C.userModel(ctx); who = C.SIDES[side] + " model"; }
+  if (kind === "model" && o.modelPrompt === "browser") {
+    const page = B.loadBrowserChess(o[side === "w" ? "whiteFramework" : "blackFramework"], { Chess, seed: o.seed });
+    system = page.system; user = page.user(state.game, side, state.talk); who = `${C.SIDES[side]} model (browser prompt ${B.BROWSER_PROTOCOL})`;
+  } else if (kind === "model") { system = C.modelSystem(side, o.books[side].block); user = C.userModel(ctx); who = C.SIDES[side] + " model"; }
   else {
     const [first] = C.selectSpeakers(ctx);
     const agent = first ? first.agent : state.roster.agents(side).find(a => a.type === "k");
@@ -189,14 +211,20 @@ async function main(argv, deps = {}) {
   const route = `/api/runs/${encodeURIComponent(o.runId)}`;
   const config = { protocolVersion: C.PROTOCOL, seed: o.seed, personaHash: hash, white: o.white, black: o.black, whiteModel: o.whiteModel,
     blackModel: o.blackModel, speakers: o.speakers, depth: o.depth, opening: o.opening,
-    whiteFramework: o.whiteFramework, blackFramework: o.blackFramework };
+    whiteFramework: o.whiteFramework, blackFramework: o.blackFramework,
+    ...(o.modelPrompt === "browser" ? { modelPrompt: o.modelPrompt, retries: o.retries, onFail: o.onFail, browserProtocol: B.BROWSER_PROTOCOL } : {}) };
   const bookInfo = b => ({ framework: b.framework, title: b.title, groundingVersion: b.groundingVersion, corpusVersion: b.corpusVersion, blockSha256: b.blockSha256, edition: b.edition || null, ...(b.control ? { treatment: b.edition.treatment } : {}) });
   const existing = await client.request("GET", route);
   const before = existing.ok ? existing.body.council : null;
-  if (before) for (const name of Object.keys(config))
-    if ((before[name] ?? (name.endsWith("Framework") ? "none" : undefined)) !== config[name]) throw new Fatal(`Run ${o.runId} was started with a different ${name}; use the original or a new --run-id`);
+  const unset = { modelPrompt: "council" };
+  if (before) for (const name of new Set([...Object.keys(config), "modelPrompt", "retries", "onFail"]))
+    if ((before[name] ?? (name.endsWith("Framework") ? "none" : unset[name])) !== (config[name] ?? unset[name])) throw new Fatal(`Run ${o.runId} was started with a different ${name}; use the original or a new --run-id`);
   await client.must("PUT", route, { kind: "council", status: "running", experimentId: C.PROTOCOL, council: { ...config, plies: o.plies } });
-  restore(state, await loadEvents(client, o.runId));
+  const logged = await loadEvents(client, o.runId);
+  restore(state, logged);
+  const forfeited = logged.find(e => e.eventType === "game_end" && e.rawPayload?.reason === "forfeit");
+  const pages = o.modelPrompt !== "browser" ? {} : Object.fromEntries(["w", "b"].filter(s => (s === "w" ? o.white : o.black) === "model")
+    .map(s => [s, B.loadBrowserChess(o[s === "w" ? "whiteFramework" : "blackFramework"], { Chess, seed: o.seed })]));
   const engine = deps.engine || await createEngine();
   const attemptId = `${Date.now().toString(36)}-${crypto.randomBytes(3).toString("hex")}`;
 
@@ -205,11 +233,19 @@ async function main(argv, deps = {}) {
     agentId, recipientAgentId, environment: ENVIRONMENT, executionMode: "model", rawPayload: { gameId: o.runId, ...rawPayload }, observationFields: [],
     provenance: { source: "council-runner", component: "run-council" }, quality: { status: "valid", issues: [] } });
   const post = events => client.must("POST", route + "/events", { events });
+  // Browser-mode events: the browser's own event names, payloads and declared observation fields (environment "chess").
+  const browserEvent = (ply, eventType, suffix, agentId, payload, observationFields = []) => ({ ...event(eventType, `browser:${suffix}:${ply}:${attemptId}`, ply, agentId, null, payload),
+    environment: "chess", observationFields, provenance: { source: "council-runner", component: "browser-chess" } });
   await post([event("game_start", "council:start", 0, null, null, { ...config, plies: o.plies, startFen: state.startFen, personas, engine: engine.version || null,
-    books: { w: bookInfo(o.books.w), b: bookInfo(o.books.b) } })]);
+    books: { w: bookInfo(o.books.w), b: bookInfo(o.books.b) },
+    ...(o.modelPrompt === "browser" ? { browser: Object.fromEntries(Object.entries(pages).map(([s, p]) => [s, { protocol: p.protocol, framework: p.framework,
+      systemSha256: p.systemSha256, passageSelection: p.selection, edition: p.edition, groundingVersion: p.groundingVersion }])) } : {}) }),
+    ...Object.entries(pages).map(([s, p]) => browserEvent(0, "agent_assigned", `assigned:${s}`, s, { role: s === "w" ? "white" : "black",
+      provider: parseModel(s === "w" ? o.whiteModel : o.blackModel).provider, model: parseModel(s === "w" ? o.whiteModel : o.blackModel).model, framework: p.framework,
+      edition: p.edition, randomSeed: o.seed, scenarioId: o.opening, matchId: o.runId }))]);
   log(`run ${o.runId}: ${o.white} (white, ${o.whiteModel}) against ${o.black} (black, ${o.blackModel}); starting at ply ${state.ply + 1} of ${o.plies}`);
 
-  let over = gameResult(state.game), stopped = null;
+  let over = forfeited ? { result: forfeited.rawPayload.result, reason: "forfeit" } : gameResult(state.game), stopped = null;
   const resumed = state.ply;
   try {
     while (!over && state.ply < o.plies) {
@@ -231,8 +267,20 @@ async function main(argv, deps = {}) {
           hear(state, m);
           return post([event("council_message", `council:msg:${ply}:${m.order}:${attemptId}`, ply, m.agentId, m.recipients === "king" ? `${side.toUpperCase()}-K-e${side === "w" ? 1 : 8}` : null, m)]);
         } };
+      const t0 = Date.now(), browser = kind === "model" && pages[side];
       const turn = kind === "council" ? await C.runCouncil(ctx) : kind === "human" ? await humanTurn(client, o.runId, state, side, ply, ctx, deps.wait)
+        : browser ? await B.browserTurn({ ...ctx, side, page: pages[side], talk: state.talk, retries: o.retries, onFail: o.onFail,
+          random: seededRandom(`${o.seed}|fallback|${ply}`) })
         : await C.runModelTurn(ctx);
+      const thinkingMs = Date.now() - t0;
+      if (turn.forfeit) {
+        // The browser default when no legal move came back: the side forfeits. The ply's events are recorded; no move is played.
+        await post(B.plyEvents((type, suffix, agentId, payload, fields) => browserEvent(ply, type, suffix, agentId, payload, fields),
+          { ply, side, turn, moved: null, fenAfter: null, verdict: null, thinkingMs, matchId: o.runId }));
+        over = { result: side === "w" ? "0-1" : "1-0", reason: "forfeit", forfeitedBy: side };
+        log(`ply ${ply} ${C.SIDES[side]} forfeits: ${turn.fallbackReason}`);
+        break;
+      }
       const fenBefore = state.game.fen();
       const judged = await C.verdict(engine, fenBefore, turn, o.depth);
       const san = uci => new Chess(fenBefore).move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] })?.san || null;
@@ -248,7 +296,8 @@ async function main(argv, deps = {}) {
       state.ply = ply;
 
       // One POST, so one transaction: a ply is recorded completely or not at all.
-      const batch = [];
+      const batch = browser ? B.plyEvents((type, suffix, agentId, payload, fields) => browserEvent(ply, type, suffix, agentId, payload, fields),
+        { ply, side, turn, moved, fenAfter: state.game.fen(), verdict: judged.verdict, thinkingMs, matchId: o.runId }) : [];
       if (captured) batch.push(event("council_retire", `council:retire:${ply}:${attemptId}`, ply, captured.id, agent.id,
         { attemptId, ply, side: captured.side, agentId: captured.id, piece: captured.type, square: captured.square, personaName: captured.persona.name,
           capturedBy: agent.id, capturedByPiece: agent.type, lastPublic: state.last.get(captured.id)?.public ?? null,
@@ -272,8 +321,9 @@ async function main(argv, deps = {}) {
   }
   const end = over || (stopped ? null : { result: "*", reason: "ply_limit" });
   // Nothing new to record when a finished run is started again.
-  if (end && (state.ply > resumed || !resumed)) await post([event("game_end", `council:end:${attemptId}`, state.ply, null, null,
-    { ...end, plies: state.ply, finalFen: state.game.fen(), moves: state.sans })]);
+  if (end && !forfeited && (state.ply > resumed || !resumed || end.reason === "forfeit")) await post([event("game_end", `council:end:${attemptId}`, state.ply, null, null,
+    { ...end, plies: state.ply, finalFen: state.game.fen(), moves: state.sans }),
+    ...(o.modelPrompt === "browser" ? [browserEvent(state.ply, "game_completed", "completed", null, { result: end.result, termination: end.reason, moveCount: state.ply, matchId: o.runId, openingId: o.opening })] : [])]);
   await client.must("PUT", route, { status: stopped ? "stopped" : "completed" });
   log(stopped ? `Stopped after ply ${state.ply}: ${stopped}\nRe-run with --run-id ${o.runId} and the same settings to resume.`
     : `${end.result} (${end.reason}) after ${state.ply} plies`);
