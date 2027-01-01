@@ -1,0 +1,118 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "dataset-label-v1",
+  "title": "Label record",
+  "description": "One value given to one field of one event by one coder. Human and machine labels are separate records in separate files.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "record_type",
+    "run_uid",
+    "label_uid",
+    "event_uid",
+    "source_item_id",
+    "field_id",
+    "value",
+    "status",
+    "coder_id",
+    "coder_version",
+    "codebook_version",
+    "derived_at_export",
+    "content_origin",
+    "label_origin",
+    "origin_basis"
+  ],
+  "properties": {
+    "record_type": {
+      "const": "label",
+      "description": "Record type."
+    },
+    "run_uid": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Stable run ID; null when a hand label matches no exported event."
+    },
+    "label_uid": {
+      "type": "string",
+      "description": "Stable label ID."
+    },
+    "event_uid": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The labelled event; null when a hand label matches no exported event."
+    },
+    "source_item_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Sample item ID of a hand label."
+    },
+    "field_id": {
+      "type": "string",
+      "description": "Codebook field ID or registry field (Domain.field)."
+    },
+    "value": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The value as text; objects are canonical JSON. null only when status is unavailable."
+    },
+    "status": {
+      "enum": [
+        "observed",
+        "unavailable",
+        "invalid"
+      ],
+      "description": "State of the value, as in observation-record-v1."
+    },
+    "coder_id": {
+      "type": "string",
+      "description": "Coder: rule coder or evaluator ID; hand-label for a person."
+    },
+    "coder_version": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Coder version, or the label export version."
+    },
+    "codebook_version": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Codebook version, if recorded."
+    },
+    "derived_at_export": {
+      "type": "boolean",
+      "description": "true when the exporter computed the label (rule coder), false when it was read from a source."
+    },
+    "content_origin": {
+      "enum": [
+        "human",
+        "machine",
+        "synthetic",
+        null
+      ],
+      "description": "label_origin of the labelled event, so that labels on synthetic content can be excluded. null when unmatched."
+    },
+    "label_origin": {
+      "enum": [
+        "human",
+        "machine",
+        "synthetic"
+      ],
+      "description": "Who produced this record. human: a person (hand label, human player's move or comment). machine: software or a model, including the local rule coder. synthetic: output of MOCK or LOCAL_POLICY stand-ins (or a mock coder); it says nothing about any model."
+    },
+    "origin_basis": {
+      "type": "string",
+      "description": "The recorded evidence from which label_origin was assigned."
+    }
+  }
+}

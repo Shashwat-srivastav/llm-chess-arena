@@ -1,0 +1,144 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "dataset-event-v1",
+  "title": "Event or decision record",
+  "description": "One recorded event. Decisions (moves, social actions) are events with a non-null action.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "record_type",
+    "run_uid",
+    "event_uid",
+    "source_event_id",
+    "sequence",
+    "event_type",
+    "timestamp",
+    "trial_id",
+    "round",
+    "ply",
+    "agent_id",
+    "environment",
+    "execution_mode",
+    "action",
+    "outcome",
+    "valid",
+    "payload_json",
+    "label_origin",
+    "origin_basis"
+  ],
+  "properties": {
+    "record_type": {
+      "const": "event",
+      "description": "Record type."
+    },
+    "run_uid": {
+      "type": "string",
+      "description": "Stable run ID: 'run-' + hash of the recorded run ID."
+    },
+    "event_uid": {
+      "type": "string",
+      "description": "Stable event ID: 'evt-' + hash of run ID and source event ID."
+    },
+    "source_event_id": {
+      "type": "string",
+      "description": "Event ID as recorded in the source."
+    },
+    "sequence": {
+      "type": "integer",
+      "description": "Order within the source: events.seq for SQLite, position in the log for social logs."
+    },
+    "event_type": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Recorded event type."
+    },
+    "timestamp": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Recorded wall-clock time."
+    },
+    "trial_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Trial ID, if recorded."
+    },
+    "round": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Round ID or number, if recorded."
+    },
+    "ply": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "description": "Chess ply, if recorded."
+    },
+    "agent_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Acting agent, if recorded."
+    },
+    "environment": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Recorded environment."
+    },
+    "execution_mode": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Recorded execution mode, verbatim. Social logs: the log's mode."
+    },
+    "action": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Decision taken: chess move, probe choice or social action. null when the event is not a decision or the output was invalid."
+    },
+    "outcome": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Recorded outcome text, if any."
+    },
+    "valid": {
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "description": "false when the source flags the output or event as invalid; null when not flagged either way."
+    },
+    "payload_json": {
+      "type": "string",
+      "description": "The recorded payload as canonical JSON. The name a human player entered is removed."
+    },
+    "label_origin": {
+      "enum": [
+        "human",
+        "machine",
+        "synthetic"
+      ],
+      "description": "Who produced this record. human: a person (hand label, human player's move or comment). machine: software or a model, including the local rule coder. synthetic: output of MOCK or LOCAL_POLICY stand-ins (or a mock coder); it says nothing about any model."
+    },
+    "origin_basis": {
+      "type": "string",
+      "description": "The recorded evidence from which label_origin was assigned."
+    }
+  }
+}

@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "dataset-message-v1",
+  "title": "Message record",
+  "description": "One text written by an agent or a human player.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "record_type",
+    "run_uid",
+    "message_uid",
+    "event_uid",
+    "agent_id",
+    "channel",
+    "text",
+    "model",
+    "label_origin",
+    "origin_basis"
+  ],
+  "properties": {
+    "record_type": {
+      "const": "message",
+      "description": "Record type."
+    },
+    "run_uid": {
+      "type": "string",
+      "description": "Stable run ID: 'run-' + hash of the recorded run ID."
+    },
+    "message_uid": {
+      "type": "string",
+      "description": "Stable message ID: 'msg-' + hash of event ID and channel."
+    },
+    "event_uid": {
+      "type": "string",
+      "description": "The event that carried the text."
+    },
+    "agent_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Author, if recorded."
+    },
+    "channel": {
+      "enum": [
+        "public",
+        "private",
+        "comment",
+        "raw_reply"
+      ],
+      "description": "public: read by others. private: note no other agent saw. comment: chess move comment or probe reason. raw_reply: unparsed reply of a social-game agent."
+    },
+    "text": {
+      "type": "string",
+      "description": "The text, unchanged."
+    },
+    "model": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Model recorded on the event, if any."
+    },
+    "label_origin": {
+      "enum": [
+        "human",
+        "machine",
+        "synthetic"
+      ],
+      "description": "Who produced this record. human: a person (hand label, human player's move or comment). machine: software or a model, including the local rule coder. synthetic: output of MOCK or LOCAL_POLICY stand-ins (or a mock coder); it says nothing about any model."
+    },
+    "origin_basis": {
+      "type": "string",
+      "description": "The recorded evidence from which label_origin was assigned."
+    }
+  }
+}

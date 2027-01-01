@@ -1,0 +1,138 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "dataset-run-v1",
+  "title": "Run record",
+  "description": "One experiment run: a row of the server runs table or one social pipeline log.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "record_type",
+    "run_uid",
+    "run_id",
+    "source_kind",
+    "experiment_id",
+    "run_kind",
+    "status",
+    "mode",
+    "created_at",
+    "config_hash",
+    "models",
+    "model_calls",
+    "match_ids",
+    "linked_run_ids",
+    "event_count",
+    "human_event_count",
+    "label_origin",
+    "origin_basis"
+  ],
+  "properties": {
+    "record_type": {
+      "const": "run",
+      "description": "Record type."
+    },
+    "run_uid": {
+      "type": "string",
+      "description": "Stable run ID: 'run-' + hash of the recorded run ID."
+    },
+    "run_id": {
+      "type": "string",
+      "description": "Run ID as recorded in the source."
+    },
+    "source_kind": {
+      "enum": [
+        "sqlite",
+        "social-jsonl"
+      ],
+      "description": "Kind of source the run was read from."
+    },
+    "experiment_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Experiment ID, if recorded."
+    },
+    "run_kind": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Recorded run kind, e.g. chess-tournament, council, probe, social."
+    },
+    "status": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Recorded run status at export time. Social logs: completed or incomplete."
+    },
+    "mode": {
+      "enum": [
+        "MOCK",
+        "LOCAL_POLICY",
+        "LIVE_MODEL",
+        null
+      ],
+      "description": "Execution mode of a social pipeline log. null for server runs, which do not record it per run."
+    },
+    "created_at": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Recorded creation time."
+    },
+    "config_hash": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Distinct configuration hashes recorded on the run's model calls."
+    },
+    "models": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Distinct provider/model pairs from model_calls (reported model ID, else requested)."
+    },
+    "model_calls": {
+      "type": "integer",
+      "description": "Number of model_calls rows linked to the run or its matches, failed calls included."
+    },
+    "match_ids": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "IDs of rows in the matches table that belong to the run."
+    },
+    "linked_run_ids": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Other runs that share a game with this run. The splitter keeps them together."
+    },
+    "event_count": {
+      "type": "integer",
+      "description": "Events exported for the run."
+    },
+    "human_event_count": {
+      "type": "integer",
+      "description": "Events of this run with label_origin human."
+    },
+    "label_origin": {
+      "enum": [
+        "human",
+        "machine",
+        "synthetic"
+      ],
+      "description": "Who produced this record. human: a person (hand label, human player's move or comment). machine: software or a model, including the local rule coder. synthetic: output of MOCK or LOCAL_POLICY stand-ins (or a mock coder); it says nothing about any model."
+    },
+    "origin_basis": {
+      "type": "string",
+      "description": "The recorded evidence from which label_origin was assigned."
+    }
+  }
+}
