@@ -279,10 +279,10 @@ The export buttons and file names: [User guide](docs/GUIDE.md#5-procedures), 5.1
 
 ### Power (simulation)
 
-`tools/power-sim.js` estimates, by simulation, how many games per arm the book-against-control contrast needs on a per-reply yes/no outcome (such as the coder's `moralizes`). Every number follows from the rates, effect and game-to-game spread you assume on the command line; it reads no data and calls no API. The test is Welch's t on per-game shares (games are the clusters), and a design under 10 games per arm counts as no result, as `tools/study-analysis.js` gives no interval there.
+`tools/study-analysis.js` computes the planned contrasts: each treatment framework minus the bare control, per model, on cp loss and on the local coder's `moralizes` share, with games as clusters and replies shown the opponent's comment left out; they are their own Holm family. `tools/power-sim.js` estimates, by simulation, how many games per arm the book-against-control contrast needs on a per-reply yes/no outcome (such as the coder's `moralizes`). Every number follows from the rates, effect and game-to-game spread you assume on the command line; it reads no data and calls no API. The test is Welch's t on per-game shares (games are the clusters), and a design under 10 games per arm counts as no result, as `tools/study-analysis.js` gives no interval there.
 
 ```sh
-node tools/power-sim.js --p0 0.10 --p1 0.20 --replies 20 --game-sd 0.5 --games 5,10,20,40 --sims 2000
+node tools/power-sim.js --p0 0.10 --p1 0.20 --replies 20 --game-sd 0.5 --games 5,10,20,40 --sims 2000 --tests 24   # 24 planned contrasts share the Holm family
 ```
 
 ## Testing

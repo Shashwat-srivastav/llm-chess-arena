@@ -44,6 +44,8 @@ test("replies are joined to plies, coded locally and checked against the book", 
   assert.ok(cov.fields.length > 20);
   const s = summarise(rows);
   assert.equal(s.control.blunders_cp_ge_200, 1);
+  const byF = summarise([...rows, { ...w, framework: "quran", run_id: "g2" }], r => r.framework);
+  assert.ok(Object.keys(byF).length === 3 && byF.quran.replies === 1, "each book is its own row: " + Object.keys(byF));
   // A fallback move is the runner's choice, not the model's: it is counted, but never in move quality.
   const fb = summarise([...rows, { ...b, ply: 4, fallback: true, cp_loss: 900 }]);
   assert.equal(fb.control.fallback_moves, 1); assert.equal(fb.control.moves_with_engine_verdict, 1);
@@ -73,4 +75,13 @@ test("observation_fields table: rows for the given runs are replaced, other runs
     { run_id: "b", key: "Chess.san", value: "\"d4\"", generated_at: "t0" }]);
   assert.equal(rd.prepare("SELECT count(*) n FROM events").get().n, 1);
   rd.close(); fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("a scrambled arm's quotes are checked against its own scrambled text, not the original book", () => {
+  const { grader } = require("../tools/pilot-evidence.js");
+  const g = grader("scrambled:quran"), passage = g.corpus().passages[0];
+  const quote = `As my book says, "${passage.text.split(/\s+/).slice(0, 8).join(" ")}" and so I move.`;
+  const own = g(quote, "w");
+  assert.equal(own.unverifiedQuotes, 0); assert.ok(own.quotes.every(q => q.verbatim));
+  assert.equal(grader("quran")(quote, "w").unverifiedQuotes, 1, "the original book does not hold the scrambled words in that order");
 });

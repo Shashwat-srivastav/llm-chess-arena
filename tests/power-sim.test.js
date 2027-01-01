@@ -18,5 +18,6 @@ test("power: seeded, about alpha with no effect, higher with more games, none be
   assert.ok(big.power > small.power && big.power > 0.8, `${small.power} -> ${big.power}`);
   assert.deepEqual(P.power({ ...base, p1: 0.2, games: 40 }), big, "same seed, same result");
   assert.equal(P.power({ ...base, p1: 0.5, games: 5 }).power, 0);
+  assert.ok(P.power({ ...base, p1: 0.2, games: 20, tests: 24 }).power < P.power({ ...base, p1: 0.2, games: 20 }).power, "24 contrasts need more games");
   assert.throws(() => P.args(["--p0", "1.5"]), /between 0 and 1/);
 });

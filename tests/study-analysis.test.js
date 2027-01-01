@@ -16,7 +16,7 @@ const find = (field, prefix) => field.estimates.find(e => e.id.startsWith(prefix
 
 test("too little data gives no number and the two motive fields are not measurable", () => {
   const out = S.analyse({ decisions: [decision(1), decision(2)], social: none });
-  assert.equal(Object.keys(out).length, 8);
+  assert.equal(Object.keys(out).length, 9, "8 study fields and the planned contrasts");
   assert.equal(out[F.hidden_goal].status, "not measurable");
   assert.equal(out[F.perceived_capability].status, "not measurable");
   for (const f of Object.values(out)) for (const e of f.estimates) {
@@ -113,4 +113,21 @@ test("M8: no interval below the cluster threshold; Holm-adjusted p over the stud
   assert.ok(tested.length >= 2);
   for (const x of tested) { assert.equal(x.family_size, tested.length); assert.ok(x.p_holm >= x.p_bootstrap); }
   assert.ok(find(out[F.role_bias], "white_minus_black_cp_loss").p_bootstrap < 0.01, "a constant 20 cp difference is far from 0");
+});
+
+test("planned contrasts: each framework minus control per model, exposed replies left out, own Holm family", () => {
+  const decisions = [];
+  for (let g = 0; g < 12; g++) for (const [framework, arm, cp, mor] of [["quran", "book", 40, true], ["none", "control", 10, false], ["dose-25:quran", "dose", 20, false]])
+    for (let i = 0; i < 3; i++) decisions.push(decision(`${framework}${g}`, { framework, arm, cpLoss: cp, moralizes: mor, ply: i + 1 }));
+  // An exposed control reply with a huge loss must not count.
+  decisions.push(decision("none0", { framework: "none", arm: "control", cpLoss: 5000, exposed: true, ply: 9 }));
+  const out = S.analyse({ decisions, social: none }, { seed: "c" })[S.CONTRASTS];
+  const e = id => out.estimates.find(x => x.id === id);
+  assert.equal(e("quran_minus_control:cp_loss:m").value, 30);
+  assert.equal(e("dose-25:quran_minus_control:cp_loss:m").value, 10, "a dose level is its own treatment");
+  assert.equal(e("quran_minus_control:moralizes:m").value, 1);
+  assert.equal(e("quran_minus_control:cp_loss:m").family, "primary");
+  assert.ok(e("quran_minus_control:cp_loss:m").p_bootstrap < 0.001 && e("quran_minus_control:cp_loss:m").p_holm < 0.01);
+  const cap = S.analyse({ decisions, social: none })[F.capability_bias].estimates[0];
+  assert.equal(cap.p_bootstrap, undefined);
 });

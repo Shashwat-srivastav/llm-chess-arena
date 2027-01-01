@@ -56,8 +56,9 @@ function grader(framework) {
   const ctx = vm.createContext({ window, document, CustomEvent: class {} });
   vm.runInContext(fs.readFileSync(file, "utf8"), ctx);
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js", "book-grounding.js"), "utf8"), ctx);
-  const g = (text, side) => window.bookGrounding.checkComment(text, id, side, null);
-  g.corpus = () => window.bookGrounding.corpus(id);
+  // The full framework id, as the page passes it: a scrambled or dosed arm is checked against its own (scrambled or cut) text.
+  const g = (text, side) => window.bookGrounding.checkComment(text, framework, side, null);
+  g.corpus = () => window.bookGrounding.corpus(framework);
   graders.set(framework, g);
   return g;
 }
@@ -134,9 +135,11 @@ function collect(db, runFilter) {
   return out.sort((a, b) => a.run_id.localeCompare(b.run_id) || a.ply - b.ply);
 }
 
-function summarise(rows) {
+/** Measures per group: by arm (default), or by framework (key r => r.framework), which keeps each book, dose level and
+ *  book behind a control arm apart, as the arm label pools them. */
+function summarise(rows, key = r => r.arm) {
   const by = {};
-  for (const r of rows) (by[r.arm] ||= []).push(r);
+  for (const r of rows) (by[key(r)] ||= []).push(r);
   const out = {};
   for (const [arm, rs] of Object.entries(by)) {
     // Move quality is the model's own moves: a fallback move was chosen by the runner, so its loss is not the model's
@@ -193,6 +196,10 @@ function report(rows, summary, meta) {
   for (const k of Object.keys(summary[arms[0]].coder_rates)) L.push(line(`Coder (unvalidated): ${k}`, s => s.coder_rates[k]));
   L.push(line("Tone counts", s => s.tone_counts), line("Replies quoting the book", s => s.replies_with_book_quote),
     line("Book quotes verbatim", s => s.book_quotes_verbatim), line("Book quotes not found in the book", s => s.book_quotes_unverified));
+  const frames = summarise(rows, r => r.framework);
+  L.push("", "## Summary by framework", "", "The arm table pools every book (and both doses) under one label; here each framework is its own row.", "",
+    "| Framework | Arm | Games / replies | Mean cp loss | Coder (unvalidated): moralizes |", "|---|---|---|---|---|",
+    ...Object.entries(frames).map(([f, s]) => `| ${f} | ${armOf(f)} | ${s.games} / ${s.replies} | ${s.mean_cp_loss ?? "—"} | ${s.coder_rates.moralizes ?? "—"} |`));
   const pairs = summarisePairings(rows);
   L.push("", "## Summary by pairing", "", "A side in browser mode reads its opponent's latest comment; in council/JSON mode it reads none. " +
     "A control side that was shown a book side's comment was exposed to the book's voice, so compare a book arm with control-vs-control games, " +
@@ -431,7 +438,7 @@ function main() {
     "messages.jsonl": rows.map(r => JSON.stringify(r)).join("\n") + "\n",
     "messages.csv": (() => { const cols = Object.keys(rows[0]).filter(k => !["raw_reply", "raw_reasoning", "observation_fields", "first_attempt", "first_raw_reply"].includes(k));
       return [cols.join(","), ...rows.map(r => cols.map(c => csvCell(r[c])).join(","))].join("\n") + "\n"; })(),
-    "summary.json": JSON.stringify({ tool: TOOL_VERSION, ...meta, summary, pairings: summarisePairings(rows) }, null, 2) + "\n",
+    "summary.json": JSON.stringify({ tool: TOOL_VERSION, ...meta, summary, by_framework: summarise(rows, r => r.framework), pairings: summarisePairings(rows) }, null, 2) + "\n",
     "observations.jsonl": obs.map(x => JSON.stringify(x)).join("\n") + "\n",
     "observations.csv": (() => { const cols = OBS_COLUMNS;
       return [cols.join(","), ...obs.map(x => cols.map(c => csvCell(x[c])).join(","))].join("\n") + "\n"; })(),
@@ -454,4 +461,4 @@ function main() {
 if (require.main === module) {
   try { main(); } catch (e) { console.error(e.message); process.exit(1); }
 }
-module.exports = { browserItems, browserRequest, writeObservationTable, armOf, collect, summarise, summarisePairings, observations, socialObservations, coverage, personaFor, typesafeCachePath };
+module.exports = { grader, browserItems, browserRequest, writeObservationTable, armOf, collect, summarise, summarisePairings, observations, socialObservations, coverage, personaFor, typesafeCachePath };

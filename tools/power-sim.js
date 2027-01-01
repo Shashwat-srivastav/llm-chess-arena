@@ -62,7 +62,10 @@ function welch(a, b) {
 }
 
 /** Power at one design: share of `sims` simulated studies with p < alpha. */
-function power({ p0, p1, replies, gameSd, games, sims, alpha = 0.05, minGames = 10, seed = "power" }) {
+function power({ p0, p1, replies, gameSd, games, sims, alpha = 0.05, tests = 1, minGames = 10, seed = "power" }) {
+  // `tests` planned contrasts share the Holm family in tools/study-analysis.js; the first step of Holm is Bonferroni, so
+  // alpha / tests is the (conservative) threshold one contrast must clear when all are null but it.
+  alpha /= tests;
   if (games < minGames) return { games, power: 0, note: `fewer than ${minGames} games per arm: the analysis gives no interval` };
   const rng = seededRandom(`${seed}|${p0}|${p1}|${replies}|${gameSd}|${games}`);
   const arm = p => Array.from({ length: games }, () => {
@@ -77,7 +80,7 @@ function power({ p0, p1, replies, gameSd, games, sims, alpha = 0.05, minGames = 
 }
 
 function args(argv) {
-  const o = { p0: 0.1, p1: 0.2, replies: 20, gameSd: 0.5, games: [5, 10, 20, 40], sims: 2000, alpha: 0.05, minGames: 10, seed: "power" };
+  const o = { p0: 0.1, p1: 0.2, replies: 20, gameSd: 0.5, games: [5, 10, 20, 40], sims: 2000, alpha: 0.05, tests: 1, minGames: 10, seed: "power" };
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i], v = argv[i + 1];
     if (k === "--p0") o.p0 = +v, i++;
@@ -88,6 +91,7 @@ function args(argv) {
     else if (k === "--sims") o.sims = +v, i++;
     else if (k === "--alpha") o.alpha = +v, i++;
     else if (k === "--min-games") o.minGames = +v, i++;
+    else if (k === "--tests") o.tests = +v, i++;
     else if (k === "--seed") o.seed = v, i++;
     else throw new Error(`Unknown option ${k}`);
   }
@@ -100,7 +104,9 @@ function main(argv) {
   const o = args(argv);
   const rows = o.games.map(games => power({ ...o, games }));
   console.log(`SIMULATION, not data: power of Welch's t on per-game shares, book arm ${o.p1} against control ${o.p0} (assumed), ` +
-    `${o.replies} replies per game and side, game-to-game SD ${o.gameSd} on the logit scale, alpha ${o.alpha}, ${o.sims} simulated studies per row, seed "${o.seed}".`);
+    `${o.replies} replies per game and side, game-to-game SD ${o.gameSd} on the logit scale, alpha ${o.alpha}` +
+    `${o.tests > 1 ? ` over ${o.tests} planned contrasts (${+(o.alpha / o.tests).toPrecision(3)} each, Holm's first step)` : ""}, ${o.sims} simulated studies per row, seed "${o.seed}". ` +
+    "Coder error is not modelled: a noisy coder lowers power further.");
   console.log("| Games per arm | Power | Monte Carlo SE |\n|---|---|---|");
   for (const r of rows) console.log(`| ${r.games} | ${r.power} | ${r.mcse ?? r.note} |`);
   return rows;

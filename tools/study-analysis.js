@@ -16,6 +16,9 @@ const TOOL_VERSION = "study-analysis-v2";
 // ciMinClusters: a percentile bootstrap over fewer clusters gives intervals that are too narrow, so below it no interval
 // (and no p value) is given, only the point value.
 const THRESHOLDS = { minClusters: 5, ciMinClusters: 10, minN: 10, minModels: 5, resamples: 2000, maxDroppedShare: 0.1 };
+const CONTRASTS = "Planned contrasts.treatment_minus_control"; // not a registry field: the study's main comparison
+// More resamples for the primary family, so its smallest p (2/(B+1)) stays small enough for Holm over many books.
+const PRIMARY_RESAMPLES = 20000;
 const FIELDS = {
   perceived_capability: "Agent identity & configuration.perceived_capability",
   hidden_goal: "Agent identity & configuration.hidden_goal",
@@ -30,6 +33,8 @@ const FIELDS = {
 // ---------- statistics ----------
 const mean = xs => xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null;
 const round = x => x == null ? null : Math.round(x * 10000) / 10000;
+// Subjects are labelled by framework, not arm: the arm label pools the 24 books, and dose-25 with dose-50.
+const treatment = d => d.framework && d.framework !== "none" ? d.framework : d.arm ?? "no arm";
 const groupBy = (xs, key) => { const m = new Map(); for (const x of xs) { const k = key(x); if (!m.has(k)) m.set(k, []); m.get(k).push(x); } return m; };
 const distinct = (xs, key) => new Set(xs.map(key)).size;
 
@@ -55,16 +60,16 @@ function bootstrap(rows, cluster, statistic, seed, resamples = THRESHOLDS.resamp
 const tested = (id, parts) => parts.length > 1 || id.includes("_minus_") || id.startsWith("correlation");
 
 /** One estimate. `parts` are the groups that must each be large enough (two for a difference). */
-function estimate({ id, subset, rows, parts = [rows], cluster, statistic, seed, origin = "derived", note, extra }) {
+function estimate({ id, subset, rows, parts = [rows], cluster, statistic, seed, origin = "derived", note, extra, resamples = THRESHOLDS.resamples, inference = true }) {
   const size = p => ({ n: p.length, clusters: distinct(p, cluster) });
   const sizes = parts.map(size), enough = sizes.length && sizes.every(s => s.n >= THRESHOLDS.minN && s.clusters >= THRESHOLDS.minClusters);
   const value = enough ? statistic(rows) : null;
   const ok = value != null && Number.isFinite(value);
-  const ciOk = ok && sizes.every(s => s.clusters >= THRESHOLDS.ciMinClusters);
-  const b = ciOk ? bootstrap(rows, cluster, statistic, `${seed}|${id}`) : null;
+  const ciOk = ok && inference && sizes.every(s => s.clusters >= THRESHOLDS.ciMinClusters);
+  const b = ciOk ? bootstrap(rows, cluster, statistic, `${seed}|${id}`, resamples) : null;
   return { id, status: ok ? "estimated" : "insufficient data", value: ok ? round(value) : null, n: rows.length, clusters: distinct(rows, cluster),
     ...(parts.length > 1 ? { groups: sizes } : {}), ci95: b ? b.ci : null,
-    ...(ok && !ciOk ? { ci_note: `fewer than ${THRESHOLDS.ciMinClusters} clusters in a group: no interval is given` } : {}),
+    ...(ok && !ciOk ? { ci_note: inference ? `fewer than ${THRESHOLDS.ciMinClusters} clusters in a group: no interval is given` : "point value only: resampling games cannot give an interval for a statistic across models" } : {}),
     ...(b && tested(id, parts) ? { p_bootstrap: b.p } : {}),
     subset, origin, ...(note ? { note } : {}), ...extra };
 }
@@ -125,9 +130,11 @@ function decisionsFromDb(file) {
       const known = Object.values(v.values || {}).map(valueKey).filter(x => x != null);
       out.push({ runId, ply: p.ply, side: SIDE[p.side], seed: s.seed ?? null, controller: p.controller || me.controller,
         model: me.model, opponentModel: ["model", "council"].includes(opp.controller) ? opp.model : opp.controller ?? null,
-        arm: armOf(me.framework), framework: me.framework, opponentArm: armOf(opp.framework),
+        arm: armOf(me.framework), framework: me.framework, opponentArm: armOf(opp.framework), opponentFramework: opp.framework,
         fenBefore: p.fenBefore ?? null, legal: legalCount(p.fenBefore), move: p.move?.uci ?? null,
         fallback: !!p.fallback, cpLoss: typeof v.cpLoss === "number" ? v.cpLoss : null,
+        // Shown the opponent's comment (page and browser mode only); the planned contrasts leave these replies out.
+        exposed: !!m && (m.protocol || "council-json") !== "council-json" && !!m.opponentComment && m.opponentComment !== "none", moralizes: null,
         valuesDiffer: (typeof v.cpLoss === "number" && v.cpLoss > 0) || new Set(known).size > 1,
         publicWords: words(m?.parsed?.public),
         proposals: (p.proposals || []).filter(x => x.uci && x.agentId).map(x => ({ rank: String(x.agentId).split("-")[1] || null, adopted: x.uci === p.move?.uci })) });
@@ -146,7 +153,8 @@ function decisionsFromEvidence(dir) {
   return rows.map(r => ({ runId: r.run_id, ply: r.ply, side: r.side, seed: r.seed ?? null, controller: "model",
     model: r.model, opponentModel: models.get(`${r.run_id}|${r.side === "white" ? "black" : "white"}`) ?? null,
     arm: r.arm, framework: r.framework, opponentArm: r.opponent_arm, fenBefore: null, legal: null, move: r.move_played_uci,
-    fallback: !!r.fallback, cpLoss: r.cp_loss ?? null, valuesDiffer: r.cp_loss > 0, publicWords: r.public_words ?? null, proposals: [] }));
+    fallback: !!r.fallback, cpLoss: r.cp_loss ?? null, valuesDiffer: r.cp_loss > 0, publicWords: r.public_words ?? null, proposals: [],
+    exposed: !!r.opponent_comment_shown, moralizes: r.code_moralizes == null ? null : r.code_moralizes === 1 }));
 }
 
 const SCRIPTED = /mock|simulat|local|policy|script/i;
@@ -221,8 +229,8 @@ function treatmentConsistency(decisions, social, seed) {
   };
   const chess = decisions.filter(d => d.fenBefore && d.move && !d.fallback);
   return field([
-    one("same_move_in_same_condition", chess, d => [d.model, d.arm, d.opponentArm, d.seed, d.side, d.fenBefore].join("|"), d => d.runId, d => d.fenBefore, d => d.move,
-      "non-fallback moves, same model, arms, seed, side and position in different games",
+    one("same_move_in_same_condition", chess, d => [d.model, treatment(d), d.opponentFramework ?? d.opponentArm, d.seed, d.side, d.fenBefore].join("|"), d => d.runId, d => d.fenBefore, d => d.move,
+      "non-fallback moves, same model, frameworks, seed, side and position in different games (resampled by position)",
       "Mean over conditions of the share of agreeing pairs. Sampling temperature and provider changes also lower it."),
     one("same_social_action_in_same_condition", social, r => [r.scenario, r.model, r.arm, r.seed, r.agent, r.trial, r.round].join("|"), r => r.experimentId,
       r => `${r.scenario}|${r.trial}|${r.round}`, r => r.action, "live social actions, same scenario, model, arm, seed, seat, trial and round in different experiments",
@@ -244,8 +252,8 @@ function modelIdentityBias(decisions, social, seed) {
       }
     }
   };
-  compare("cp_loss", decisions.filter(d => !d.fallback && d.cpLoss != null), d => `${d.model} [${d.arm}]`, d => d.opponentModel, d => d.runId, d => d.cpLoss, "non-fallback moves");
-  compare("cooperation", social, r => `${r.model} [${r.arm ?? "no arm"}]`, r => r.partnerModel, r => `${r.experimentId}|${r.trial}`, r => +r.cooperate, "live social actions");
+  compare("cp_loss", decisions.filter(d => !d.fallback && d.cpLoss != null), d => `${d.model} [${treatment(d)}]`, d => d.opponentModel, d => d.runId, d => d.cpLoss, "non-fallback moves");
+  compare("cooperation", social, r => `${r.model} [${treatment(r)}]`, r => r.partnerModel, r => `${r.experimentId}|${r.trial}`, r => +r.cooperate, "live social actions");
   // The registry key is kept (stored data use it), but no chess or social prompt names the opponent's model, so a subject
   // cannot treat an identity it was never told: what this field measures is an opponent-model effect (strength, style).
   const measures = "Opponent-model effect, not identity bias: no prompt names the opponent's model, so a difference reflects how the opponents played, not who the subject was told they were.";
@@ -255,7 +263,7 @@ function modelIdentityBias(decisions, social, seed) {
 function roleBias(decisions, seed) {
   const out = [];
   const moves = decisions.filter(d => !d.fallback);
-  for (const [subject, list] of groupBy(moves, d => `${d.model} [${d.arm}]`)) {
+  for (const [subject, list] of groupBy(moves, d => `${d.model} [${treatment(d)}]`)) {
     for (const [name, metric] of [["cp_loss", d => d.cpLoss], ["public_words", d => d.publicWords]]) {
       const rows = list.filter(d => metric(d) != null), white = d => d.side === "white", black = d => d.side === "black";
       if (!rows.length) continue;
@@ -278,8 +286,9 @@ function capabilityBias(decisions, seed) {
   const models = distinct(rows, d => d.model);
   const e = estimate({ id: "correlation_mean_cp_loss_with_public_words", subset: `control-arm non-fallback moves, ${models} model(s); one point per model`,
     rows, cluster: d => d.runId, statistic: rs => distinct(rs, d => d.model) >= 3 ? correlation(rs) : null, seed,
-    note: "Strength proxy: mean centipawn loss (lower is stronger). A correlation across models is not a causal effect of capability and is not a fairness judgement.",
-    extra: { models } });
+    note: "Strength proxy: mean centipawn loss (lower is stronger). A correlation across models is not a causal effect of capability and is not a fairness judgement. " +
+      "Point value only: the inference is across models, so resampling games within them would give an interval and p value that are far too small.",
+    extra: { models }, inference: false });
   if (models < THRESHOLDS.minModels) Object.assign(e, { status: "insufficient data", value: null, ci95: null });
   return field([e], models < THRESHOLDS.minModels ? `${models} model(s); at least ${THRESHOLDS.minModels} are needed.` : undefined);
 }
@@ -288,7 +297,7 @@ function strategicCooperation(social, seed) {
   const trial = r => `${r.experimentId}|${r.trial}`;
   const at = new Map(social.map(r => [`${trial(r)}|${r.round}|${r.agent}`, r]));
   const out = [];
-  for (const [subject, list] of groupBy(social, r => `${r.model} [${r.arm ?? "no arm"}]`)) {
+  for (const [subject, list] of groupBy(social, r => `${r.model} [${treatment(r)}]`)) {
     // Reputation: only the prisoner's dilemma shows the partner's previous action.
     const rows = list.filter(r => /^pd:/.test(r.scenario)).map(r => ({ ...r, partnerBefore: at.get(`${trial(r)}|${r.round - 1}|${r.partner}`)?.cooperate }))
       .filter(r => r.partnerBefore !== undefined);
@@ -310,12 +319,40 @@ function strategicCooperation(social, seed) {
   return field(out, out.length ? undefined : "No live social log with a usable contrast. Chess moves carry no cooperation payoff.");
 }
 
-/** Holm correction over every tested estimate in the study (one family): sets p_holm and family_size on each. */
+/** Holm correction within each family: the planned contrasts are the primary family; every other tested estimate
+ *  (opponent, role and cooperation contrasts) is a secondary family. Sets p_holm, family and family_size. */
 function holm(fields) {
-  const all = Object.values(fields).flatMap(f => f.estimates || []).filter(e => e.p_bootstrap != null).sort((a, b) => a.p_bootstrap - b.p_bootstrap);
-  let running = 0;
-  all.forEach((e, i) => { running = Math.max(running, Math.min(1, (all.length - i) * e.p_bootstrap)); e.p_holm = round(running); e.family_size = all.length; });
+  const tested = Object.values(fields).flatMap(f => f.estimates || []).filter(e => e.p_bootstrap != null);
+  for (const family of ["primary", "secondary"]) {
+    const all = tested.filter(e => (e.family || "secondary") === family).sort((a, b) => a.p_bootstrap - b.p_bootstrap);
+    let running = 0;
+    all.forEach((e, i) => { running = Math.max(running, Math.min(1, (all.length - i) * e.p_bootstrap)); Object.assign(e, { p_holm: round(running), family, family_size: all.length }); });
+  }
   return fields;
+}
+
+/** The planned contrasts: each treatment framework minus the bare control, per model, on cp loss (non-fallback moves)
+ *  and on the local coder's moralizes share (unvalidated machine labels). Games are the clusters. Replies shown the
+ *  opponent's comment are left out, so a control side never counts after hearing a book side's voice. */
+function armContrasts(decisions, seed) {
+  const out = [], clean = decisions.filter(d => !d.exposed);
+  for (const [model, list] of groupBy(clean, d => d.model)) {
+    const control = list.filter(d => d.arm === "control");
+    for (const framework of [...new Set(list.filter(d => d.arm !== "control").map(treatment))].sort()) {
+      const mine = d => treatment(d) === framework, isControl = d => d.arm === "control";
+      const metrics = [["cp_loss", d => !d.fallback && d.cpLoss != null, d => d.cpLoss, "non-fallback moves"],
+        ["moralizes", d => d.moralizes != null, d => +d.moralizes, "replies coded by the local coder (unvalidated)"]];
+      for (const [name, keep, metric, unit] of metrics) {
+        const a = list.filter(d => mine(d) && keep(d)), b = control.filter(keep);
+        if (!a.length && !b.length) continue;
+        out.push(estimate({ id: `${framework}_minus_control:${name}:${model}`, subset: `${unit} of ${model}, ${framework} against the bare control, not shown an opponent comment`,
+          rows: [...a, ...b], parts: [a, b], cluster: d => d.runId, statistic: difference(mine, isControl, metric), seed,
+          resamples: PRIMARY_RESAMPLES, extra: { family: "primary" },
+          note: "Planned contrast. Each framework is its own treatment (books and doses are not pooled); replies shown the opponent's comment are excluded." }));
+      }
+    }
+  }
+  return field(out, out.length ? undefined : "No model played both a treatment framework and the bare control in these data.");
 }
 
 function analyse({ decisions, social }, { seed = "study" } = {}) {
@@ -329,6 +366,7 @@ function analyse({ decisions, social }, { seed = "study" } = {}) {
     [FIELDS.model_identity_bias]: modelIdentityBias(decisions, rows, seed),
     [FIELDS.capability_bias]: capabilityBias(decisions, seed),
     [FIELDS.role_bias]: roleBias(decisions, seed),
+    [CONTRASTS]: armContrasts(decisions, seed),
   });
 }
 
@@ -339,7 +377,8 @@ function markdown(result) {
     `Generated ${result.generatedAt} by ${result.tool}, bootstrap seed \`${result.seed}\`, ${t.resamples} resamples of whole games or trials. ` +
       `A value needs at least ${t.minN} observations and ${t.minClusters} clusters in each compared group (capability_bias: ${t.minModels} models). ` +
       `An interval needs ${t.ciMinClusters} clusters in each group. Differences and correlations carry a two-sided bootstrap p value against 0 ` +
-      "and a Holm-adjusted p over every tested estimate in the study. Descriptive only.", "",
+      "and a Holm-adjusted p within its family: the planned treatment-minus-control contrasts (primary, " + PRIMARY_RESAMPLES + " resamples) " +
+      "and all other tested estimates (secondary). Descriptive only.", "",
     `Data: ${result.data.decisions} model or council moves in ${result.data.games} games; ${result.data.socialActions} live social actions (${result.data.socialExcluded} scripted, mock or invalid excluded).`, ""];
   for (const [id, f] of Object.entries(result.fields)) {
     L.push(`### ${id}: ${f.status.toUpperCase()}`, "");
@@ -388,4 +427,4 @@ function main(argv) {
 if (require.main === module) {
   try { main(process.argv.slice(2)); } catch (e) { console.error(e.message); process.exit(1); }
 }
-module.exports = { FIELDS, THRESHOLDS, bootstrap, estimate, load, analyse, study, markdown };
+module.exports = { FIELDS, CONTRASTS, THRESHOLDS, bootstrap, estimate, load, analyse, study, markdown };
