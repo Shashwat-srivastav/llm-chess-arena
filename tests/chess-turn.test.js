@@ -59,6 +59,8 @@ test("ply record, move summary and request payloads", () => {
     eval: { cpBefore: 20, cpAfter: 10 }, usages: [{ inputTokens: 3, outputTokens: 4 }, { totalTokens: 10 }], costs: [0.5], invalidOutputs: 0, forfeit: false, matchId: "m" });
   assert.equal(rec.payload.tokenCount, 17);
   assert.equal(rec.payload.apiCost, 0.5);
+  assert.equal("engineError" in rec.payload, false);
+  assert.equal(T.plyRecorded({ ply: 1, fenBefore: "a", eval: null, engineError: "Stockfish timed out" }).payload.engineError, "Stockfish timed out", "an engine failure is recorded, not only shown");
   assert.ok(rec.observationFields.includes("Chess.position_evaluation_after"));
   const talk = { comments: { w: "hi", b: "yo" }, commentPly: { w: 0, b: 1 } };
   const pulse = T.pulsePayload({ plies: 3, fenAfter: "f", side: "w", move: { san: "Nf3+", captured: "p" }, framework: null, talk });

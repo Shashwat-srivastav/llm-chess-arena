@@ -96,7 +96,7 @@
     const chessFields = ["fenBefore:fen_before", "fenAfter:fen_after", "uci:uci", "retryCount:retry_count", "fallbackMove:fallback_move", "thinkingTime:thinking_time", "positionEvaluationBefore:position_evaluation_before", "positionEvaluationAfter:position_evaluation_after"];
     const failureFields = ["tokenCount:token_count", "latency:latency", "apiCost:api_cost"];
     const declared = (list, domain) => list.map(x => x.split(":")).filter(([k]) => fields[k] !== undefined && fields[k] !== null).map(([, f]) => `${domain}.${f}`);
-    return { payload: { ...fields, ply: r.ply, san: r.san, invalidOutputs: r.invalidOutputs, forfeit: r.forfeit, eval: r.eval, matchId: r.matchId },
+    return { payload: { ...fields, ply: r.ply, san: r.san, invalidOutputs: r.invalidOutputs, forfeit: r.forfeit, eval: r.eval, matchId: r.matchId, ...(r.engineError ? { engineError: r.engineError } : {}) },
       observationFields: [...declared(chessFields, "Chess"), ...declared(failureFields, "Failures & data quality")] };
   }
   const fallbackPayload = san => ({ move: san, reason: "retry_limit" });

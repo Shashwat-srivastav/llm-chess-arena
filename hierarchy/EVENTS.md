@@ -40,6 +40,12 @@ order, null for `model`), `orderedAgent`, `objection` (null or `{agentId, altern
 `verdict {depth, best {uci, san, cp, mate, value}, chosen {uci, cp, mate, value}, cpLoss, values {uci: {cp, mate, value}}}`,
 `flags {king_overruled_better, followed_blunder, objection_was_right}`.
 Values are from the mover's view; `value` is centipawns with mates mapped to +/-(100000 - moves).
+When the engine throws or gives no verdict within 2 minutes, `cpLoss` is null, `verdict.engineError` holds the message
+and an `engine_error` event is recorded in the same batch.
+
+## engine_error
+`gameId, attemptId, ply, side, fenBefore, message, timedOut, engine, depth`. After a timeout the runner starts a new engine.
+The page records its own engine failures as `engineError` in `ply_recorded`.
 
 ## council_retire
 `gameId, attemptId, ply, side` (of the captured agent), `agentId, piece, square, personaName, capturedBy,

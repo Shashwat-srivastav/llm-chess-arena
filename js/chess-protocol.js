@@ -95,7 +95,7 @@
       const best = before.bestMove === record.uci;
       engineNote = "";
       return { cpBefore, cpAfter, bestMove: before.bestMove, cpLoss: best ? 0 : Math.max(0, cap(cpBefore) - cap(cpAfter)), depth: engineDepth() };
-    } catch (e) { engineNote = "Engine unavailable: " + e.message; return null; }
+    } catch (e) { engineNote = "Engine unavailable: " + e.message; record.engineError = String(e.message || e); return null; } // recorded in ply_recorded
   }
   // Lichess-style per-move accuracy from the drop in winning chances.
   function moveAccuracy(ev) {

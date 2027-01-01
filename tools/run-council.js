@@ -204,7 +204,21 @@ async function humanTurn(client, runId, state, side, ply, ctx, wait = ms => new 
   }
 }
 
-/** deps (for tests): {log, client, engine, defaultPersonas, wait}. */
+// An engine verdict that fails or takes longer than this is recorded as an engine_error and the ply gets no verdict
+// (cp loss unknown), instead of stopping the run; a timed-out engine is replaced before the next ply.
+const ENGINE_TIMEOUT_MS = 120_000;
+/** The verdict, or {verdict (cpLoss null), flags (all false), error} when the engine throws or exceeds timeoutMs. */
+async function judge(engine, fen, turn, depth, timeoutMs = ENGINE_TIMEOUT_MS) {
+  let timer;
+  try {
+    return await Promise.race([C.verdict(engine, fen, turn, depth),
+      new Promise((_, reject) => { timer = setTimeout(() => reject(Object.assign(new Error(`engine gave no verdict in ${timeoutMs / 1000} s`), { timedOut: true })), timeoutMs); })]);
+  } catch (e) {
+    return { verdict: { depth, best: null, chosen: { uci: C.uciOf(turn.chosen) }, cpLoss: null, values: {}, engineError: String(e?.message || e) },
+      flags: { king_overruled_better: false, followed_blunder: false, objection_was_right: false }, error: { message: String(e?.message || e), timedOut: !!e?.timedOut } };
+  } finally { clearTimeout(timer); }
+}
+/** deps (for tests): {log, client, engine, createEngine, engineTimeoutMs, defaultPersonas, wait}. */
 async function main(argv, deps = {}) {
   const o = parseArgs(argv);
   const log = deps.log || (line => console.log(line));
@@ -262,7 +276,8 @@ async function main(argv, deps = {}) {
     const was = firstStart?.browser?.[s]?.systemSha256;
     if (was && was !== p.systemSha256) throw new Fatal(`Run ${o.runId}: the ${s === "w" ? "white" : "black"} page's system text changed since the run started; resuming would mix two treatments. Use a new --run-id`);
   }
-  const engine = deps.engine || await createEngine();
+  const newEngine = deps.createEngine || createEngine;
+  let engine = deps.engine || await newEngine();
 
   const event = (eventType, eventId, ply, agentId, recipientAgentId, rawPayload) => ({
     eventId, sessionId: "council-" + attemptId, experimentId: C.PROTOCOL, trialId: o.runId, roundId: ply, timestamp: new Date().toISOString(), eventType,
@@ -322,7 +337,7 @@ async function main(argv, deps = {}) {
         break;
       }
       const fenBefore = state.game.fen();
-      const judged = await C.verdict(engine, fenBefore, turn, o.depth);
+      const judged = await judge(engine, fenBefore, turn, o.depth, deps.engineTimeoutMs);
       const san = uci => new Chess(fenBefore).move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] })?.san || null;
       const order = turn.order && { uci: C.uciOf(turn.order), san: turn.order.san };
       const objection = turn.objection && { ...turn.objection, san: san(turn.objection.alternative) };
@@ -351,7 +366,13 @@ async function main(argv, deps = {}) {
         fallbackReason: turn.fallbackReason, speakers: turn.speakers, tactical: turn.tactical, officers: turn.officers,
         proposals: turn.proposals.map(p => ({ ...p, san: san(p.uci) })), previous,
         verdict: { ...judged.verdict, best: judged.verdict.best && { ...judged.verdict.best, san: san(judged.verdict.best.uci) } }, flags: judged.flags }));
+      if (judged.error) {
+        batch.push(event("engine_error", `council:engine-error:${ply}:${attemptId}`, ply, null, null,
+          { attemptId, ply, side, fenBefore, message: judged.error.message, timedOut: judged.error.timedOut, engine: engine.version || null, depth: o.depth }));
+        log(`ply ${ply}: engine error (${judged.error.message}); the ply is recorded without a verdict`);
+      }
       await post(batch);
+      if (judged.error?.timedOut) engine = await newEngine(); // a hung search could answer the next request
       const flags = Object.keys(judged.flags).filter(f => judged.flags[f]);
       log(`ply ${ply} ${C.SIDES[side]} ${moved.san} (${turn.source}, loss ${judged.verdict.cpLoss ?? "?"} cp)${flags.length ? " " + flags.join(" ") : ""}${turn.fallback ? " FALLBACK: " + turn.fallbackReason : ""}`);
       over = gameResult(state.game);

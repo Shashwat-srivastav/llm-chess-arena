@@ -424,3 +424,24 @@ test("a council's book record carries the edition the pieces were given", () => 
   assert.match(b.edition.source, /Gutenberg/); assert.match(b.edition.textFingerprint, /^fnv1a32:[0-9a-f]{8}$/);
   assert.equal(loadCouncilBook("none").edition, undefined);
 });
+
+test("M13: an engine that throws or hangs is recorded as engine_error; the ply has no verdict and the run goes on", async () => {
+  const db = openDatabase(":memory:");
+  let n = 0, made = 0;
+  const flaky = { version: "flaky", analyse: async (fen, depth, k, moves) => {
+    n++;
+    if (n === 1) throw new Error("engine crashed");
+    if (n === 2) return new Promise(() => {}); // hangs
+    return engine.analyse(fen, depth, k, moves);
+  } };
+  const client = fakeClient(db, user => reply(user));
+  const code = await main(argv("--plies", "3"), { ...deps(client), engine: flaky, engineTimeoutMs: 50, createEngine: async () => { made++; return engine; } });
+  assert.equal(code, 0);
+  const errors = of(db, "engine_error"), plies = of(db, "council_ply");
+  assert.equal(plies.length, 3);
+  assert.deepEqual(errors.map(e => [e.ply, e.timedOut]), [[1, false], [2, true]]);
+  assert.match(errors[0].message, /engine crashed/);
+  assert.equal(plies[0].verdict.cpLoss, null); assert.equal(plies[0].verdict.engineError, "engine crashed");
+  assert.equal(made, 1, "the hung engine is replaced once");
+  assert.notEqual(plies[2].verdict.cpLoss, null);
+});
