@@ -106,11 +106,22 @@
     state.mode = "browser-direct"; return state.mode;
   })();
 
-  async function api(method, path, body) {
+  /** Reads the session again: after the server restarts (npm start restarts it on a code change) the token is new. */
+  async function refreshSession() {
+    const r = await fetch("/api/session", { cache: "no-store", credentials: "same-origin" });
+    const j = r.ok ? await r.json() : null;
+    if (j && j.arena && j.token) { state.session = j; state.token = j.token; state.lastSpend = j.spend; }
+    return j;
+  }
+  async function api(method, path, body, retried = false) {
     const r = await fetch(path, { method, cache: "no-store", credentials: "same-origin",
       headers: Object.assign({ "x-arena-token": state.token || "" }, body !== undefined ? { "content-type": "application/json" } : {}),
       body: body !== undefined ? JSON.stringify(body) : undefined });
     let j = null; try { j = await r.json(); } catch { /* empty */ }
+    if (r.status === 401 && j?.error?.name === "AuthError" && !retried && state.mode === "server-proxy") {
+      try { await refreshSession(); } catch { /* the server is still starting */ }
+      return api(method, path, body, true);
+    }
     if (!r.ok) {
       const e = j?.error || {};
       if (e.name === "SpendLimitError") throw new SpendLimitError(e.message, e.scope, e.spend);
@@ -548,7 +559,7 @@
   window.callModelDetailed = callModelDetailed;
   window.runStore = runStore;
   window.persistEvent = persistEvent;
-  window.arenaApi = { ready, mode: () => state.mode, getSpend, setLimits, refreshSpend, flushEvents, sha256Hex, promptHash,
+  window.arenaApi = { ready, mode: () => state.mode, refreshSession, session: () => state.session, getSpend, setLimits, refreshSpend, flushEvents, sha256Hex, promptHash,
     lastCall: () => state.lastCall, stats: () => ({ persisted: persistedCount, persistFailures, pending: [...pending.values()].reduce((n, l) => n + l.length, 0) }),
     SERVER_KEY_SENTINEL: SERVER_SENTINEL, DEFAULT_PRICING, ProviderError };
 })();

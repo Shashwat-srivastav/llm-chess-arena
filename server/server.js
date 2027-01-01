@@ -77,6 +77,19 @@ function createServer(options = {}) {
   const redact = s => P.redactSecrets(s, secretList());
   const db = options.db || openDatabase(cfg.dbFile);
   const token = crypto.randomBytes(24).toString("hex");
+  // bootId changes on every start; pageBuild is the newest change time of the page's own files. js/auto-update.js
+  // reads both from /api/session, so an open page takes the new token after a restart and reloads for new files.
+  const bootId = crypto.randomBytes(6).toString("hex");
+  let buildCache = { at: 0, value: 0 };
+  function pageBuild() {
+    if (Date.now() - buildCache.at < 1000) return buildCache.value;
+    let newest = 0;
+    const visit = p => { let st; try { st = fs.statSync(p); } catch { return; }
+      if (st.isDirectory()) { for (const n of fs.readdirSync(p)) if (!n.startsWith(".")) visit(path.join(p, n)); } else newest = Math.max(newest, st.mtimeMs); };
+    for (const f of ["index.html", "guide.html", "label.html", "js", "css", "docs/guide"]) visit(path.join(ROOT, f));
+    buildCache = { at: Date.now(), value: Math.round(newest) };
+    return buildCache.value;
+  }
   const reservations = { total: 0, byMatch: new Map() };
   const commit = appCommit(), startedAt = new Date().toISOString(); // stamped on every model call
   // Stored prompts and replies must stay verbatim, so only the configured keys themselves are removed from them
@@ -266,7 +279,7 @@ function createServer(options = {}) {
     const parts = url.pathname.split("/").filter(Boolean).slice(1); // drop "api"
     const m = req.method;
     if (m === "GET" && parts[0] === "session" && parts.length === 1) {
-      return send(res, 200, { arena: true, token, mode: "server-proxy",
+      return send(res, 200, { arena: true, token, mode: "server-proxy", bootId, pageBuild: pageBuild(),
         providers: Object.fromEntries(P.PROVIDER_IDS.map(p => [p, { keyConfigured: p === "custom" ? true : keys.has(p), keyEnv: P.KEY_ENV_NAMES[p] }])),
         customEndpoints: cfg.customEndpoints, outputLimits: Object.assign({}, P.OUTPUT_LIMITS, cfg.outputLimits), spend: spendSnapshot(null),
         pricing: (() => { try { const t = pricing(); return { verified: !!t.verified, allowUnpriced: !!t.allowUnpriced, note: t._note || "" }; } catch { return null; } })() });

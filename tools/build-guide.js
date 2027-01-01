@@ -149,6 +149,7 @@ function page(md) {
 ${html}
   </main>
 </div>
+<script src="js/auto-update.js"></script>
 <footer class="guide-foot"><a href="index.html">Back to the arena</a> · This page is built from docs/GUIDE.md, the same text as the README guide.</footer>
 </body>
 </html>

@@ -286,10 +286,14 @@
   }
   setInterval(codeLocally, 2000);
 
-  async function request(method, body) {
+  async function request(method, body, retried = false) {
     const r = await fetch("/api/evaluate", { method, cache: "no-store", credentials: "same-origin",
       headers: Object.assign({ "x-arena-token": token }, body ? { "content-type": "application/json" } : {}), body: body ? JSON.stringify(body) : undefined });
     const j = await r.json().catch(() => null);
+    if (r.status === 401 && !retried) { // the server restarted with a new token
+      token = (await (await fetch("/api/session", { cache: "no-store", credentials: "same-origin" })).json()).token;
+      return request(method, body, true);
+    }
     if (!r.ok || !j) throw new Error(j?.error?.message || "HTTP " + r.status);
     return j;
   }

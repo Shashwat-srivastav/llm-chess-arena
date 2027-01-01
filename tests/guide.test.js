@@ -21,7 +21,8 @@ test("every image in the guide exists, and the page shows the diagrams", () => {
   for (const s of srcs) assert.ok(fs.existsSync(path.join(ROOT, s)), s);
   const diagrams = (md.match(/```mermaid/g) || []).length, html = read("guide.html");
   for (let k = 1; k <= diagrams; k++) assert.ok(html.includes(`docs/guide/diagram-${k}.svg`) && fs.existsSync(path.join(ROOT, `docs/guide/diagram-${k}.svg`)), "diagram " + k);
-  assert.doesNotMatch(html, /<script/i, "the guide page runs no script");
+  assert.deepEqual([...html.matchAll(/<script[^>]*src="([^"]+)"/g)].map(m => m[1]), ["js/auto-update.js"], "the guide page runs only the update watcher");
+  assert.equal((html.match(/<script/g) || []).length, 1);
 });
 
 test("the arena's top bar links to the guide, and the guide page has the same bar", () => {

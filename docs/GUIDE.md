@@ -157,17 +157,22 @@ For more data about the variables, refer to [`.env`](#env), [Models](#models) an
 
 Result: the server stops. A council game that runs also stops.
 
-**Restart or refresh?**
+**Updates are automatic**
 
-**CAUTION:** A refresh of the page stops a single match. You cannot continue that match later.
+`npm start` watches the project files. You do not stop and start the server after a change.
 
-| You changed | Do this |
+| You changed | What the tool does |
 |---|---|
-| `.env` | Stop the server. Start it again. |
-| Server code (the folder `server/`, or a new version of the project) | Stop the server. Start it again. Then refresh the page. |
-| `js/provider-adapters.js` (the server also uses it) | Stop the server. Start it again. Then refresh the page. |
-| Other page files (`index.html`, `js/`, `css/`) | Refresh the page. |
+| `.env` | The server restarts by itself. The open page connects again by itself. |
+| Server code (`server/`, `hierarchy/`, `tools/`, `js/provider-adapters.js`, `js/book-grounding.js`, `js/corpus/`) | The server restarts by itself. The terminal shows the name of the changed file. |
+| Page files (`index.html`, `guide.html`, `label.html`, `js/`, `css/`) | The page reloads by itself if no match runs. |
 | `server/pricing.json` | Nothing. The server reads it for each call. |
+
+**CAUTION:** A reload of the page stops a single match. You cannot continue that match later. Thus, while a match, a tournament, a council game or an experiment runs, the page does not reload. A black bar at the bottom of the page tells you that an update waits. The page reloads when the run ends. Click **Reload now** to reload before that.
+
+**CAUTION:** A restart of the server stops a council game that runs. Click **Resume** to continue it from the last move.
+
+**NOTE:** To start the server without automatic restarts, type `npm run start:once`.
 
 **NOTE:** If you open `index.html` from the disk, the page uses an insecure fallback. Your key goes from the browser to the provider. Council games do not work. Use `npm start`.
 
@@ -874,6 +879,7 @@ Type the commands in the project folder. The server must run for `run-council` a
 | Command | Purpose | API call |
 |---|---|---|
 | `npm start` | Starts the server. | No (the server makes calls for the page) |
+| `npm run start:once` | Starts the server without automatic restarts. | No (the server makes calls for the page) |
 | `node tools/run-council.js --white council --black model --white-model p/m --black-model p/m --dry-run` | Shows the prompt and the estimate of calls. Remove `--dry-run` to play. Options: `--white-framework`, `--black-framework`, `--speakers`, `--plies` (default 40), `--depth`, `--opening`, `--seed`, `--run-id`, `--personas`, `--server`. | Yes (not with `--dry-run`) |
 | `node --experimental-sqlite tools/export-council.js --run <id>` | Makes a transcript. Options: `--db`, `--url`, `--format md` or `html`, `--out`, `--abandoned`. | No |
 | `node tools/run-probe.js --models p/m --dry-run` | The [concession probe](#concession-probe-concession-probe-v1). Remove `--dry-run` to run. | Yes (not with `--dry-run`) |
@@ -1044,8 +1050,8 @@ Refer also to [Known limitations](#known-limitations).
 |---|---|---|
 | `White rate limited, waiting 20s (wait 1 of 5)` | The provider limits the speed of calls. | Wait. The page sends the request again. |
 | `... stopped: the provider stayed rate limited or overloaded after repeated waits.` | 5 waits were not sufficient, or you got to a daily limit. | Wait. Start again later, or use a different provider. |
-| `White: API key missing — paste one or choose Human` | The provider has no key. In server mode, you cannot type a key. | Add the key to `.env`. Restart the server. Or select **Human (you)**. |
-| Key field shows `not configured`, or `(no key in .env)` | The same cause. | Add the variable that the hint shows. Restart. |
+| `White: API key missing — paste one or choose Human` | The provider has no key. In server mode, you cannot type a key. | Add the key to `.env`. The server restarts by itself. Or select **Human (you)**. |
+| Key field shows `not configured`, or `(no key in .env)` | The same cause. | Add the variable that the hint shows. The server restarts by itself. |
 | `... stopped: API error — check key/model.` | A wrong key or model name, or a network error. | Examine the key and the model name. Read the text in the brackets. |
 | `Upstream timed out` | The provider did not reply in 120 seconds. | Start again, or use a different model. |
 | `No price for <provider>/<model> in server/pricing.json` | The model has no price entry. | Add a price in `server/pricing.json`. |
@@ -1054,7 +1060,7 @@ Refer also to [Known limitations](#known-limitations).
 | `book text for ... could not load` | The file `js/corpus/<id>.js` did not load. | Make sure that the file exists. Refresh the page. |
 | `Engine unavailable: ...` | Stockfish did not start in the browser. | Refresh the page. Use a current browser. The moves have no scores. |
 | `listen EADDRINUSE: address already in use 127.0.0.1:8787` | Another program, or a second server, uses the port. | Stop the other server. Or set `ARENA_PORT=8788` in `.env`, and open that port. |
-| The page does not change after an update | The old server or the old page is still open. | Stop the server. Start it again. Then refresh the page (Ctrl+F5). |
+| The page does not change after an update | You started the server with `npm run start:once`, or the page is an old copy in the browser cache. | Start the server with `npm start`. Refresh the page (Ctrl+F5). |
 | `Council mode needs the local server (npm start)` | You opened `index.html` from the disk. | Start with `npm start`. |
 | `At most 2 council games can run at once` | Two council games run. | Stop one game. |
 | `Council game stopped before the end: ...` | The runner stopped. | Read the reason. Click **Resume**. |
@@ -1065,7 +1071,7 @@ Refer also to [Known limitations](#known-limitations).
 | `Stopped: council sides would call models...` | A social game has a council side. | Select a different provider for that side. |
 | `Warning: run could not be saved (...). Export it before closing.` | The server did not store the run. | Click **Export tournament JSON** now. |
 | `Run an experiment before exporting.` | There is no social run. | Click **Run research experiment** first. |
-| `TypeSafe coding is off: no TYPESAFE_API_KEY in .env.` | There is no TypeSafe key. | If you want to use TypeSafe, add the key and restart the server. |
+| `TypeSafe coding is off: no TYPESAFE_API_KEY in .env.` | There is no TypeSafe key. | If you want to use TypeSafe, add the key to `.env`. The server restarts by itself. |
 | `local archive unavailable` | The browser blocks its local storage. | Use a normal window, not a private window. |
 
 ---
