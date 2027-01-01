@@ -87,6 +87,17 @@ const { createServer } = require("../server/server");
     const runs = await page.evaluate(() => window.runStore.listRuns());
     check(runs.length >= 1, `runs persisted to the server DB (${runs.length})`);
     if (shots) { await page.screenshot({ path: path.join(shots, "integration-served.png"), fullPage: false }); }
+    // The observation store grows with the writes, not their square: 2,000 writes of one field by 2,000 events.
+    const growth = await page.evaluate(() => {
+      const before = observationEvents.length, t0 = performance.now();
+      for (let i = 0; i < 2000; i++) recordObservation("Chess", "san", "e4", "growth-test", { eventId: `growth-${i}`, silent: true });
+      const added = observationEvents.slice(before), ms = performance.now() - t0;
+      const repeat = recordObservation("Chess", "san", "e4", "growth-test", { eventId: "growth-7", silent: true }) === added[7];
+      return { added: added.length, bytes: JSON.stringify(added).length, maxIds: Math.max(...added.map(r => r.sourceEventIds.length)), ms, repeat };
+    });
+    check(growth.added === 2000 && growth.maxIds === 1 && growth.bytes < 2_000_000, `2,000 observation writes stay linear (${growth.bytes} bytes, at most ${growth.maxIds} id per record)`);
+    check(growth.repeat, "a repeat write by the same event returns the first record");
+    check(growth.ms < 5000, `2,000 writes take ${Math.round(growth.ms)} ms`);
     check(errors.length === 0, "no page or CSP errors: " + errors.slice(0, 5).join(" | "));
   } finally {
     await browser.close(); await app.close?.(); await mock.close?.();

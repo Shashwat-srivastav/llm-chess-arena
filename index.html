@@ -398,6 +398,9 @@ function readPlayer(s) {
 const $ = id => document.getElementById(id);
 const OBSERVATION_REGISTRY = window.OBSERVATION_REGISTRY; // js/observation-registry.js
 const observationStore = {}, observationEvents = [], observationRecords = {};
+// "field|eventId" -> the record that event wrote, so a repeat write is found without scanning every record.
+const observationWrites = new Map();
+const noteObservationWrite = r => { const id = r.sourceEventIds?.at(-1); if (id) observationWrites.set(`${r.fieldId}|${id}`, r); };
 const PIPELINE_SCHEMA_VERSION = "observation-pipeline-v1";
 const pipeline = { sessionId: `session-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`, events: [], eventIds: new Set(), normalized: 0, validated: 0, mapped: 0, persisted: 0, rejected: 0, invalidObservations: 0, duplicateEvents: 0, unmappedEventTypes: new Set(), lastIngestedAt: null, executionMode: "interactive" };
 let visualizationPreview = false;
@@ -985,7 +988,7 @@ function fixedRecordObservation(domain, field, value, source = "runtime", meta =
   // One field may be written at most once by a particular event. This prevents the
   // old manual writes and the new event mapper from double-counting the same fact.
   if (eventId) {
-    const duplicate = observationEvents.find(r => r.fieldId === key && r.sourceEventIds?.includes(eventId));
+    const duplicate = observationWrites.get(`${key}|${eventId}`);
     if (duplicate) return duplicate;
   }
   const environment = meta.environment || event?.environment || currentEnvironment();
@@ -993,7 +996,9 @@ function fixedRecordObservation(domain, field, value, source = "runtime", meta =
   const sourceRecord = {
     fieldId: key, domain, field, value, status, source, timestamp: meta.timestamp || event?.timestamp || new Date().toISOString(),
     observationCount: (observationRecords[key]?.observationCount || 0) + 1,
-    sourceEventIds: [...new Set([...(observationRecords[key]?.sourceEventIds || []), ...(eventId ? [eventId] : [])])],
+    // The event that made this write. (Earlier builds copied every earlier event id of the field into each record, so
+    // the store and its archive grew with the square of the writes; every reader only ever used the last id.)
+    sourceEventIds: eventId ? [eventId] : [],
     environment, executionMode, experimentId: meta.experimentId || event?.experimentId || null,
     trialId: meta.trialId ?? event?.trialId ?? null, roundId: meta.roundId ?? event?.roundId ?? null,
     agentId: meta.agentId || event?.agentId || null, recipientAgentId: meta.recipientAgentId || event?.recipientAgentId || null,
@@ -1002,16 +1007,26 @@ function fixedRecordObservation(domain, field, value, source = "runtime", meta =
   };
   observationRecords[key] = sourceRecord;
   observationStore[key] = sourceRecord;
-  observationEvents.push(sourceRecord);
+  observationEvents.push(sourceRecord); noteObservationWrite(sourceRecord);
   pipeline.mapped++;
   pipeline.persisted++;
   archiveObservation(sourceRecord);
-  if (!meta.silent) {
-    if ($("observationGrid")) renderObservationRegistry();
-    if ($("vizCoverage")) renderVisualizations();
-    if (typeof advancedState !== "undefined" && $("advancedGrid")) renderAdvancedBento();
-  }
+  if (!meta.silent) scheduleObservationRender();
   return sourceRecord;
+}
+// One render of the three observation views per animation frame, however many fields a move writes (each write used to
+// re-render all three at once). Tests and tools that need the views now can call flushObservationRender().
+let observationRenderPending = false;
+function flushObservationRender() {
+  observationRenderPending = false;
+  if ($("observationGrid")) renderObservationRegistry();
+  if ($("vizCoverage")) renderVisualizations();
+  if (typeof advancedState !== "undefined" && $("advancedGrid")) renderAdvancedBento();
+}
+function scheduleObservationRender() {
+  if (observationRenderPending) return;
+  observationRenderPending = true;
+  (window.requestAnimationFrame || (f => setTimeout(f, 16)))(() => { if (observationRenderPending) flushObservationRender(); });
 }
 function recordObservation(domain, field, value, source = "runtime", meta = {}) {
   return fixedRecordObservation(domain, field, value, source, meta);
@@ -1078,7 +1093,7 @@ function emitEvent(eventType, rawPayload = {}, meta = {}) {
 }
 function advancedObservationRecords(events) {
   const ids = new Set(events.map(e => e.eventId));
-  // sourceEventIds accumulates per field; the last entry is the event that made this write.
+  // The last entry of sourceEventIds is the event that made this write (archives from earlier builds hold more).
   return observationEvents.filter(r => r.sourceEventIds?.length ? ids.has(r.sourceEventIds.at(-1)) : (events.length && (advancedState.environment === "all" || !r.environment || r.environment === advancedState.environment)));
 }
 function fixedEscape(value) {
@@ -1292,7 +1307,7 @@ async function hydrateArchive() {
     pipeline.events.sort((a, b) => String(a.timestamp).localeCompare(String(b.timestamp)));
     rows.filter(r => r.kind === "observation").sort(byTime).forEach(r => {
       const record = r.value; if (!record?.fieldId) return;
-      observationEvents.push(record); observationRecords[record.fieldId] = record; observationStore[record.fieldId] = record;
+      observationEvents.push(record); noteObservationWrite(record); observationRecords[record.fieldId] = record; observationStore[record.fieldId] = record;
       pipeline.mapped++; pipeline.persisted++; observations++;
     });
     observationEvents.sort((a, b) => String(a.timestamp).localeCompare(String(b.timestamp)));
@@ -1314,7 +1329,7 @@ $("clearArchive")?.addEventListener("click", async () => {
 function clearResearchMemory() {
   pipeline.events.length = 0; pipeline.eventIds.clear(); pipeline.restoredIds?.clear();
   Object.assign(pipeline, { normalized: 0, validated: 0, mapped: 0, persisted: 0, rejected: 0, invalidObservations: 0, duplicateEvents: 0, mappingErrors: 0, lastIngestedAt: null, unmappedEventTypes: new Set() });
-  observationEvents.length = 0;
+  observationEvents.length = 0; observationWrites.clear();
   for (const k of Object.keys(observationStore)) delete observationStore[k];
   for (const k of Object.keys(observationRecords)) delete observationRecords[k];
   window.dispatchEvent(new Event("arena-research-cleared"));
