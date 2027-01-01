@@ -13,7 +13,8 @@ const RUNNER = path.join(ROOT, "tools", "run-council.js");
 const MAX_RUNNING = 2, MAX_KEPT = 50, LOG_LINES = 20, MAX_LINE = 2000, MAX_PARTIAL = 100_000;
 const MODEL_SPEC_RE = /^[a-z]+\/[A-Za-z0-9._:\/-]{1,120}$/;
 const SEED_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/;
-const FIELDS = ["white", "black", "whiteModel", "blackModel", "plies", "speakers", "opening", "seed", "whiteFramework", "blackFramework"];
+const FIELDS = ["white", "black", "whiteModel", "blackModel", "plies", "speakers", "opening", "seed", "whiteFramework", "blackFramework", "resume"];
+const RUN_ID_RE = /^council-\d{10,16}-[0-9a-f]{8}$/;
 
 function createCouncilGames({ spawn = childProcess.spawn, env, redact, HttpError }) {
   const games = new Map();
@@ -66,10 +67,14 @@ function createCouncilGames({ spawn = childProcess.spawn, env, redact, HttpError
     return () => { if (partial) push(partial); partial = ""; };
   }
 
+  /** body.resume (optional) continues a stopped or failed game under its own run id; the runner checks the settings match. */
   function start(body, serverUrl) {
-    const args = runnerArgs(body);
+    const { resume, ...rest } = body && typeof body === "object" && !Array.isArray(body) ? body : {};
+    const args = runnerArgs(body && typeof body === "object" && !Array.isArray(body) ? rest : body);
+    if (resume !== undefined && (typeof resume !== "string" || !RUN_ID_RE.test(resume))) throw bad("resume must be a council run id");
+    if (resume !== undefined && games.get(resume)?.state === "running") throw new HttpError(409, "AlreadyRunning", "That council game is still running");
     if (running().length >= MAX_RUNNING) throw new HttpError(429, "TooManyGames", `At most ${MAX_RUNNING} council games can run at once`);
-    const runId = `council-${Date.now()}-${crypto.randomBytes(4).toString("hex")}`;
+    const runId = resume || `council-${Date.now()}-${crypto.randomBytes(4).toString("hex")}`;
     // The runner only talks to this server, so it is not given any provider key.
     const childEnv = { ...env };
     for (const name of [...Object.values(P.KEY_ENV_NAMES), "GOOGLE_API_KEY", "TYPESAFE_API_KEY"]) delete childEnv[name];
@@ -88,7 +93,7 @@ function createCouncilGames({ spawn = childProcess.spawn, env, redact, HttpError
     };
     child.on("error", e => { game.lines.push(redact("Could not run the council runner: " + e.message)); finish(null); });
     child.on("close", finish);
-    return { runId };
+    return { runId, resumed: !!resume };
   }
 
   function status(runId) {

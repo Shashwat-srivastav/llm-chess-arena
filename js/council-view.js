@@ -144,9 +144,10 @@
   }
 
   // Reads a run's events; when live, keeps polling them and the run status until the game or the runner ends.
-  function watch({ api, runId, live, onEvents, onStatus, onError, onDone, later = (fn, ms) => setTimeout(fn, ms) }) {
-    let after = 0, cancelled = false, stopped = false;
-    const seen = [], id = encodeURIComponent(runId);
+  // from/prior (optional): continue after an earlier watch of the same run, so resumed games are not replayed.
+  function watch({ api, runId, live, onEvents, onStatus, onError, onDone, later = (fn, ms) => setTimeout(fn, ms), from = 0, prior = [] }) {
+    let after = from, cancelled = false, stopped = false;
+    const seen = [...prior], id = encodeURIComponent(runId);
     async function poll() {
       if (cancelled) return;
       const last = stopped; // the runner had already stopped before this read, so it is the final one

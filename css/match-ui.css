@@ -87,3 +87,8 @@ main,.hero-band,.site-footer{max-width:none}
 #councilTranscript{color:var(--accent-text);font-size:12px}
 #councilTranscript[aria-disabled="true"]{color:var(--muted);cursor:default}
 #councilThread .tag.repaired{color:var(--muted);border-style:dashed}
+.council-downloads{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+.council-downloads button{font-size:11px;padding:4px 8px;width:auto}
+#councilSpend:empty{display:none}
+#moveObservatory .council-reflection{margin:6px 0;padding:6px 8px;border:1px solid var(--line);font-size:12px;overflow-wrap:anywhere}
+#moveObservatory .council-reflection .private{border:2px dashed var(--warn-text);padding:3px 6px;margin-top:4px;font-style:italic}

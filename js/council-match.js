@@ -143,7 +143,7 @@
 
   // ---------- page ----------
   const C = root.CouncilModel, V = root.CouncilView;
-  const PAUSE_NOTE = "Pause is not available for council games: the game runs on the server. Reset stops it.";
+  const PAUSE_NOTE = "Pause stops the council runner on the server; Resume continues from the last finished move (a move still being discussed is redone).";
   const openFolds = new Set(), { thread } = V.createRenderer(openFolds);
   const api = C.createApi((url, init) => fetch(url, init));
   const sides = () => ({ w: readPlayer("w"), b: readPlayer("b") });
@@ -220,11 +220,44 @@
       ...pulseHistory.slice(1).map(h => el("div", null, `${h.label} · ${h.side} · ${(h.facts || []).slice(0, 4).join(" · ")}`)))]));
   }
 
+  // ---------- research event stream ----------
+  const tokenCount = t => (typeof t === "number" ? t : t?.totalTokens ?? ((t?.inputTokens || 0) + (t?.outputTokens || 0))) || 0;
+  /** Puts one stored council event into the page's research pipeline (visualizations, filtered exports, local archive),
+   *  keeping its own event id so a re-read or a resumed game never adds it twice. */
+  function research(e) {
+    if (typeof emitEvent !== "function" || !e?.eventType) return;
+    const p = e.rawPayload || {};
+    emitEvent(e.eventType, p, { eventId: e.eventId, timestamp: e.timestamp, experimentId: e.experimentId, trialId: p.gameId || e.trialId,
+      roundId: p.ply ?? e.roundId ?? null, agentId: p.agentId || e.agentId || p.side || null, recipientAgentId: e.recipientAgentId || null,
+      environment: "chess", executionMode: "model", provenance: { source: "council-runner", component: "council-match", runEventId: e.eventId } });
+  }
+
+  // ---------- downloads ----------
+  async function download(runId, format) {
+    try {
+      const token = (await (await fetch("/api/session")).json()).token;
+      const r = await fetch(`/api/council/export/${encodeURIComponent(runId)}?format=${format}`, { headers: { "x-arena-token": token } });
+      if (!r.ok) throw new Error((await r.json().catch(() => null))?.error?.message || "HTTP " + r.status);
+      const url = URL.createObjectURL(await r.blob()), a = document.createElement("a");
+      a.href = url; a.download = `${runId}.${format}`; document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    } catch (e) { $("status").textContent = "Could not download the council record: " + e.message; }
+  }
+  function downloads(runId) {
+    for (const f of ["md", "html", "json"]) { const b = $("councilDl-" + f); if (b) { b.disabled = !runId; b.onclick = () => runId && download(runId, f); } }
+  }
+
+  // ---------- spend ----------
+  async function spend(s) {
+    try { const r = await api("/api/spend?matchId=" + encodeURIComponent(s.runId)); if (session === s) { s.spend = r; $("councilSpend").textContent = r.matchCalls ? `Cost of this game so far: $${(+r.matchUsd || 0).toFixed(4)} over ${r.matchCalls} priced calls (server spend ledger)` : "Cost: no priced calls recorded yet (free tiers are not priced)"; } } catch { /* shown as unknown */ }
+  }
+
   // ---------- events ----------
   function onMessage(s, m) {
     const side = m.side, d = m.parsed || {}, st = stats[side];
     const calls = m.firstAttempt ? 2 : 1;
     st.calls += calls; st.ms += (m.latencyMs || 0) + (m.firstAttempt?.latencyMs || 0);
+    st.tokens = (st.tokens || 0) + tokenCount(m.tokens) + tokenCount(m.firstAttempt?.tokens);
     st.illegal += (calls - 1) + (V.isParseError(m.parseStatus) ? 1 : 0);
     log(side, `${m.personaName} · round ${m.round}: ${d.public ?? "(no usable reply: " + m.parseProblem + ")"}`, V.isParseError(m.parseStatus));
     if (["C", "final", "model"].includes(m.round)) {
@@ -244,6 +277,7 @@
     const mv = game.move({ from: p.move.uci.slice(0, 2), to: p.move.uci.slice(2, 4), promotion: p.move.uci[4] });
     if (!mv || game.fen() !== p.fenAfter) { s.broken = true; log(side, "The board is out of step with the server at " + p.move.uci, true); return; }
     lastMove = mv; s.plies = p.ply;
+    if (p.fallback) stats[side].fallback++;
     log(side, verdictLine(p, V.TAGS), !!p.fallback);
     render();
   }
@@ -252,6 +286,7 @@
     if (session !== s) return;
     for (const e of fresh) {
       const p = e.rawPayload || {};
+      research(e);
       observe(e);
       if (e.eventType === "game_start" && !game.history().length && p.startFen && p.startFen !== game.fen()) game = new Chess(p.startFen);
       else if (e.eventType === "council_message") onMessage(s, p);
@@ -260,6 +295,7 @@
       else if (e.eventType === "game_end") s.end = p;
     }
     s.model = C.buildModel(seen);
+    s.seen = seen; if (seen.length) s.lastSeq = seen[seen.length - 1]._seq;
     render();
     renderCard();
     renderPulse(s);
@@ -267,6 +303,7 @@
   }
 
   function transcript(runId) {
+    downloads(runId);
     const link = $("councilTranscript");
     if (runId) { link.href = "docs/council.html?run=" + encodeURIComponent(runId); link.removeAttribute("aria-disabled"); }
     else { link.removeAttribute("href"); link.setAttribute("aria-disabled", "true"); }
@@ -288,9 +325,12 @@
     else {
       const st = await api("/api/council/status/" + encodeURIComponent(s.runId)).catch(() => s.runner);
       if (session !== s) return;
-      message = "Council game stopped before the end: " + (st?.lastLines?.slice(-2).join(" · ") || "the runner gave no reason");
+      message = s.pausing ? `Council game paused after ply ${s.plies}. Press Resume to continue.`
+        : "Council game stopped before the end: " + (st?.lastLines?.slice(-2).join(" · ") || "the runner gave no reason") + ". Press Resume to continue from the last finished move.";
     }
     release();
+    if (!s.end) { $("pause").disabled = false; $("pause").textContent = "Resume"; $("pause").title = PAUSE_NOTE; }
+    spend(s);
     result = message;
     $("status").textContent = message;
     transcript(s.runId);
@@ -311,6 +351,7 @@
     }
     $("councilThread").replaceChildren(V.el("p", { class: "note" }, "No council game running. Start one to see the discussion here."));
     $("councilPly").replaceChildren();
+    $("councilSpend").textContent = "";
     $("pulseMetrics").replaceChildren(V.el("div", { class: "note" }, "The analysis suite will run after the first chess move.")); $("pulseHistory").replaceChildren();
     transcript(null);
     openFolds.clear();
@@ -326,7 +367,7 @@
     leave();
     const chosen = sides();
     const body = startBody(chosen, +$("maxmoves").value, [...($("tourOpenings")?.selectedOptions || [])].map(o => o.value));
-    const s = session = { sides: chosen, runId: null, plies: 0, model: C.buildModel([]), pick: "", shown: null, signature: null, stick: true,
+    const s = session = { sides: chosen, body, seen: [], lastSeq: 0, runId: null, plies: 0, model: C.buildModel([]), pick: "", shown: null, signature: null, stick: true,
       spoke: {}, objection: {}, runner: null, end: null, done: false };
     running = true; $("start").disabled = true;
     window.councilGameActive = true; // makes Power & authority applicable in the Observation Registry
@@ -348,19 +389,48 @@
     lastMove = null; result = null; paused = false; flipped = false; resetStats(); comments = { w: "", b: "" }; commentPly = { w: -1, b: -1 }; pulseHistory = [];
     window.chessProtocol?.reset();
     $("log").innerHTML = ""; $("resign").hidden = true;
-    $("pause").disabled = true; $("pause").textContent = "Pause"; $("pause").title = PAUSE_NOTE;
-    transcript(null);
+    $("pause").disabled = false; $("pause").textContent = "Pause"; $("pause").title = PAUSE_NOTE;
+    transcript(s.runId);
     render(); renderCard(); think(thinkingNow(s)); showStatus(s);
+    follow(s);
+  }
 
-    s.watcher = C.watch({ api, runId: s.runId, live: true,
+  function follow(s) {
+    s.watcher = C.watch({ api, runId: s.runId, live: true, from: s.lastSeq, prior: s.seen,
       onEvents: (fresh, seen) => onEvents(s, fresh, seen),
-      onStatus: st => { if (session === s && !s.done) { s.runner = st; if (!s.end) showStatus(s); } },
+      onStatus: st => { if (session === s && !s.done) { s.runner = st; if (!s.end) showStatus(s); spend(s); } },
       onError: e => { if (session === s && !s.done) $("status").textContent = "Could not read the council game: " + e.message + " (retrying)"; },
       onDone: () => finish(s) });
   }
 
+  /** Pause stops the runner (what it has said is already stored); Resume starts it again on the same run id. */
+  async function pauseOrResume(s) {
+    if (!s.done) {
+      if (s.pausing) return;
+      s.pausing = true; $("pause").disabled = true;
+      $("status").textContent = "Pausing the council game…";
+      return stop(s.runId);
+    }
+    if (s.end || running) return;
+    s.done = false; s.pausing = false; s.runner = null; result = null;
+    running = true; $("start").disabled = true; $("pause").disabled = true; $("pause").textContent = "Pause";
+    $("status").textContent = "Resuming the council game…";
+    try { await C.startGame(api, { ...s.body, resume: s.runId }); }
+    catch (e) {
+      if (session !== s) return;
+      s.done = true; release();
+      $("pause").disabled = false; $("pause").textContent = "Resume";
+      return $("status").textContent = "Could not resume the council game: " + e.message;
+    }
+    if (session !== s) return;
+    $("pause").disabled = false;
+    think(thinkingNow(s)); showStatus(s);
+    follow(s);
+  }
+
   // The page's own buttons keep their behaviour for every other kind of match.
-  const startOwn = $("start").onclick, resetOwn = $("reset").onclick;
+  const startOwn = $("start").onclick, resetOwn = $("reset").onclick, pauseOwn = $("pause").onclick;
+  $("pause").onclick = e => (session ? pauseOrResume(session) : pauseOwn(e));
   $("start").onclick = e => {
     const { w, b } = sides();
     if ($("environment").value === "chess" && (w.council || b.council)) return start();

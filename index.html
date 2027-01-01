@@ -384,7 +384,9 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,su
       <label for="councilPly">Ply</label><select id="councilPly"></select>
     </div>
     <div id="councilThread" tabindex="0" role="log" aria-label="Council messages"><p class="note">Pick "Council (every piece an agent)" as a provider and start the match: the discussion appears here live.</p></div>
-    <a id="councilTranscript" target="_blank" rel="noopener" aria-disabled="true">Open full transcript</a>
+    <p class="note" id="councilSpend"></p>
+    <div class="council-downloads"><a id="councilTranscript" target="_blank" rel="noopener" aria-disabled="true">Open full transcript</a>
+      <button type="button" id="councilDl-md" disabled>Download transcript (Markdown)</button><button type="button" id="councilDl-html" disabled>Download transcript (HTML)</button><button type="button" id="councilDl-json" disabled>Download every event (JSON)</button></div>
   </div>
   <div class="card"><h2>Model output / event log</h2><div id="log"></div></div>
   <div class="card" id="moveObservatory"><h2>Post-move research observatory</h2><div id="pulseMetrics"><div class="note">The analysis suite will run after the first chess move.</div></div><div id="pulseHistory"></div></div>
@@ -2591,7 +2593,8 @@ function render() {
     + row("Invalid replies", stats.w.illegal, stats.b.illegal)
     + row("Random fallbacks", stats.w.fallback, stats.b.fallback)
     + row("API calls", stats.w.calls, stats.b.calls)
-    + row("Avg response", avg(stats.w), avg(stats.b));
+    + row("Avg response", avg(stats.w), avg(stats.b))
+    + (stats.w.tokens || stats.b.tokens ? row("Tokens used", (stats.w.tokens || 0).toLocaleString(), (stats.b.tokens || 0).toLocaleString()) : "");
   const moved = c => game.history({ verbose: true }).some(m => m.color === c);
   $("commentW").textContent = comments.w || (moved("w") ? "No comment on Black's last move." : "Waiting for White.");
   $("commentB").textContent = comments.b || (moved("b") ? "No comment on White's last move." : "Waiting for Black.");

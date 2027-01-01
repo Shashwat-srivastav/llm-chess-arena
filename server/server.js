@@ -280,6 +280,21 @@ function createServer(options = {}) {
         const s = council.stop(parts[2]);
         return s ? send(res, 200, s) : send(res, 404, { error: { name: "NotFound", message: "No such council game" } });
       }
+      // A whole council game as a file: the readable transcript (md or html, private notes and abandoned attempts
+      // included) or every stored event as JSON. Sent as an attachment, never rendered by this origin.
+      if (parts[1] === "export" && parts.length === 3 && m === "GET") {
+        const id = decodeURIComponent(parts[2]), format = url.searchParams.get("format") || "md";
+        if (!idOk(id)) throw new HttpError(400, "BadRequest", "Invalid run id");
+        if (!["md", "html", "json"].includes(format)) throw new HttpError(400, "BadRequest", "format must be md, html or json");
+        const events = [];
+        for (let after = 0; ;) { const page = db.listEvents(id, after, 5000); events.push(...page); if (page.length < 5000) break; after = page[page.length - 1]._seq; }
+        if (!events.some(e => e.eventType === "council_message" || e.eventType === "council_ply")) return send(res, 404, { error: { name: "NotFound", message: "No council events for this run" } });
+        const X = require("../tools/export-council.js");
+        const body = format === "json" ? JSON.stringify({ runId: id, exportedAt: new Date().toISOString(), run: db.getRun(id), events }, null, 2)
+          : (format === "html" ? X.toHtml : X.toMarkdown)(events, id, { abandoned: true });
+        const type = { md: "text/markdown", html: "text/html", json: "application/json" }[format];
+        return send(res, 200, body, { "content-type": type + "; charset=utf-8", "content-disposition": `attachment; filename="${id}.${format}"` });
+      }
       if (parts[1] === "status" && parts.length === 3 && m === "GET") {
         const s = council.status(parts[2]);
         return s ? send(res, 200, s) : send(res, 404, { error: { name: "NotFound", message: "No such council game" } });

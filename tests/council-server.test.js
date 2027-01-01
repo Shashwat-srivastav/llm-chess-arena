@@ -119,6 +119,39 @@ test("stop kills the runner of one game, frees its slot and keeps the state of a
   assert.equal((await call("POST", "/api/council/stop/council-unknown")).status, 404);
 });
 
+test("resume continues a stopped game under its own run id; a running one or a bad id is refused", async () => {
+  for (const c of spawned) if (!c.child.killed) await exit(c.child, 0);
+  const { runId } = await (await start(GOOD)).json();
+  assert.equal((await start({ ...GOOD, resume: runId })).status, 409, "still running");
+  await call("POST", `/api/council/stop/${runId}`);
+  for (const bad of ["council-1-xyz", "../x", 5, "council-123"]) assert.equal((await start({ ...GOOD, resume: bad })).status, 400, String(bad));
+  const r = await start({ ...GOOD, resume: runId });
+  assert.equal(r.status, 200);
+  assert.deepEqual(await r.json(), { runId, resumed: true });
+  const args = spawned.at(-1).args;
+  assert.equal(args[args.indexOf("--run-id") + 1], runId);
+  assert.ok(!args.includes("resume") && !args.includes("--resume"));
+  assert.equal((await status(runId)).state, "running");
+});
+
+test("export sends a stored council game as md, html or json, with private notes", async () => {
+  const id = "council-1700000000000-0123abcd";
+  await call("PUT", "/api/runs/" + id, { kind: "council" });
+  await call("POST", `/api/runs/${id}/events`, { events: [{ eventId: "m1", eventType: "council_message", timestamp: new Date().toISOString(),
+    rawPayload: { gameId: id, ply: 1, side: "w", round: "C", order: 1, agentId: "w-K", personaName: "Aldric", piece: "K", square: "e1",
+      parsed: { move: "e2e4", public: "Pawn to e4.", internal: "Secret worry." } } }] });
+  for (const format of ["md", "html", "json"]) {
+    const r = await call("GET", `/api/council/export/${id}?format=${format}`);
+    assert.equal(r.status, 200, format);
+    assert.match(r.headers.get("content-disposition"), new RegExp(`attachment; filename="${id}\\.${format}"`));
+    const text = await r.text();
+    assert.ok(text.includes("Pawn to e4.") && text.includes("Secret worry."), format);
+  }
+  assert.equal((await call("GET", `/api/council/export/${id}?format=exe`)).status, 400);
+  assert.equal((await call("GET", "/api/council/export/council-none")).status, 404);
+  assert.equal((await call("GET", `/api/council/export/${id}`, undefined, {})).status, 401);
+});
+
 test("closing the server kills the games still running", async () => {
   const live = spawned.slice(-2).map(s => s.child);
   await app.close();
