@@ -23,6 +23,8 @@ node --experimental-sqlite tests/browser-server.e2e.js <path-to-playwright>   # 
   written to the database, logged, or included in exports; provider error messages are scrubbed of the
   key and of common key shapes before they are stored or returned.
 - Binds to `127.0.0.1`. Any other `ARENA_HOST` is refused unless `ARENA_ALLOW_REMOTE=1`, and that needs `ARENA_ACCESS_KEY` (24+ characters).
+  The server speaks plain HTTP: the key travels in the first URL and then in a cookie, so reach a remote server only through
+  a TLS tunnel (for example SSH port forwarding), never over an open network.
   - From another machine every `/api` route, `/api/session` included, answers only with the access cookie.
   - Opening the page with `?access=<key>` sets the cookie (HttpOnly, SameSite=Strict) and removes the key from the address.
 - `Host` must be a loopback name (DNS-rebinding guard; extend with `ARENA_ALLOWED_HOSTS`).

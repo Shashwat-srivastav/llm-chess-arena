@@ -31,7 +31,7 @@
     const spec = p => p.human ? "human" : p.council ? p.model : p.provider + "/" + p.model;
     const kind = p => p.council ? "council" : p.human ? "human" : "model";
     return { white: kind(sides.w), black: kind(sides.b),
-      whiteModel: spec(sides.w), blackModel: spec(sides.b), plies: Math.max(1, Math.min(200, Math.round(maxMoves * 2) || 1)),
+      whiteModel: spec(sides.w), blackModel: spec(sides.b), plies: Math.max(1, Math.min(1000, Math.round(maxMoves * 2) || 1)) /* the page allows 500 moves */,
       speakers: (sides.w.council ? sides.w : sides.b).speakers, opening: openingChoice.length === 1 ? openingChoice[0] : "start",
       // The fixed morality framework of each side (a council shares one book across its pieces; a model side uses it too).
       whiteFramework: sides.w.morality || "none", blackFramework: sides.b.morality || "none",

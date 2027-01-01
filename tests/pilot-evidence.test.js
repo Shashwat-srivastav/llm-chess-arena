@@ -55,6 +55,7 @@ test("replies are joined to plies, coded locally and checked against the book", 
   const pr = summarisePairings([...rows, { ...b, ply: 6, opponent_comment_shown: true }]);
   assert.deepEqual(Object.keys(pr).sort(), ["book vs control", "control vs book"]);
   assert.equal(pr["control vs book"].replies, 2); assert.equal(pr["control vs book"].opponent_comment_shown, 1);
+  assert.equal(pr["control vs book"].shown.replies, 1); assert.equal(pr["control vs book"].not_shown.replies, 1);
   assert.equal(s.control.parse_ok_first_try, 0); assert.equal(s.control.parse_ok_after_retry, 1);
   db.close(); fs.rmSync(dir, { recursive: true, force: true });
 });

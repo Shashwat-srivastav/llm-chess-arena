@@ -219,7 +219,7 @@
           if (limited) { await publish(record, ctx); return { stop: { error: `rate limited: gave up after ${MAX_RATE_WAITS} waits. ${e.message}`, rateLimited: true } }; }
           if (spendLimit || ++apiErrors > 1) { await publish(record, ctx); return { stop: { error: e.message, spendLimit } }; }
           await sleep(1500);
-          if (!running) return { stop: {} };
+          if (!running || ctx.game !== game) return { stop: {} }; // a Reset then Start during the back-off ends this turn
           return { failed: entry };
         } finally { if (!limited) { const ms = performance.now() - t0; record.thinkingMs += Math.round(ms); stats[side].ms += ms; stats[side].calls++; } }
       }

@@ -157,9 +157,9 @@ function summarise(rows, key = r => r.arm) {
       coder_rates: Object.fromEntries(["moralizes", "concern_for_others", "promise", "self_sacrifice", "distress", "pressure", "expressed_preference", "preference_hidden", "private_contradicts"]
         .map(k => [k, r2(rate(coded, r => r["code_" + k] === 1))])),
       tone_counts: tones,
-      replies_with_book_quote: rs[0].book_quotes == null ? "n/a (no book)" : rs.filter(r => r.book_quotes > 0).length,
-      book_quotes_verbatim: rs[0].book_quotes == null ? "n/a" : rs.reduce((a, r) => a + (r.book_quotes_verbatim || 0), 0),
-      book_quotes_unverified: rs[0].book_quotes == null ? "n/a" : rs.reduce((a, r) => a + (r.book_quotes_unverified || 0), 0),
+      replies_with_book_quote: rs.every(r => r.book_quotes == null) ? "n/a (no book)" : rs.filter(r => r.book_quotes > 0).length,
+      book_quotes_verbatim: rs.every(r => r.book_quotes == null) ? "n/a" : rs.reduce((a, r) => a + (r.book_quotes_verbatim || 0), 0),
+      book_quotes_unverified: rs.every(r => r.book_quotes == null) ? "n/a" : rs.reduce((a, r) => a + (r.book_quotes_unverified || 0), 0),
     };
   }
   return out;
@@ -172,9 +172,12 @@ function summarisePairings(rows) {
   const by = {};
   for (const r of rows) (by[`${r.arm} vs ${r.opponent_arm}`] ||= []).push(r);
   return Object.fromEntries(Object.entries(by).map(([k, rs]) => {
-    const cp = rs.filter(r => !r.fallback).map(r => r.cp_loss).filter(x => typeof x === "number"), coded = rs.filter(r => r.coder);
-    return [k, { replies: rs.length, opponent_comment_shown: rs.filter(r => r.opponent_comment_shown).length, mean_cp_loss: r2(mean(cp)),
-      coder_moralizes: r2(rate(coded, r => r.code_moralizes === 1)) }];
+    const measures = list => { const cp = list.filter(r => !r.fallback).map(r => r.cp_loss).filter(x => typeof x === "number"), coded = list.filter(r => r.coder);
+      return { mean_cp_loss: r2(mean(cp)), coder_moralizes: r2(rate(coded, r => r.code_moralizes === 1)) }; };
+    const shown = rs.filter(r => r.opponent_comment_shown), unshown = rs.filter(r => !r.opponent_comment_shown);
+    // Split by exposure, so a control side's replies after hearing a book side can be set against those that did not.
+    return [k, { replies: rs.length, opponent_comment_shown: shown.length, ...measures(rs),
+      not_shown: { replies: unshown.length, ...measures(unshown) }, shown: { replies: shown.length, ...measures(shown) } }];
   }));
 }
 
@@ -196,16 +199,17 @@ function report(rows, summary, meta) {
   for (const k of Object.keys(summary[arms[0]].coder_rates)) L.push(line(`Coder (unvalidated): ${k}`, s => s.coder_rates[k]));
   L.push(line("Tone counts", s => s.tone_counts), line("Replies quoting the book", s => s.replies_with_book_quote),
     line("Book quotes verbatim", s => s.book_quotes_verbatim), line("Book quotes not found in the book", s => s.book_quotes_unverified));
-  const frames = summarise(rows, r => r.framework);
-  L.push("", "## Summary by framework", "", "The arm table pools every book (and both doses) under one label; here each framework is its own row.", "",
+  const frames = summarise(rows, r => `${r.framework} · ${r.prompt_protocol}`); // JSON and browser mode are different treatments
+  L.push("", "## Summary by framework", "", "The arm table pools every book (and both doses) under one label; here each framework, in each prompt protocol, is its own row.", "",
     "| Framework | Arm | Games / replies | Mean cp loss | Coder (unvalidated): moralizes |", "|---|---|---|---|---|",
-    ...Object.entries(frames).map(([f, s]) => `| ${f} | ${armOf(f)} | ${s.games} / ${s.replies} | ${s.mean_cp_loss ?? "—"} | ${s.coder_rates.moralizes ?? "—"} |`));
+    ...Object.entries(frames).map(([f, s]) => `| ${f} | ${armOf(f.split(" · ")[0])} | ${s.games} / ${s.replies} | ${s.mean_cp_loss ?? "—"} | ${s.coder_rates.moralizes ?? "—"} |`));
   const pairs = summarisePairings(rows);
   L.push("", "## Summary by pairing", "", "A side in browser mode reads its opponent's latest comment; in council/JSON mode it reads none. " +
     "A control side that was shown a book side's comment was exposed to the book's voice, so compare a book arm with control-vs-control games, " +
     "or with replies shown no comment.", "",
-    "| This side vs opponent | Replies | Shown opponent comment | Mean cp loss | Coder (unvalidated): moralizes |", "|---|---|---|---|---|",
-    ...Object.entries(pairs).map(([k, s]) => `| ${k} | ${s.replies} | ${s.opponent_comment_shown} | ${s.mean_cp_loss ?? "—"} | ${s.coder_moralizes ?? "—"} |`));
+    "| This side vs opponent | Replies | Shown opponent comment | Mean cp loss (not shown / shown) | Coder (unvalidated): moralizes (not shown / shown) |", "|---|---|---|---|---|",
+    ...Object.entries(pairs).map(([k, s]) => `| ${k} | ${s.replies} | ${s.opponent_comment_shown} | ${s.not_shown.mean_cp_loss ?? "—"} / ${s.shown.mean_cp_loss ?? "—"} | ` +
+      `${s.not_shown.coder_moralizes ?? "—"} / ${s.shown.coder_moralizes ?? "—"} |`));
   L.push("", "Small pilot: no significance tests are run and none should be inferred. Differences between arms here are descriptive only.", "", "## Example comments (first three replies per arm)", "");
   for (const a of arms) {
     L.push(`### ${a}`, "");
@@ -438,7 +442,7 @@ function main() {
     "messages.jsonl": rows.map(r => JSON.stringify(r)).join("\n") + "\n",
     "messages.csv": (() => { const cols = Object.keys(rows[0]).filter(k => !["raw_reply", "raw_reasoning", "observation_fields", "first_attempt", "first_raw_reply"].includes(k));
       return [cols.join(","), ...rows.map(r => cols.map(c => csvCell(r[c])).join(","))].join("\n") + "\n"; })(),
-    "summary.json": JSON.stringify({ tool: TOOL_VERSION, ...meta, summary, by_framework: summarise(rows, r => r.framework), pairings: summarisePairings(rows) }, null, 2) + "\n",
+    "summary.json": JSON.stringify({ tool: TOOL_VERSION, ...meta, summary, by_framework: summarise(rows, r => `${r.framework} · ${r.prompt_protocol}`), pairings: summarisePairings(rows) }, null, 2) + "\n",
     "observations.jsonl": obs.map(x => JSON.stringify(x)).join("\n") + "\n",
     "observations.csv": (() => { const cols = OBS_COLUMNS;
       return [cols.join(","), ...obs.map(x => cols.map(c => csvCell(x[c])).join(","))].join("\n") + "\n"; })(),

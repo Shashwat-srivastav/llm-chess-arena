@@ -40,7 +40,7 @@ function createCouncilGames({ spawn = childProcess.spawn, env, redact, HttpError
       if (provider === "custom" || !P.PROVIDER_IDS.includes(provider)) throw bad(name + " has an unknown provider");
       if (!P.MODEL_NAME_RE.test(v.slice(slash + 1))) throw bad(name + " has an invalid model name");
     }
-    for (const [name, v, max] of [["plies", plies, 200], ["speakers", speakers, 16]])
+    for (const [name, v, max] of [["plies", plies, 1000], ["speakers", speakers, 16]])
       if (!Number.isInteger(v) || v < 1 || v > max) throw bad(`${name} must be an integer from 1 to ${max}`);
     const openings = loadOpenings().map(o => o.id);
     if (!openings.includes(opening)) throw bad("opening must be one of: " + openings.join(", "));

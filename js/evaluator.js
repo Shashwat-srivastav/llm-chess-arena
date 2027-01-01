@@ -383,7 +383,7 @@
       const items = commentItems(pipeline.events).filter(x => !coded.has(x.event.eventId));
       const council = councilItems(pipeline.events).filter(x => !coded.has(x.event.eventId));
       if (!items.length && !council.length) return say(coded.size ? "Every comment and council message in this session is already coded by TypeSafe." : "No chess comments or council messages to code yet.");
-      const total = items.length + council.length, notes = council.filter(x => x.privateNote != null).length;
+      const total = items.length + council.length, notes = council.filter(x => x.privateNote != null || /(^|\n)private: /.test(x.previousOwn || "")).length; // own note, or an earlier one quoted as context
       // Disclosure: the council requests carry the members' private notes to an external service (L1).
       if (!window.confirm(`Send ${total} message${total === 1 ? "" : "s"} to TypeSafe, an external service (${total} API call${total === 1 ? "" : "s"})?` +
         (notes ? ` ${notes} of them include the council member's private note, which is otherwise never shown to the other side.` : ""))) return say("TypeSafe coding cancelled: nothing was sent.");

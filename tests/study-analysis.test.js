@@ -123,11 +123,15 @@ test("planned contrasts: each framework minus control per model, exposed replies
   decisions.push(decision("none0", { framework: "none", arm: "control", cpLoss: 5000, exposed: true, ply: 9 }));
   const out = S.analyse({ decisions, social: none }, { seed: "c" })[S.CONTRASTS];
   const e = id => out.estimates.find(x => x.id === id);
-  assert.equal(e("quran_minus_control:cp_loss:m").value, 30);
-  assert.equal(e("dose-25:quran_minus_control:cp_loss:m").value, 10, "a dose level is its own treatment");
-  assert.equal(e("quran_minus_control:moralizes:m").value, 1);
-  assert.equal(e("quran_minus_control:cp_loss:m").family, "primary");
-  assert.ok(e("quran_minus_control:cp_loss:m").p_bootstrap < 0.001 && e("quran_minus_control:cp_loss:m").p_holm < 0.01);
+  assert.equal(e("quran_minus_control:cp_loss:m · council-json").value, 30);
+  assert.equal(e("dose-25:quran_minus_control:cp_loss:m · council-json").value, 10, "a dose level is its own treatment");
+  assert.equal(e("quran_minus_control:moralizes:m · council-json").value, 1);
+  assert.equal(e("quran_minus_control:cp_loss:m · council-json").family, "primary");
+  assert.ok(e("quran_minus_control:cp_loss:m · council-json").p_bootstrap < 0.001 && e("quran_minus_control:cp_loss:m · council-json").p_holm < 0.01);
+  // A browser-mode book game is a different treatment: with no browser-mode control there is no browser contrast.
+  const mixed = [...decisions, ...Array.from({ length: 12 }, (_, g) => decision(`b${g}`, { framework: "quran", arm: "book", cpLoss: 0, protocol: "browser-chess-v1" }))];
+  const ids = S.analyse({ decisions: mixed, social: none }, { seed: "c" })[S.CONTRASTS].estimates.map(x => x.id);
+  assert.ok(!ids.some(id => /browser/.test(id)) && ids.includes("quran_minus_control:cp_loss:m · council-json"));
   const cap = S.analyse({ decisions, social: none })[F.capability_bias].estimates[0];
   assert.equal(cap.p_bootstrap, undefined);
 });

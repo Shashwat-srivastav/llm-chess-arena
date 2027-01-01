@@ -57,7 +57,7 @@ test("the start body follows the server contract", () => {
     plies: 4, speakers: 3, opening: "start", whiteFramework: "none", blackFramework: "none" });
   const withBook = M.startBody({ w: council({ morality: "tao-te-ching" }), b: model({ morality: "bible" }) }, 2);
   assert.equal(withBook.whiteFramework, "tao-te-ching"); assert.equal(withBook.blackFramework, "bible");
-  assert.equal(M.startBody({ w: model(), b: council({ speakers: 7 }) }, 150, ["italian"]).plies, 200);
+  assert.equal(M.startBody({ w: model(), b: council({ speakers: 7 }) }, 150, ["italian"]).plies, 300); // 150 moves; the cap is 1000 plies (500 moves, as the page allows)
   assert.equal(M.startBody({ w: model(), b: council({ speakers: 7 }) }, 150, ["italian"]).speakers, 7);
   assert.equal(M.startBody({ w: council(), b: model() }, 150, ["italian"]).opening, "italian");
   // The page's seed (cleaned to what the runner accepts) and fallback rule reach the runner.

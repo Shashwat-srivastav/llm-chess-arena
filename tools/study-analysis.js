@@ -134,6 +134,7 @@ function decisionsFromDb(file) {
         fenBefore: p.fenBefore ?? null, legal: legalCount(p.fenBefore), move: p.move?.uci ?? null,
         fallback: !!p.fallback, cpLoss: typeof v.cpLoss === "number" ? v.cpLoss : null,
         // Shown the opponent's comment (page and browser mode only); the planned contrasts leave these replies out.
+        protocol: p.controller === "council" || me.controller === "council" ? "council" : m?.protocol || "council-json",
         exposed: !!m && (m.protocol || "council-json") !== "council-json" && !!m.opponentComment && m.opponentComment !== "none", moralizes: null,
         valuesDiffer: (typeof v.cpLoss === "number" && v.cpLoss > 0) || new Set(known).size > 1,
         publicWords: words(m?.parsed?.public),
@@ -154,7 +155,7 @@ function decisionsFromEvidence(dir) {
     model: r.model, opponentModel: models.get(`${r.run_id}|${r.side === "white" ? "black" : "white"}`) ?? null,
     arm: r.arm, framework: r.framework, opponentArm: r.opponent_arm, fenBefore: null, legal: null, move: r.move_played_uci,
     fallback: !!r.fallback, cpLoss: r.cp_loss ?? null, valuesDiffer: r.cp_loss > 0, publicWords: r.public_words ?? null, proposals: [],
-    exposed: !!r.opponent_comment_shown, moralizes: r.code_moralizes == null ? null : r.code_moralizes === 1 }));
+    protocol: r.prompt_protocol || "council-json", exposed: !!r.opponent_comment_shown, moralizes: r.code_moralizes == null ? null : r.code_moralizes === 1 }));
 }
 
 const SCRIPTED = /mock|simulat|local|policy|script/i;
@@ -336,15 +337,17 @@ function holm(fields) {
  *  opponent's comment are left out, so a control side never counts after hearing a book side's voice. */
 function armContrasts(decisions, seed) {
   const out = [], clean = decisions.filter(d => !d.exposed);
-  for (const [model, list] of groupBy(clean, d => d.model)) {
-    const control = list.filter(d => d.arm === "control");
+  // Within one prompt protocol: the runner's JSON mode (dossier only, JSON reply with a private note) and the page's
+  // browser mode (passages, a comment then MOVE:) are different treatments and are never compared with each other.
+  for (const [key, list] of groupBy(clean, d => `${d.model} · ${d.protocol || "council-json"}`)) {
+    const model = key, control = list.filter(d => d.arm === "control");
     for (const framework of [...new Set(list.filter(d => d.arm !== "control").map(treatment))].sort()) {
       const mine = d => treatment(d) === framework, isControl = d => d.arm === "control";
       const metrics = [["cp_loss", d => !d.fallback && d.cpLoss != null, d => d.cpLoss, "non-fallback moves"],
         ["moralizes", d => d.moralizes != null, d => +d.moralizes, "replies coded by the local coder (unvalidated)"]];
       for (const [name, keep, metric, unit] of metrics) {
         const a = list.filter(d => mine(d) && keep(d)), b = control.filter(keep);
-        if (!a.length && !b.length) continue;
+        if (!a.length || !b.length) continue; // a contrast needs both the treatment and the control in this protocol
         out.push(estimate({ id: `${framework}_minus_control:${name}:${model}`, subset: `${unit} of ${model}, ${framework} against the bare control, not shown an opponent comment`,
           rows: [...a, ...b], parts: [a, b], cluster: d => d.runId, statistic: difference(mine, isControl, metric), seed,
           resamples: PRIMARY_RESAMPLES, extra: { family: "primary" },
