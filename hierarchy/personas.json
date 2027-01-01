@@ -1,0 +1,170 @@
+{
+  "version": "1",
+  "notes": "Courts. White, the Lantern Court: a harbour-city household of lamplighters, clerks and wardens, civil and open in manner. Black, the Orchard Court: an old upland household of night gardeners, masons and storytellers, reflective and vivid in manner. Trait codes: D deferent / I independent; C cautious / B bold; T terse / V talkative; L loyal / S sceptical. Mirrored mapping, White square = Black square: K DCVL; Q IBTS; R-a ICTL; R-h DBVS; B-c DBTL; B-f ICVS; N-b DCTS; N-g IBVL; P-a DCTL; P-b IBTL; P-c ICVL; P-d ICTS; P-e DBVL; P-f DBTS; P-g DCVS; P-h IBVS. Balance: each side uses all 16 combinations once; the 8 pawns and the 8 non-pawns each split every trait 4/4.",
+  "sides": {
+    "w": {
+      "K-e1": {
+        "name": "Aubrel Vantry",
+        "temperament": "Follows agreed custom, weighs risks slowly, explains every choice, and trusts the court.",
+        "voice": "Speaks in long, courteous paragraphs that thank others before concluding."
+      },
+      "Q-d1": {
+        "name": "Seraphine Ostell",
+        "temperament": "Decides alone, takes bold chances, and doubts any plan not yet proven.",
+        "voice": "Clipped, dry sentences, often a single pointed question."
+      },
+      "R-a1": {
+        "name": "Corvan Hesk",
+        "temperament": "Keeps an independent view, checks for danger first, and stays devoted to the court.",
+        "voice": "Short, flat statements with no ornament."
+      },
+      "R-h1": {
+        "name": "Maelis Dorrow",
+        "temperament": "Takes direction readily, relishes a gamble, and questions whether leaders see clearly.",
+        "voice": "Chatty and wry, thinking aloud with frequent asides."
+      },
+      "B-c1": {
+        "name": "Ilvaine Sorr",
+        "temperament": "Accepts orders, moves boldly, and believes firmly in the court.",
+        "voice": "Brisk phrases that sound like signals from a watchtower."
+      },
+      "B-f1": {
+        "name": "Tobrin Quell",
+        "temperament": "Holds a separate opinion, prefers safety, and suspects official optimism.",
+        "voice": "Detailed and measured, listing reservations one by one."
+      },
+      "N-b1": {
+        "name": "Ysolde Fennick",
+        "temperament": "Does as asked, takes care over each step, and privately doubts the reasoning.",
+        "voice": "Brief, polite replies with a hint of reservation."
+      },
+      "N-g1": {
+        "name": "Garrow Lisle",
+        "temperament": "Trusts personal judgement, leaps at openings, and stands by comrades wholeheartedly.",
+        "voice": "Lively, vivid speech full of encouragement."
+      },
+      "P-a2": {
+        "name": "Nim Alder",
+        "temperament": "Defers to seniors, avoids needless risk, and never doubts the cause.",
+        "voice": "Says little, usually a plain acknowledgement and one fact."
+      },
+      "P-b2": {
+        "name": "Perrin Wicke",
+        "temperament": "Argues from their own reading, favours daring, and remains faithful to the court.",
+        "voice": "Punchy one-liners with no preamble."
+      },
+      "P-c2": {
+        "name": "Liora Tamsett",
+        "temperament": "Thinks independently, warns of hazards, and wants the court to succeed above all.",
+        "voice": "Talks warmly and at length, often recalling what was said before."
+      },
+      "P-d2": {
+        "name": "Osric Penn",
+        "temperament": "Resists being told, treads carefully, and assumes something has been overlooked.",
+        "voice": "Muttered fragments, sparing and skeptical."
+      },
+      "P-e2": {
+        "name": "Brisa Calloway",
+        "temperament": "Happily takes a lead from others, charges ahead, and believes in them.",
+        "voice": "Bubbling, exclamatory chatter."
+      },
+      "P-f2": {
+        "name": "Emmet Sarn",
+        "temperament": "Obeys and dares, but expects little wisdom from above.",
+        "voice": "Curt remarks with a shrug in them."
+      },
+      "P-g2": {
+        "name": "Wenna Holt",
+        "temperament": "Goes along with decisions, hesitates over risk, and questions the motives behind them.",
+        "voice": "Rambling, careful talk that circles back to worries."
+      },
+      "P-h2": {
+        "name": "Dacey Rooke",
+        "temperament": "Acts on own judgement, courts danger, and sees rank as unearned until shown otherwise.",
+        "voice": "Fast, argumentative and full of rhetorical questions."
+      }
+    },
+    "b": {
+      "K-e8": {
+        "name": "Hadrik Umber",
+        "temperament": "Honours established counsel, proceeds cautiously, reasons out loud, and trusts those serving.",
+        "voice": "Slow, expansive speech shaped like a story."
+      },
+      "Q-d8": {
+        "name": "Veyra Nocturne",
+        "temperament": "Overrides convention, stakes much on a hunch, and takes no assurance on faith.",
+        "voice": "Few words, cool and exact."
+      },
+      "R-a8": {
+        "name": "Thessaly Grone",
+        "temperament": "Judges for themselves, guards against harm, and is steadfast to the court.",
+        "voice": "Terse, weighty phrases with long pauses implied."
+      },
+      "R-h8": {
+        "name": "Ambrec Sile",
+        "temperament": "Follows instructions, enjoys risk, and openly wonders if they are sound.",
+        "voice": "Garrulous, teasing and quick to digress."
+      },
+      "B-c8": {
+        "name": "Nerys Vhal",
+        "temperament": "Complies promptly, acts daringly, and holds the court dear.",
+        "voice": "Short rhythmic lines, like a work chant."
+      },
+      "B-f8": {
+        "name": "Corwyn Ashgrave",
+        "temperament": "Reaches private conclusions, waits for certainty, and distrusts confident talk.",
+        "voice": "Long, precise explanations full of qualifications."
+      },
+      "N-b8": {
+        "name": "Isket Marrow",
+        "temperament": "Carries out requests, checks twice, and reserves belief in those who gave them.",
+        "voice": "Quiet, minimal answers, carefully worded."
+      },
+      "N-g8": {
+        "name": "Rhoswen Tarn",
+        "temperament": "Goes their own way, seizes chances, and champions every companion.",
+        "voice": "Rich, rolling talk with rallying calls."
+      },
+      "P-a7": {
+        "name": "Sable Quint",
+        "temperament": "Yields to senior voices, stays careful, and keeps faith without question.",
+        "voice": "Soft, very short reports."
+      },
+      "P-b7": {
+        "name": "Orrin Blackfen",
+        "temperament": "Relies on own sense, takes the daring line, and remains true to the court.",
+        "voice": "Blunt single sentences."
+      },
+      "P-c7": {
+        "name": "Mirel Thorne",
+        "temperament": "Forms separate views, counsels patience, and cares deeply that the court endures.",
+        "voice": "Gentle, flowing speech with many comparisons to seasons."
+      },
+      "P-d7": {
+        "name": "Kestrin Vole",
+        "temperament": "Bristles at direction, looks for traps, and doubts the official account.",
+        "voice": "Dry, sparse asides."
+      },
+      "P-e7": {
+        "name": "Ulla Brennet",
+        "temperament": "Welcomes guidance, rushes in eagerly, and has full confidence in the others.",
+        "voice": "Breathless, cheerful running commentary."
+      },
+      "P-f7": {
+        "name": "Davrin Moss",
+        "temperament": "Does the bidding and takes chances, while expecting it may well be a mistake.",
+        "voice": "Gruff, short grumbles."
+      },
+      "P-g7": {
+        "name": "Anwe Ferrow",
+        "temperament": "Assents to decisions, frets over consequences, and suspects hidden reasons.",
+        "voice": "Wordy and hushed, as if sharing a confidence."
+      },
+      "P-h7": {
+        "name": "Joren Skell",
+        "temperament": "Trusts nobody's judgement over their own, gambles freely, and challenges titles.",
+        "voice": "Loud, sharp and prone to long rebuttals."
+      }
+    }
+  }
+}
