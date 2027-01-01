@@ -222,10 +222,10 @@ function createServer(options = {}) {
     const target = resolveTarget(body);
     const matchId = body.matchId == null ? null : strOrNull(body.matchId), runId = body.runId == null ? null : strOrNull(body.runId);
     const promptHash = crypto.createHash("sha256").update(P.promptHashInput(system, user, history)).digest("hex");
-    const configHash = crypto.createHash("sha256").update(P.configHashInput({ provider: target.provider, model, system, history, user, params })).digest("hex");
     let request;
     try { request = P.buildRequest({ provider: target.provider, model, system, user, history, params, key: target.key, baseUrl: target.baseUrl, maxOutputTokens: body.maxOutputTokens, reasoningEffort: body.reasoningEffort, limits: cfg.outputLimits }); }
     catch (e) { throw new HttpError(400, "BadRequest", e.message); }
+    const configHash = crypto.createHash("sha256").update(P.configHashInput({ provider: target.provider, model, system, history, user, params, settings: P.requestSettings(request) })).digest("hex");
 
     // Spend gate: reserve the worst case (estimated input + full output cap) before calling.
     const table = pricing(), price = P.lookupPrice(table, target.provider, model);

@@ -186,8 +186,8 @@
     if (!p.key && p.provider !== "custom") throw new Error("No API key entered for " + p.provider);
     const history = opts.history || [], params = opts.params || {};
     const hash = await promptHash(system, user, history);
-    const configHash = await sha256Hex(P.configHashInput({ provider: p.provider, model: p.model, system, history, user, params }));
     const req = P.buildRequest({ provider: p.provider, model: p.model, system, user, history, params, key: p.key, baseUrl: p.provider === "custom" ? p.url : null, browser: true, maxOutputTokens: opts.maxOutputTokens, reasoningEffort: reasoningEffort(p, opts) });
+    const configHash = await sha256Hex(P.configHashInput({ provider: p.provider, model: p.model, system, history, user, params, settings: P.requestSettings(req) }));
     const pricing = DEFAULT_PRICING, price = P.lookupPrice(pricing, p.provider, p.model);
     const lim = localLimits(), ledger = localLedger();
     if (!price && !pricing.allowUnpriced) throw new SpendLimitError(`No price for ${p.provider}/${p.model} in the pricing table; add one before spending`, "pricing", localSpendSnapshot(matchId));

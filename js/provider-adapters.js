@@ -251,10 +251,18 @@
     return JSON.stringify(Object.assign({ system: String(system || "") }, turns.length ? { history: turns } : {}, { user: String(user || "") }));
   }
   /** Canonical string whose SHA-256 is the config hash: everything the caller chose about one request. */
-  function configHashInput({ provider, model, system, history, user, params }) {
+  // settings (from requestSettings of the built request): the output cap and reasoning setting actually sent, which
+  // change the reply as much as a sampling parameter does. Calls recorded before this was added hashed without them.
+  function configHashInput({ provider, model, system, history, user, params, settings }) {
     const chosen = {};
     for (const name of PARAM_NAMES) if (params && params[name] !== undefined && params[name] !== null) chosen[name] = params[name];
-    return JSON.stringify({ provider, model, system, history: cleanTurns(history), user, params: chosen });
+    return JSON.stringify({ provider, model, system, history: cleanTurns(history), user, params: chosen, ...(settings ? { settings } : {}) });
+  }
+  /** What a built request sends besides the prompt and sampling parameters: its output cap and reasoning setting. */
+  function requestSettings(request) {
+    const b = (request && request.body) || {};
+    return { maxOutputTokens: request?.maxOutputTokens ?? null,
+      reasoning: b.reasoning_effort ?? b.reasoning ?? b.thinking ?? b.generationConfig?.thinkingConfig ?? null };
   }
 
   const SECRET_FIELD_RE = /^(key|apikey|api_key|apiKey|authorization|x-api-key|x-goog-api-key|password|secret|token)$/i;
@@ -276,5 +284,5 @@
 
   return { PROVIDER_IDS, DEFAULT_BASE_URLS, KEY_ENV_NAMES, OUTPUT_LIMITS, MODEL_NAME_RE, clampOutputTokens, isOpenAIReasoningModel,
     REASONING_EFFORTS, reasoningEffortFor, isTruncated, parseRetryAfterMs, buildRequest, parseResponse, providerErrorMessage, lookupPrice, costUsd, estimateInputTokens, worstCaseCostUsd,
-    promptHashInput, configHashInput, PARAM_NAMES, isFloatingAlias, stripSecrets, redactSecrets };
+    promptHashInput, configHashInput, requestSettings, PARAM_NAMES, isFloatingAlias, stripSecrets, redactSecrets };
 });

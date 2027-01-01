@@ -310,7 +310,11 @@ test("GET /api/model-calls/<id> returns the full record with meta, config hash, 
   assert.equal(row.request.system, "SYS"); assert.equal(row.request.user, "my key is [redacted], a skillfully-played line");
   assert.equal(row.response_text, j.text); assert.equal(row.finish_reason, "stop"); assert.ok(row.model_id);
   assert.equal(row.config_hash, sha(P.configHashInput({ provider: "mistral", model: "ministral-14b-latest", system: "SYS",
-    history: [{ role: "user", content: key }], user: "my key is " + key + ", a skillfully-played line", params: { temperature: 1 } })));
+    history: [{ role: "user", content: key }], user: "my key is " + key + ", a skillfully-played line", params: { temperature: 1 },
+    settings: { maxOutputTokens: row.max_output_tokens, reasoning: null } })), "the config hash covers the output cap and reasoning setting sent");
+  const cfgBase = { provider: "openai", model: "m", system: "s", history: [], user: "u", params: {} };
+  assert.notEqual(P.configHashInput({ ...cfgBase, settings: P.requestSettings(P.buildRequest({ ...cfgBase, key: "k", maxOutputTokens: 300 })) }),
+    P.configHashInput({ ...cfgBase, settings: P.requestSettings(P.buildRequest({ ...cfgBase, key: "k", maxOutputTokens: 900 })) }), "a different output cap is a different configuration");
   assert.equal(row.model_alias_floating, true); assert.ok(!Number.isNaN(Date.parse(row.server_started_at)));
   assert.ok(row.app_commit === null || /^[0-9a-f]{40}(-dirty)?$/.test(row.app_commit));
   assert.ok(!JSON.stringify(row).includes(key));
