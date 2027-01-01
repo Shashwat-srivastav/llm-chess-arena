@@ -11,3 +11,5 @@ node_modules/
 .browser-smoke.png
 # Unpublished drafts: kept locally, never in git
 private/
+# Internal research and process documents: kept locally, never in git
+internal/

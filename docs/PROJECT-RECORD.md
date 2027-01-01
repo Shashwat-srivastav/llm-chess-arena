@@ -59,7 +59,7 @@ A second, narrower study was added on 2026-12-31: the **concession probe** (sect
 | Run data | `data/arena.sqlite` (git-ignored) | Tables: runs, events, model_calls (now with full prompts and replies), matches, settings |
 | Probe pilot data | `data/pilot.sqlite` (git-ignored) | Kept apart from the main database |
 | Browser-side archive | The browser's IndexedDB | Cleared with "Clear archive" in the Observatory |
-| Earlier audits | `DOMAIN_EXPERT_AUDIT.md`, `VISUAL_COUNCIL_REPORT.md`, `REPAIR_LOG.md`, `REGRESSION_TEST_REPORT.md`, `MORALITY_FRAMEWORK_SPEC.md` (requirements from v1.0, status updated for v4.0) | Marked as historical, except the spec |
+| Earlier audits | `MORALITY_FRAMEWORK_SPEC.md` (requirements from v1.0, status updated for v4.0). The dated audit and repair reports were removed from the repository | Spec kept |
 | Licences | [LICENSE](../LICENSE) | MIT for project code; Stockfish GPL-3.0; book texts listed separately |
 
 ## 3. What was built, in order

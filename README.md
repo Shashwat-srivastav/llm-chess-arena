@@ -1447,7 +1447,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\browser-smoke.ps1  # l
 | `assets/` | Images |
 | `index1.html` | Older variant, not served or tested |
 
-Historical reports from 2026-12-30 and 2026-12-31: [DOMAIN_EXPERT_AUDIT.md](DOMAIN_EXPERT_AUDIT.md), [VISUAL_COUNCIL_REPORT.md](VISUAL_COUNCIL_REPORT.md), [REPAIR_LOG.md](REPAIR_LOG.md), [REGRESSION_TEST_REPORT.md](REGRESSION_TEST_REPORT.md). They describe the code as it was then; the current state is in [docs/PROJECT-RECORD.md](docs/PROJECT-RECORD.md).
+The current state of the project is in [docs/PROJECT-RECORD.md](docs/PROJECT-RECORD.md).
 
 ## Known limitations
 
