@@ -1,5 +1,7 @@
 # Visual Council Report
 
+> **Historical report (2026-12-31).** It describes the code as it was then and is kept as a record. For the current state, see [docs/PROJECT-RECORD.md](docs/PROJECT-RECORD.md) and the [README](README.md).
+
 Date: 2026-12-31 · Scope: visuals and visual UX of `index.html` (not research methodology; see `DOMAIN_EXPERT_AUDIT.md`).
 
 ## How this was produced

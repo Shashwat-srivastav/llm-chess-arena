@@ -1,5 +1,7 @@
 # Domain Expert Audit
 
+> **Historical report (2026-12-30 to 2026-12-31).** It describes the code as it was then and is kept as a record. For the current state, see [docs/PROJECT-RECORD.md](docs/PROJECT-RECORD.md) and the [README](README.md).
+
 ## Reviewer persona
 
 The platform's domain-expert reviewer is a skeptical multi-agent evaluation methodologist. The reviewer separates constructs from proxies, requires explicit denominators and uncertainty, distinguishes model behavior from prompt-induced behavior, and treats literary or religious frameworks as experimental framings rather than objective moral truth.

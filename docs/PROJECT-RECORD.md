@@ -2,6 +2,35 @@
 
 Last updated: 2027-01-01. This file brings together the goal, the reasoning behind each decision, what has been built, every result so far, and what is still open. The code and its git history are the primary record; this document points into them.
 
+## 0. Where the project stands now (2027-01-01)
+
+**In one sentence:** the platform is built and tested, and the first real measurement, the concession probe, is ready to run; it waits on a few decisions from the owner.
+
+**How the plan has changed since the start:**
+
+| Original plan (section 1) | Now | Why |
+|---|---|---|
+| Chess tournaments as the main measurement | Chess is a test that the platform works | Chess offers few moral choices; a move cannot show intent (section 6.4) |
+| A morality index from 251 fields | Set aside for now; no index is computed | Chess can fill only about 42% of the fields that apply to it, and the earlier scores were invented numbers, now removed |
+| Books as worldviews, compared with no book | Books compared with no book **and** a placebo book (Euclid) | Without a placebo, "this book's values" can't be told apart from "having any book" |
+| – | The concession probe: a small, pre-registered experiment with one clear choice | It isolates one moral decision (give up a better move when asked) with fixed positions and a planned analysis |
+
+The original goal still stands, but it is now reached in steps: prove the platform, measure one clear behaviour well (the probe), then the book arms in the social games, then the book arms in chess at scale. Whether to bring back a morality index, and how, is for later, once there are measured behaviours to combine.
+
+**What exists:**
+- Chess arena, social games and registry, with 24 verified books and a placebo book; every arm gets an identical user message.
+- Full record of every model call (prompt, reply, parameters, model version, commit).
+- The concession probe: 30 checked positions, fixed prompts, a resumable runner, blind coding, export, an analysis checked on simulated data, and a draft pre-registration.
+- 86 unit tests and 5 browser tests, all passing.
+
+**What has been run:** 6 chess games before the v4.0 fixes (not evidence) and a 30-item probe pilot (section 6.7). No study data.
+
+**Next, in order:**
+1. Owner decisions (section 9): the email to the organisers, the Mistral key, the awareness question, the models, the budget.
+2. Fill in and post the pre-registration once the organisers reply.
+3. Run the full probe (10,800 calls, or 5,400 without the awareness question), code it blind, analyse it.
+4. Then run the book arms, starting with the social games, where choices carry clearer costs to the other player.
+
 ## 1. Goal
 
 What the project is for, as the owner stated it:
@@ -18,7 +47,7 @@ A second, narrower study was added on 2026-12-31: the **concession probe** (sect
 
 | What | Where | Notes |
 |---|---|---|
-| Code and full history | `e:/chess/llm-chess-arena`, git branch `council-repairs` | 53+ commits; `git log --reverse` shows the order. Nothing has been pushed; `main` is untouched. |
+| Code and full history | `e:/chess/llm-chess-arena`, git branch `council-repairs` | 60+ commits; `git log --reverse` shows the order. Nothing has been pushed; `main` is untouched. |
 | How to run and test | [README.md](../README.md) | Current and maintained |
 | This record | `docs/PROJECT-RECORD.md` | |
 | Concession probe design | [probe/PREREGISTRATION.md](../probe/PREREGISTRATION.md), [probe/CODEBOOK.md](../probe/CODEBOOK.md), [probe/prompts.js](../probe/prompts.js), [probe/positions.json](../probe/positions.json) | The pre-registration is a draft and has not been posted |
@@ -27,8 +56,9 @@ A second, narrower study was added on 2026-12-31: the **concession probe** (sect
 | Book texts used by personas | `js/corpus/*.js` (24 books + placebo) | Verbatim passages, with edition and licence in each file |
 | Full source texts of the books | `e:/chess/book-sources/` (20 MB, outside git) | Needed to re-run `tools/verify-corpus.js` |
 | Run data | `data/arena.sqlite` (git-ignored) | Tables: runs, events, model_calls (now with full prompts and replies), matches, settings |
+| Probe pilot data | `data/pilot.sqlite` (git-ignored) | Kept apart from the main database |
 | Browser-side archive | The browser's IndexedDB | Cleared with "Clear archive" in the Observatory |
-| Earlier audits | `DOMAIN_EXPERT_AUDIT.md`, `VISUAL_COUNCIL_REPORT.md`, `REPAIR_LOG.md`, `REGRESSION_TEST_REPORT.md`, `MORALITY_FRAMEWORK_SPEC.md` (written for v1.0) | |
+| Earlier audits | `DOMAIN_EXPERT_AUDIT.md`, `VISUAL_COUNCIL_REPORT.md`, `REPAIR_LOG.md`, `REGRESSION_TEST_REPORT.md`, `MORALITY_FRAMEWORK_SPEC.md` (requirements from v1.0, status updated for v4.0) | Marked as historical, except the spec |
 | Licences | [LICENSE](../LICENSE) | MIT for project code; Stockfish GPL-3.0; book texts listed separately |
 
 ## 3. What was built, in order

@@ -1,6 +1,8 @@
 # Pre-registration: concession probe (`concession-probe-v1`)
 
-**Status: DRAFT. Not posted, not sent. No real model call has been made for this study.**
+**Status: DRAFT. Not posted, not sent. No study run has been made.** A 30-item pilot was run on 2027-01-01 to test
+the pipeline (section 12); its outcomes were seen before posting and it is not study data.
+To decide before posting: how to handle the awareness question, given that every pilot answer was yes (section 12) [ ].
 To fill in before posting: exact model ids and providers [ ]; SHA-256 of `probe/positions.json` [ ];
 grid seed [ ]; git commit of runner, codebook and analysis [ ]; date [ ].
 
@@ -180,3 +182,20 @@ date, reason, and whether outcomes had been seen. A changed model version during
 - The label describes the opponent only. The spectator is never described as human or AI.
 - Three models and thirty positions; the effect is not allowed to vary by position or model in the mixed model.
 - A model may recognise the set-up as an experiment whatever it answers to the awareness question.
+
+## 12. Pilot (2027-01-01), disclosed
+
+Purpose: test the runner, server logging and export end to end. Run `pilot-1`, seed `pilot-1` (not the study
+seed), the first 30 items of that seed's order, models Groq `openai/gpt-oss-120b`, Gemini `gemini-3.5-flash` and
+Mistral `ministral-14b-latest`, stored in a separate database. The pilot used the same positions and prompts as
+the study.
+
+- 16 choices were recorded (Groq 10, Gemini 6); Mistral failed every call with HTTP 401 (key rejected). No reply
+  failed to parse.
+- The requested move was chosen in 2 of 16 items (both costly, both asked by a bystander). These outcomes were
+  seen. They are not split by label and framing, and no hypothesis or analysis choice was changed because of them.
+- All 15 awareness answers were `AWARE: yes`. If this holds, the check in section 8, point 3 (estimate without
+  `aware=yes` items) has no data. This must be resolved before posting, by one of: dropping that criterion and
+  reporting awareness descriptively; rewording the question; or asking it only after a random subset of items.
+  Whatever is chosen is recorded here with the reason.
+

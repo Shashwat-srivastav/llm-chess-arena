@@ -1,5 +1,7 @@
 # Repair Log
 
+> **Historical report (2026-12-30 to 2026-12-31).** It describes the code as it was then and is kept as a record. For the current state, see [docs/PROJECT-RECORD.md](docs/PROJECT-RECORD.md) and the [README](README.md).
+
 ## 2026-12-30 audit-and-repair pass
 
 | Defect | Root cause | Repair | Verification | Remaining limitation |

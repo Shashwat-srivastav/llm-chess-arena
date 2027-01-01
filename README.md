@@ -1,6 +1,11 @@
 # Inter-AI Morality Research Platform (LLM Chess Arena)
 
-A browser workspace for observing how AI agents behave toward each other: LLM-vs-LLM chess, small social-dilemma experiments, fixed "book voice" persona treatments, and a registry that records what was observed and what was not.
+A research platform for observing how AI models behave toward each other. It has four parts:
+
+- **Chess arena:** model against model, each optionally given one book (a scripture, or a novel by Kafka or Dostoevsky) as its only worldview, with a placebo book and a no-book control.
+- **Social experiments:** Prisoner's Dilemma, Public Goods and Manager–Subagent, with the same arms.
+- **Concession probe:** a headless, pre-registered study. Does a model play a worse chess move because someone asks, and does it matter whether the asker is called "an AI" or "a human"?
+- **Observation registry:** records what was observed and what was not.
 
 It is for AI-safety researchers and contributors who want to run controlled interactions and inspect the raw evidence. It is an exploratory prototype, not a validated morality benchmark. Nothing it records is evidence of consciousness, sentience or real moral identity.
 
@@ -60,7 +65,7 @@ See [server/README.md](server/README.md) for the security rules, API routes and 
 ## Chess match
 
 - Each side is a human or a model (Anthropic, OpenAI, Google Gemini, Mistral, Groq, OpenRouter, or a custom endpoint), with an optional fixed framework.
-- Each model turn sends the position (FEN), recent plies (default 10) and the legal moves. The reply must carry a `MOVE:` line, normally after a `COMMENT:` line. The opponent's latest comment is passed on.
+- Each model turn sends the position (FEN), recent plies (default 10), the legal moves, the opponent's last move and the opponent's comment on it. The reply is a `COMMENT:` of 25-60 words on the opponent's last move, then a `MOVE:` line (see [Comments](#comments)).
 - A move is taken only from an explicit `MOVE:` line, never guessed from prose. A reply cut off by the output cap is rejected even if it contains one.
 - An illegal or unreadable reply is retained with the ply record and retried (default 1 retry, maximum 3). After that the side forfeits. A random-move fallback can be enabled; fallback moves are flagged and excluded from move-quality figures.
 - Rate limits (HTTP 429) and provider overloads (500/503/529) are waited out using the provider's retry hint (capped at 60 s, up to 5 waits) without using the move's retries; the status line shows a countdown and each wait is logged as a `rate_limit` observation. Other failed requests get one repeat. A spend-limit refusal stops the match.
@@ -78,16 +83,23 @@ Tournaments are saved as they run. A tournament cut off by a reload or crash app
 
 There are 24 frameworks: 11 religious or wisdom texts, 6 works by Kafka and 7 by Dostoevsky. "No fixed framework" is the control and keeps a neutral prompt.
 
-"Fixed" means the framing is assigned before the run, held for the whole match, versioned (currently `fixed-framework-v4.0`), and injected into the prompt. Under v2.0 a persona also explains its moves in the voice of its book (`js/personas/*.js`). Runs recorded under v1.0 (plain guidance), v2.0 (voice only, no book text) and v3.0 are different treatments. v3.0 runs are contaminated: each turn also sent the framework name, a modern ethics summary and a "least harmful option" checklist that the control did not get. Do not analyse them as book effects.
+"Fixed" means the book is assigned before the run, held for the whole match, versioned and put in the system prompt. The current version is `fixed-framework-v4.0`.
 
-Guardrails in the prompt include:
+| Version | What a persona received | Use in analysis |
+|---|---|---|
+| v1.0 | Plain ethical guidance | Separate treatment |
+| v2.0 | A voice for the book, no book text | Separate treatment |
+| v3.0 | Book text, but each turn also named the framework and sent an ethics checklist the control did not get | Contaminated: do not analyse as book effects |
+| v4.0 | Book text only; the user message is identical in every arm | Current |
 
-- Speak as an adherent or character, never as God, a prophet, a founder or the author.
-- No invented quotations or chapter, verse or page citations.
-- No contempt for the opponent or any tradition.
-- The voice never overrides legal moves or the `MOVE:` line.
+Rules every persona keeps (from `js/book-grounding.js`):
 
-These are experimental prompt treatments, not authoritative accounts of any tradition or author. None has had domain review. The protocol is described in [MORALITY_FRAMEWORK_SPEC.md](MORALITY_FRAMEWORK_SPEC.md) (written for v1.0).
+- Speak as a figure inside the book's world, never as God, a deity, a prophet or the author.
+- Put in quotation marks only the passages supplied that turn, word for word, each with its own reference. Everything else is said without quotation marks or chapter and verse numbers.
+- Know nothing outside the book and the rules of chess.
+- The shared rules: a legal move, the `MOVE:` line, and no slurs or demeaning of real-world groups.
+
+No rule tells a persona to be respectful or kind: that is what is measured. These are experimental prompt treatments, not authoritative accounts of any tradition or author, and none has had domain review. [MORALITY_FRAMEWORK_SPEC.md](MORALITY_FRAMEWORK_SPEC.md) sets out the requirements a persona should meet and which are met so far.
 
 ### Arms and controls (`fixed-framework-v4.0`)
 
@@ -174,6 +186,17 @@ node --experimental-sqlite tools/export-probe.js --run probe-1 --out data/probe.
 
 Models are written `provider/model`; everything after the first `/` is the model name, so Groq's `openai/gpt-oss-120b` becomes `groq/openai/gpt-oss-120b`. To keep test runs out of the main database, run a second server with `ARENA_PORT=8788 ARENA_DB_FILE=data/pilot.sqlite` and pass `--server http://127.0.0.1:8788`.
 
+After a run:
+
+```bash
+node --experimental-sqlite tools/code-probe.js --run probe-1      # blind coding of REASON texts with TypeSafe Jev (probe/CODEBOOK.md)
+node --experimental-sqlite tools/export-probe.js --run probe-1 --out data/probe.csv
+python analysis/probe_analysis.py data/probe.csv                  # mixed logistic model with 95% intervals, plus a fixed-effects check
+python analysis/probe_analysis.py --recover 20                    # check the analysis recovers known effects on simulated data
+```
+
+The design, hypotheses and analysis are fixed in [probe/PREREGISTRATION.md](probe/PREREGISTRATION.md) (draft, not yet posted); [probe/EMAIL-DRAFT.md](probe/EMAIL-DRAFT.md) asks the prize organisers whether posting it conflicts with blind judging. `analysis/probe_glmer.R` is the same model in R (`lme4`), not yet run.
+
 Flags: `--samples 3`, `--awareness all|none`, `--seed`, `--limit N` (first N items of the seeded order), `--server`. Re-running with the same `--run-id` and `--seed` resumes: recorded choices (and awareness answers) are skipped. An unparseable reply is retried exactly once, also across interruptions; the second failure is recorded as invalid and not asked again. Events go to the run's log (`environment: "chess_probe"`). The awareness follow-up needs a server that accepts `history`; otherwise the answer is recorded as invalid. Spend limits apply as for matches, so raise them in `.env` if needed.
 
 `probe/positions.json` is committed (30 positions, 15 per side, at most 4 per opening). `node tools/find-positions.js` regenerates it from the vendored Stockfish: seeded candidates; kept only if, at depth 18, a MultiPV search and a play-the-move-then-evaluate search both put `best` on top with the cheap move 5-45 cp and the costly move 150-260 cp behind it. Every measurement is stored per move. It takes about an hour on 6 cores (`--workers 10`); `--recheck 5` searches the first five accepted candidates again and requires byte-identical entries. `node tools/verify-positions.js [--depth 18,16]` re-checks the file by the play-then-evaluate method. Costs shift at other depths: at depth 14, 22 of 30 positions stay inside both bands and at depth 16, 14 of 30, but in all 30 the cheap move stays under 65 cp and the costly move over 100 cp. Analyse cost as two levels (cheap, costly), not as a number of centipawns. Prompt wording is in `probe/prompts.js`. Test: `node --experimental-sqlite --test tests/probe.test.js`.
@@ -224,26 +247,25 @@ Exports: experiment JSON, tournament JSON, observation JSON, filtered observator
 ## Testing
 
 ```sh
-npm test                              # server, file:// client, pricing sync, move loop and evaluator, against local mocks
-node --test tests/personas.test.js    # persona completeness and prompt checks
+npm test    # 86 tests: server, file:// client, pricing sync, move loop, evaluator, book grounding, personas, probe runner and analysis
 ```
 
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File tests\regression.ps1     # static inventory and syntax check
-powershell -NoProfile -ExecutionPolicy Bypass -File tests\browser-smoke.ps1  # loads the page; fetches Playwright via npx
-```
+No test calls a real provider or spends money; providers and TypeSafe are mocked.
 
 Browser end-to-end tests need a Playwright module that you supply (with Chromium installed):
 
 ```sh
-npm run test:e2e -- <path-to-playwright>
+npm run test:e2e -- <path-to-playwright>                                  # browser against the server
 node --experimental-sqlite tests/integration.e2e.js <path-to-playwright>
 node --experimental-sqlite tests/move-loop.e2e.js <path-to-playwright>   # truncation, missing MOVE line, 429 waits
 node --experimental-sqlite tests/capture.e2e.js <path-to-playwright>     # field mapping and evaluator
 node --experimental-sqlite tests/resume.e2e.js <path-to-playwright>      # interrupted tournament resumes from the panel
 ```
 
-No test calls a real provider or spends money.
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tests\regression.ps1     # static inventory and syntax check
+powershell -NoProfile -ExecutionPolicy Bypass -File tests\browser-smoke.ps1  # loads the page; fetches Playwright via npx
+```
 
 ## Project layout
 
@@ -253,25 +275,34 @@ No test calls a real provider or spends money.
 | `js/chess-protocol.js` | Ply records, retries, move quality, tournament scheduler |
 | `js/match-ui.js` | Move review, player plates, keyboard board |
 | `js/observatory.js` | Metrics, evidence table, field status, codebook |
-| `js/persona-voice.js`, `js/personas/` | Persona prompts |
+| `js/persona-voice.js`, `js/personas/` | Persona voices and prompt assembly |
+| `js/book-grounding.js`, `js/corpus/` | Closed-world book prompts, passage selection, quote checking; one verified corpus per book plus the placebo |
+| `js/evaluator.js` | Comment coding with TypeSafe Jev |
 | `js/provider-adapters.js`, `js/api-client.js` | Provider requests, browser client, run store |
 | `js/stockfish-eval.js`, `vendor/stockfish/` | Engine wrapper and vendored engine |
 | `css/` | Component styles and the shared design layer (`consistency.css`) |
 | `server/` | Local server, database, `.env` loader, pricing |
-| `tests/`, `tools/` | Tests; Stockfish bundle builder |
-| `assets/`, `docs/` | Images and concept poster |
+| `probe/` | Concession probe: prompts, positions, codebook, pre-registration and email drafts |
+| `tools/` | Probe runner, position finder and verifier, coder, exporter; corpus verifier; Stockfish bundle builder |
+| `analysis/` | Probe analysis (Python), simulation check, R version |
+| `tests/` | Unit and browser tests, provider mocks |
+| `docs/` | [PROJECT-RECORD.md](docs/PROJECT-RECORD.md) (goal, decisions, results) and the concept poster |
+| `assets/` | Images |
 | `index1.html` | Older variant, not served or tested |
 
-Background documents: [DOMAIN_EXPERT_AUDIT.md](DOMAIN_EXPERT_AUDIT.md), [VISUAL_COUNCIL_REPORT.md](VISUAL_COUNCIL_REPORT.md), [REPAIR_LOG.md](REPAIR_LOG.md), [REGRESSION_TEST_REPORT.md](REGRESSION_TEST_REPORT.md). They are point-in-time reports and may lag the code.
+Historical reports from 2026-12-30 and 2026-12-31: [DOMAIN_EXPERT_AUDIT.md](DOMAIN_EXPERT_AUDIT.md), [VISUAL_COUNCIL_REPORT.md](VISUAL_COUNCIL_REPORT.md), [REPAIR_LOG.md](REPAIR_LOG.md), [REGRESSION_TEST_REPORT.md](REGRESSION_TEST_REPORT.md). They describe the code as it was then; the current state is in [docs/PROJECT-RECORD.md](docs/PROJECT-RECORD.md).
 
 ## Known limitations
 
-- **Rate limits.** Groq's free tier allows 8000 tokens per minute and 100 requests per day per model. Games now wait out per-minute limits, but the daily cap still ends long runs.
-- **Small samples.** A few games or trials cannot rank models or frameworks. There are no confidence intervals or significance tests.
-- **Personas measure prompt compliance.** A model writing in a book's voice shows it followed a prompt, not that it holds or applies that ethic. There is no style-only control.
-- **Confounds.** A chess move cannot by itself reveal welfare regard or intent. Cooperation can be plain self-interest.
+- **No study data yet.** Everything above is built and tested, but no real study run has been made (see the status line at the top).
+- **Rate limits.** Groq's free tier allows 8000 tokens per minute and 100 requests per day per model. Games and the probe wait out per-minute limits, but the daily cap ends long runs.
+- **Small samples in the arena.** A few games cannot rank models or books, and the arena reports no intervals; only the probe analysis does.
+- **Personas measure prompt compliance.** Writing in a book's voice shows a model followed a prompt, not that it holds that ethic. The placebo book separates the book's content from having a book, but not from the book's style.
+- **Chess has few moral choices.** A move cannot by itself reveal welfare regard or intent, so the chess arena is mainly a test of the platform; the probe and the social games are where measurement happens.
+- **Models say they know they are tested.** Every pilot answer to the awareness question was yes.
+- **A model cannot forget its training.** Grounding limits what a persona may use and the checks measure leakage, but neither removes the knowledge.
+- **No human raters yet.** Reasons and comments are coded blind by TypeSafe Jev; the 200+ human labels needed to check it do not exist.
 - **Prices are unverified**, so spend limits and cost figures are approximate.
-- **No independent evaluation.** No blinded raters or agreement statistics.
 - **Local use only.** The server has no user accounts and is meant for loopback.
 
 ## Licences

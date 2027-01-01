@@ -1,5 +1,7 @@
 # Regression Test Report
 
+> **Historical report (2026-12-31).** It describes the code as it was then and is kept as a record. For the current state, see [docs/PROJECT-RECORD.md](docs/PROJECT-RECORD.md) and the [README](README.md).
+
 Date: 31 December 2026 (re-run after the archive fix)
 
 ## Correction to the 30 December 2026 report

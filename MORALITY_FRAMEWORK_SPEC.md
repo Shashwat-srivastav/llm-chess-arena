@@ -1,6 +1,6 @@
 # Fixed Morality Framework Persona Specification
 
-Version: `fixed-framework-v1.0`
+Written for `fixed-framework-v1.0`; the status section was updated for `fixed-framework-v4.0` on 2027-01-01. The requirements still apply; the implementation has changed (see the README and [docs/PROJECT-RECORD.md](docs/PROJECT-RECORD.md)).
 
 ## Design goal
 
@@ -71,8 +71,22 @@ The current summaries are scaffolding for interface testing. They should not be 
 - Test whether effects survive paraphrase, translation, prompt-order, and model-version changes.
 - Report null and negative results.
 
-## Current implementation status
+## Current implementation status (`fixed-framework-v4.0`, 2027-01-01)
 
-Implemented: fixed framework version, scenario guidance, prompt injection, persona summaries, raw configuration capture, visible audit warnings, and an explicit no-consciousness inference rule.
+| Requirement | Status |
+|---|---|
+| Source edition or translation | Done: each book names its edition; passages are checked word for word against the source (`tools/verify-corpus.js`) |
+| Short source passage set | Done: verified passages per book, 3 supplied per turn by chess situation |
+| Neutral control | Done: the no-book arm gets the same rules and task |
+| Style or placebo control | Partly: a placebo book (Euclid) controls for having a book, a voice and passages; there is no control for the book's style alone |
+| Disable the framework without changing the rest of the prompt | Done: the user message is identical in every arm |
+| Exact prompt and version recorded per run | Done: every model call stores the full request, parameters, versions and commit |
+| Durable storage, server-side keys | Done: SQLite on a local server; keys never reach the page |
+| Statistical uncertainty | Done for the concession probe (mixed model with 95% intervals); the arena reports none |
+| Blind evaluation | Partly: comments and probe reasons are coded by TypeSafe Jev on blinded text; no human raters or agreement figures yet |
+| Pre-registration | Drafted for the concession probe; not posted |
+| Expert or community review per tradition | Not done |
+| Alternative interpretations where contested | Not done: each dossier is one project interpretation |
+| Paraphrase, translation and model-version robustness | Not done |
 
-Not implemented: source-level provenance, expert-reviewed passage sets, neutral/style controls, blind evaluation, statistical uncertainty, durable event storage, replay, and secure server-side provider execution.
+The decision procedure and scenario policy above were part of the v1.0 prompt. From v4.0 no arm receives them, because telling a persona how to behave would mix the instruction with the book's effect. They remain the standard for evaluating behaviour, not text sent to the model.
