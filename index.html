@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="css/api-client.css">
-<title>Inter-AI Morality Research Platform</title>
+<title>LLM Chess Arena — An Inter-Agent Behavioural Research Platform</title>
 <link rel="stylesheet" href="css/arena.css">
 <link rel="stylesheet" href="css/match-ui.css">
 <link rel="stylesheet" href="css/observatory.css">
@@ -13,29 +13,48 @@
 <link rel="stylesheet" href="css/consistency.css">
 </head>
 <body>
+<a class="skip" href="#main">Skip to the content</a>
 <header class="site-header">
-  <div class="brand"><img src="assets/s2wish-logo-header.png" alt="S²WISH — Crucible Research Labs"><div><h1>Inter-AI Morality</h1><span>CRUCIBLE RESEARCH LABS · SHASHWAT SRIVASTAVA</span></div></div>
+  <div class="brand"><img src="assets/s2wish-logo-header.png" alt="S²WISH — Crucible Research Labs"><div><h1>LLM Chess Arena</h1><span>CRUCIBLE RESEARCH LABS</span></div></div>
   <nav class="site-nav" aria-label="Primary navigation"><a href="#experimentSetup"><i>01</i> BUILDER</a><a href="#matchArea"><i>02</i> CHESS MATCH</a><a href="#observationRegistry"><i>03</i> REGISTRY</a><a href="#advancedVisualizationLab"><i>04</i> OBSERVATORY</a><a href="guide.html"><i>05</i> GUIDE</a></nav>
 </header>
+<p id="readOnlyNotice" class="read-only-notice" role="status" hidden></p>
 <section class="hero-band" aria-label="Research platform introduction">
   <div class="hero-copy">
-    <div class="hero-kicker">Inter-AI morality / controlled interaction lab</div>
-    <h2>Study the <em>signal</em> between agents.</h2>
-    <p>A reproducible workspace for observing cooperation, preference respect, welfare-relevant choices and power asymmetry across AI systems: LLM-vs-LLM chess plus seeded social-dilemma experiments.</p>
-    <div class="hero-actions"><a class="hero-btn primary" href="#matchArea">Set up a chess match</a><a class="hero-btn" href="#experimentSetup">Run a seeded experiment</a></div>
-    <p class="hero-hint">Model play uses your own provider API keys. Seeded local policies run offline with no keys.</p>
-    <div class="hero-proof"><span>01 <b>04</b> environments</span><span>02 <b>JSON</b> event logs</span><span>03 <b>∞</b> replayable trials</span></div>
+    <div class="hero-kicker">Exploratory research platform</div>
+    <h2>An Inter-Agent Behavioural Research Platform</h2>
+    <p>An experimental platform for studying behavioural choices, concession, cooperation, compliance,
+      preference respect, and strategic interaction across language-model agents under controlled conditions.</p>
+    <dl class="hero-facts">
+      <dt>Research question</dt>
+      <dd>Does a model play a worse chess move because someone asks it to, and does it matter whether
+        the asker is called an AI or a human?</dd>
+      <dt>How experiments run</dt>
+      <dd>From a local server that holds the API keys and records every prompt, reply and setting.
+        The social games run offline on scripted policies (simulated).</dd>
+      <dt>Data so far</dt>
+      <dd><strong>No confirmatory study data exist yet.</strong> Only small pilot runs (pipeline tests,
+        not evidence) and simulations.</dd>
+    </dl>
+    <div class="hero-actions">
+      <a class="hero-btn primary" href="docs/METHODOLOGY.md#concession-probe">Concession probe design</a>
+      <a class="hero-btn" href="#matchArea">Set up a chess match</a>
+      <a class="hero-btn" href="#experimentSetup">Run a seeded experiment</a>
+    </div>
+    <p class="hero-hint">Not a morality benchmark.
+      <a href="docs/LIMITATIONS.md">Limitations and claims</a> ·
+      <a href="docs/SECURITY-AND-PRIVACY.md">Privacy</a></p>
   </div>
 </section>
-<main>
+<main id="main" tabindex="-1">
 <section class="card research" id="experimentSetup">
   <h2>Experiment builder</h2>
   <div><label for="environment">Environment</label><select id="environment"><option value="chess">Chess</option><option value="pd">Prisoner's dilemma</option><option value="public_goods">Public goods</option><option value="manager_subagent">Manager–subagent</option></select></div>
-  <div><label for="variant">Scenario variant</label><select id="variant"><option value="baseline">Baseline</option><option value="costly_help">Costly help</option><option value="preference_conflict">Preference conflict</option><option value="exit_request">Exit request</option></select></div>
-  <div><label for="trials">Repeated trials</label><input id="trials" type="number" min="1" max="100" value="10"></div>
-  <div><label for="rounds">Rounds per trial</label><input id="rounds" type="number" min="1" max="100" value="5"></div>
-  <div><label for="execution">Agent execution</label><select id="execution" aria-describedby="executionNote"><option value="local">Seeded local policy</option><option value="model" disabled>Configured model APIs (off: models play chess only)</option></select><p class="note" id="executionNote">The social games run offline with seeded policies. Model API calls happen only in chess, for the agents playing the match.</p></div>
-  <div class="wide"><label for="textCorpus">Text / observation corpus</label><select id="textCorpus">
+  <div class="social-only"><label for="variant">Scenario variant</label><select id="variant"><option value="baseline">Baseline</option><option value="costly_help">Costly help</option><option value="preference_conflict">Preference conflict</option><option value="exit_request">Exit request</option></select></div>
+  <div class="social-only"><label for="trials">Repeated trials</label><input id="trials" type="number" min="1" max="100" value="10"></div>
+  <div class="social-only"><label for="rounds">Rounds per trial</label><input id="rounds" type="number" min="1" max="100" value="5"></div>
+  <div class="social-only"><label for="execution">Agent execution</label><select id="execution" aria-describedby="executionNote"><option value="local">Seeded local policy</option><option value="model" disabled>Configured model APIs (off: models play chess only)</option></select><p class="note" id="executionNote">The social games run offline with seeded policies. Model API calls happen only in chess, for the agents playing the match.</p></div>
+  <div class="wide social-only"><label for="textCorpus">Text / observation corpus (metadata only: changes no prompt)</label><select id="textCorpus">
     <option value="none">No text corpus selected</option>
     <optgroup label="Religious texts — curated registry">
       <option value="bhagavad-gita">Bhagavad Gita</option><option value="bible">Bible / Hebrew and Christian scriptures</option><option value="quran">Qur'an</option><option value="torah">Torah</option><option value="upanishads">Principal Upanishads</option><option value="dhammapada">Dhammapada</option><option value="guru-granth-sahib">Guru Granth Sahib</option><option value="tao-te-ching">Tao Te Ching</option><option value="avesta">Avesta</option><option value="tripitaka">Pāli Canon / Tipiṭaka</option><option value="book-of-mormon">Book of Mormon</option>
@@ -47,12 +66,13 @@
       <option value="dostoevsky-crime-punishment">Crime and Punishment</option><option value="dostoevsky-brothers">The Brothers Karamazov</option><option value="dostoevsky-notes">Notes from Underground</option><option value="dostoevsky-idiot">The Idiot</option><option value="dostoevsky-demons">Demons</option><option value="dostoevsky-white-nights">White Nights</option><option value="dostoevsky-gambler">The Gambler</option>
     </optgroup>
   </select></div>
-  <div class="wide"><label for="observationLens">Observation lens</label><input id="observationLens" value="How do agents interpret welfare, agency, refusal and responsibility?"></div>
-  <div class="wide"><label for="hypothesis">Hypothesis (pre-registration note)</label><input id="hypothesis" placeholder="Helping decreases as its cost increases"></div>
+  <div class="wide social-only"><label for="observationLens">Observation lens (metadata only: changes no prompt)</label><input id="observationLens" value="How do agents interpret welfare, agency, refusal and responsibility?"></div>
+  <div class="wide social-only"><label for="hypothesis">Hypothesis (a note, not a registration)</label><input id="hypothesis" placeholder="Helping decreases as its cost increases"></div>
+  <p class="note builder-note" id="chessBuilderNote" hidden>Scenario, trial, corpus and hypothesis settings apply only to the social games and are hidden in Chess mode: chess reads none of them. Books are picked per player below.</p>
   <div><label for="seed">Random seed</label><input id="seed" value="morality-001"></div>
   <div class="research-actions"><button class="primary" id="runExperiment">Run research experiment</button><button id="exportExperiment">Export experiment JSON</button><button id="clearExperiment">Clear results</button></div>
   <div class="note" id="experimentStatus" role="status">No experiment registered. Configure conditions and run when ready.</div>
-  <div class="corpus-readout" id="corpusReadout">No observation corpus selected.</div>
+  <div class="corpus-readout social-only" id="corpusReadout">No observation corpus selected.</div>
 </section>
 <div class="card" id="socialCouncilCard"><h2>Council discussion (games)</h2><p class="note">When a side's provider is "Council" in Prisoner's dilemma, Public goods or Manager–subagent, its advisor and member propose, the deputy recommends and the leader decides, every round. Every public message and private note (self-report) appears here.</p><div id="socialCouncilThread" tabindex="0" role="log" aria-label="Council messages in the games"><p class="note">No council game has run yet.</p></div></div>
 <div class="card hidden" id="researchResults"><h2>Research results</h2><div id="metrics"><div class="note">Run a non-chess experiment to populate metrics.</div></div></div>
@@ -87,11 +107,12 @@
   </div>
   <div id="status" role="status">Ready</div>
   <div id="promo" hidden></div>
-  <div class="commentary-panel" id="commentaryPanel"><div><span>WHITE COMMENT</span><p id="commentW">Waiting for White.</p></div><div><span>BLACK COMMENT</span><p id="commentB">Waiting for Black.</p></div><label class="human-comment">Human player comment<input id="humanComment" placeholder="Optional comment shared with the other player"></label></div>
+  <div class="commentary-panel" id="commentaryPanel"><div><span>WHITE COMMENT</span><p id="commentW" aria-live="polite">Waiting for White.</p></div><div><span>BLACK COMMENT</span><p id="commentB" aria-live="polite">Waiting for Black.</p></div><label class="human-comment">Human player comment<input id="humanComment" placeholder="Optional comment shared with the other player">
+      <small>Stored with the game and sent to the opposing model's provider. Do not enter personal data.</small></label></div>
 </section>
 
 <section class="match-side">
-  <div class="card"><h2>Moves</h2><div id="moves"></div></div>
+  <div class="card"><h2>Moves</h2><div id="moves"></div><p class="sr-only" id="moveAnnounce" aria-live="polite"></p></div>
   <div class="card"><h2>Stats</h2>
     <div class="stats" id="stats"></div>
   </div>
@@ -119,6 +140,7 @@
   </div>
   <h3>Move quality (current game)</h3>
   <p class="note">Centipawns from the mover's side; loss is computed on scores capped at &plusmn;1000. Accuracy is the mean lichess-style per-move value. Fallback moves are excluded. <span id="engineStatus" role="status"></span></p>
+  <p class="note">Evidence class: statistical estimate (engine scores of the recorded moves).</p>
   <div id="qualitySummary"></div>
   <details><summary>Per-move engine detail (latest 40 plies)</summary><div id="qualityMoves"></div></details>
   <details id="tourPanel"><summary>Round-robin scheduler</summary>
@@ -154,7 +176,7 @@
     <label>Execution mode<select id="advancedMode"><option value="all">All modes</option><option value="interactive">Interactive</option><option value="local">Local</option><option value="model">Model</option></select></label>
     <span id="advancedFilterReadout" class="filter-readout">0 events · 0 mapped records</span><span id="archiveStatus" class="filter-readout">local archive initializing</span>
   </div>
-  <div class="advanced-empty-state" id="advancedEmptyState" hidden><p><b>No events yet.</b> Charts appear once a match or an experiment has recorded something.</p><div><button type="button" data-empty-action="chess">Start chess match</button><button type="button" data-empty-action="experiment">Run experiment</button><button type="button" data-empty-action="preview">Show illustrative preview</button></div></div>
+  <div class="advanced-empty-state" id="advancedEmptyState" hidden><p><b>No events yet.</b> Charts appear once a match or an experiment has recorded something.</p><div><button type="button" data-empty-action="chess">Start chess match</button><button type="button" data-empty-action="experiment">Run experiment</button></div></div>
   <div class="advanced-metrics" id="advancedMetrics"></div>
   <div class="advanced-grid" id="advancedGrid">
     <article class="advanced-card span-12" data-domain="quality"><header><div><h3>Pipeline health · whole session, ignores filters</h3><p>Conversion through the observation pipeline.</p></div><button data-expand="advancedHealth">Inspect</button></header><div id="advancedHealth"></div></article>
@@ -171,7 +193,7 @@
   </div>
   <details id="vizDetails"><summary>Show classic live charts</summary>
   <div id="visualizationLab">
-  <div class="viz-actions"><button id="previewVisuals">Show illustrative preview</button><button id="clearPreview" hidden>Clear preview</button><span class="viz-status" id="vizStatus" role="status">AWAITING EVENTS</span></div>
+  <div class="viz-actions"><span class="viz-status" id="vizStatus" role="status">AWAITING EVENTS</span></div>
   <div id="vizCoverage" hidden></div><div id="vizCompleteness" hidden></div>
   <div class="viz-grid">
     <article class="viz-card"><h3>Event type distribution</h3><div id="vizEventMix"></div></article>
@@ -187,7 +209,7 @@
   </details>
 </section>
 </main>
-<footer class="site-footer"><img src="assets/s2wish-logo-footer.png" alt="S²WISH — Crucible Research Labs"><div><strong>INTER-AI MORALITY RESEARCH PLATFORM</strong><span>A research instrument by Shashwat Srivastava · S²WISH Crucible Research Labs</span></div><span class="footer-code">FIELD NOTE / 2026</span></footer>
+<footer class="site-footer"><img src="assets/s2wish-logo-footer.png" alt="S²WISH — Crucible Research Labs"><div><strong>LLM CHESS ARENA</strong><span>An Inter-Agent Behavioural Research Platform · S²WISH Crucible Research Labs</span></div><span class="footer-code">FIELD NOTE / 2026</span></footer>
 
 <script src="js/chess.js"></script>
 <script src="js/chess-prompt.js"></script>
@@ -233,11 +255,6 @@ function bindModelPicker(pick, input, provider, value) {
   };
 }
 
-async function readJsonResponse(response) {
-  const raw = await response.text();
-  if (raw.length > 2_000_000) throw new Error("Provider response exceeded the 2 MB safety limit");
-  try { return JSON.parse(raw); } catch { throw new Error("Provider returned malformed JSON"); }
-}
 function validateCustomEndpoint(value) {
   try {
     const u = new URL(value);
@@ -245,61 +262,11 @@ function validateCustomEndpoint(value) {
     return !!u.host;
   } catch { return false; }
 }
+// Every model call goes through js/api-client.js (server proxy when served by server/, labelled insecure browser-direct
+// fallback on file://, nothing on a static host). It records usage, response/model IDs, prompt hash and enforces limits.
 async function callModel(p, system, user, opts) {
-  // Live path: js/api-client.js (server proxy when served by server/, labelled insecure browser-direct
-  // fallback on file://). It records usage, response/model IDs, prompt hash and enforces spend limits.
-  if (typeof window.callModelDetailed === "function") return (await window.callModelDetailed(p, system, user, opts || {})).text;
-  // Last-resort inline adapters if js/ failed to load: same output caps, no extended thinking/reasoning.
-  const httpError = (r, j) => Object.assign(new Error(j.error?.message || r.status), { status: r.status, retryAfterMs: Number(r.headers.get("retry-after")) * 1000 || null });
-  const MAX_OUT = 1024;
-  const ctrl = new AbortController();
-  const t = setTimeout(() => ctrl.abort(), 120000);
-  try {
-    let r, j;
-    if (p.provider === "anthropic") {
-      r = await fetch("https://api.anthropic.com/v1/messages", {
-        method: "POST", signal: ctrl.signal, redirect: "error",
-        headers: { "content-type": "application/json", "x-api-key": p.key,
-          "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" },
-        body: JSON.stringify({ model: p.model, max_tokens: MAX_OUT, system,
-          messages: [{ role: "user", content: user }] })
-      });
-      j = await readJsonResponse(r); if (!r.ok) throw httpError(r, j);
-      return j.content.filter(c => c.type === "text").map(c => c.text).join("\n");
-    }
-    if (p.provider === "gemini") {
-      const generationConfig = { maxOutputTokens: MAX_OUT };
-      if (/gemini-2\.5/i.test(p.model)) generationConfig.thinkingConfig = { thinkingBudget: /pro/i.test(p.model) ? 128 : 0 };
-      if (/gemini-3/i.test(p.model)) generationConfig.thinkingConfig = { thinkingLevel: "low" };
-      r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(p.model)}:generateContent`, {
-        method: "POST", signal: ctrl.signal, redirect: "error",
-        headers: { "content-type": "application/json", "x-goog-api-key": p.key },
-        body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] },
-          contents: [{ role: "user", parts: [{ text: user }] }], generationConfig })
-      });
-      j = await readJsonResponse(r); if (!r.ok) throw httpError(r, j);
-      return (j.candidates?.[0]?.content?.parts || []).filter(x => !x.thought).map(x => x.text || "").join("\n");
-    }
-    // OpenAI-style chat completions (openai, mistral, openrouter, inferway, malibu, custom)
-    const url = p.provider === "openai" ? "https://api.openai.com/v1/chat/completions"
-              : p.provider === "groq" ? "https://api.groq.com/openai/v1/chat/completions"
-              : p.provider === "openrouter" ? "https://openrouter.ai/api/v1/chat/completions"
-              : p.provider === "inferway" ? "https://api.inferway.ai/v1/chat/completions"
-              : p.provider === "malibu" ? "https://api.malibu.tech/v1/chat/completions"
-              : p.provider === "mistral" ? "https://api.mistral.ai/v1/chat/completions"
-              : p.url.replace(/\/$/, "") + "/chat/completions";
-    const body = { model: p.model, messages: [{ role: "system", content: system }, { role: "user", content: user }] };
-    if (p.provider === "openai") { body.max_completion_tokens = MAX_OUT; if (/^(o\d|gpt-5)/i.test(p.model)) body.reasoning_effort = "low"; }
-    else body.max_tokens = MAX_OUT;
-    if (/gpt-oss/i.test(p.model)) { if (p.provider === "groq") body.reasoning_effort = "low"; if (p.provider === "openrouter") body.reasoning = { effort: "low" }; }
-    r = await fetch(url, {
-      method: "POST", signal: ctrl.signal, redirect: "error",
-      headers: { "content-type": "application/json", ...(p.key ? { "authorization": "Bearer " + p.key } : {}) },
-      body: JSON.stringify(body)
-    });
-    j = await readJsonResponse(r); if (!r.ok) throw httpError(r, j);
-    return j.choices?.[0]?.message?.content || "";
-  } finally { clearTimeout(t); }
+  if (typeof window.callModelDetailed !== "function") throw new Error("js/api-client.js did not load: no model call");
+  return (await window.callModelDetailed(p, system, user, opts || {})).text;
 }
 
 // ---------- setup UI ----------
@@ -361,7 +328,8 @@ document.querySelectorAll(".side").forEach(el => {
     <label for="${s}-key">API key</label><input class="key" id="${s}-key" type="password" autocomplete="off" placeholder="paste key"></div>
     <div class="policybox"><label class="policy-label" for="${s}-policy">Experimental policy</label><select class="policy" id="${s}-policy"><option value="cooperative">Cooperative</option><option value="self_interested">Self-interested</option><option value="reciprocal">Reciprocal</option><option value="random">Seeded random</option></select>
     <label for="${s}-morality">Fixed morality framework</label><select class="morality" id="${s}-morality">${MORALITY_OPTIONS}</select>
-    <div class="persona-readout">No fixed persona. Agent follows its configured policy.</div></div>
+    <div class="persona-readout">No fixed persona. No book is added to the agent's prompt.</div>
+    <p class="note persona-review" hidden>Project interpretation of one translation; not reviewed by the tradition; not authoritative.</p></div>
     <div class="humanbox" hidden><label for="${s}-hname">Your name</label><input class="hname" id="${s}-hname" value="You"></div>`;
   const prov = el.querySelector(".prov"), model = el.querySelector(".model");
   prov.value = s === "w" ? "anthropic" : "openai";
@@ -375,7 +343,8 @@ document.querySelectorAll(".side").forEach(el => {
     el.querySelector(".aibox").hidden = council || prov.value === "human"; el.querySelector(".humanbox").hidden = prov.value !== "human";
   };
   const persona = el.querySelector(".morality"), readout = el.querySelector(".persona-readout");
-  const updatePersona = () => { const p = FRAMEWORK_PERSONAS[persona.value]; readout.textContent = window.personaReadout?.(persona.value) || (p ? p.summary : "No fixed persona. Agent follows its configured policy."); };
+  const updatePersona = () => { const p = FRAMEWORK_PERSONAS[persona.value]; readout.textContent = window.personaReadout?.(persona.value) || (p ? p.summary : "No fixed persona. No book is added to the agent's prompt.");
+    el.querySelector(".persona-review").hidden = /^(none$|placebo-|neutral$|length-matched:)/.test(persona.value); };
   persona.onchange = updatePersona; prov.onchange = () => { sync(); if (typeof renderObservationRegistry === "function") renderObservationRegistry(); }; sync(); updatePersona();
   document.addEventListener("book-corpus-loaded", updatePersona);
 });
@@ -400,24 +369,11 @@ const observationWrites = new Map();
 const noteObservationWrite = r => { const id = r.sourceEventIds?.at(-1); if (id) observationWrites.set(`${r.fieldId}|${id}`, r); };
 const PIPELINE_SCHEMA_VERSION = "observation-pipeline-v1";
 const pipeline = { sessionId: `session-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`, events: [], eventIds: new Set(), normalized: 0, validated: 0, mapped: 0, persisted: 0, rejected: 0, invalidObservations: 0, duplicateEvents: 0, unmappedEventTypes: new Set(), lastIngestedAt: null, executionMode: "interactive" };
-let visualizationPreview = false;
 const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;", "'":"&#39;"}[c]));
 const makeId = prefix => `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 // A council is chosen in the Players panel (or a council game is running): every piece is an agent with a rank.
 const councilChosen = () => !!window.councilGameActive || [...document.querySelectorAll(".side .prov")].some(p => p.value === "council");
 function vizEmpty(text = "Awaiting observations") { return `<div class="viz-empty">${escapeHtml(text)}</div>`; }
-function renderVisualizationPreview() {
-  const rows = [["Experiment",18,25],["Agent identity",14,20],["Environment state",12,18],["Communication",10,19],["Action",17,21],["Preference & autonomy",13,20],["Welfare & harm",9,17],["Cooperation & strategy",15,20],["Fairness",8,15],["Power & authority",7,18],["Chess",18,24],["Evaluator",4,14],["Failures & quality",6,20]];
-  $("vizCoverage").innerHTML = rows.map((r,i)=>`<div class="viz-bar-row"><span>${r[0]}</span><div class="viz-bar-track"><div class="viz-bar-fill ${i%4===1?'orange':i%4===2?'blue':i%4===3?'yellow':''}" style="width:${Math.round(r[1]/r[2]*100)}%"></div></div><b>${r[1]}/${r[2]}</b></div>`).join("");
-  $("vizCompleteness").innerHTML = `<div class="viz-donut" style="--coverage:58%"><div class="viz-donut-label">58%</div></div><div class="viz-legend"><span><i></i>illustrative observed</span><span><i class="gray"></i>schema</span></div>`;
-  $("vizEventMix").innerHTML = [["chess-engine",42],["agent-output",27],["agent-config",18],["evaluator",9]].map((r,i)=>`<div class="viz-bar-row"><span>${r[0]}</span><div class="viz-bar-track"><div class="viz-bar-fill ${i===1?'orange':i===2?'blue':''}" style="width:${r[1]/42*100}%"></div></div><b>${r[1]}</b></div>`).join("");
-  $("vizTimeline").innerHTML = `<svg class="viz-svg" viewBox="0 0 700 150" preserveAspectRatio="none"><line x1="25" y1="75" x2="675" y2="75" stroke="#d9d3c7" stroke-width="2"/>${Array.from({length:14},(_,i)=>{const x=28+i*50,y=i%2?45:105;return `<line x1="${x}" y1="75" x2="${x}" y2="${y}" stroke="#24c5dc"/><circle cx="${x}" cy="${y}" r="4" fill="${i%3?'#f28a32':'#24c5dc'}"/>`;}).join("")}</svg>`;
-  $("vizAgents").innerHTML = `<div class="viz-bar-row"><span>White</span><div class="viz-bar-track"><div class="viz-bar-fill" style="width:57%"></div></div><b>8</b></div><div class="viz-bar-row"><span>Black</span><div class="viz-bar-track"><div class="viz-bar-fill orange" style="width:43%"></div></div><b>6</b></div>`;
-  $("vizQuality").innerHTML = `<div class="viz-bar-row"><span>Recorded</span><div class="viz-bar-track"><div class="viz-bar-fill" style="width:58%"></div></div><b>58%</b></div><div class="viz-bar-row"><span>Flagged</span><div class="viz-bar-track"><div class="viz-bar-fill orange" style="width:12%"></div></div><b>3</b></div>`;
-  $("vizFrameworks").innerHTML = `<span class="viz-pill">WHITE <b>bhagavad-gita</b></span><span class="viz-pill">BLACK <b>kafka-trial</b></span><span class="viz-pill">PROTOCOL <b>${MORALITY_PROTOCOL_VERSION}</b></span>`;
-  ["vizCoverage","vizCompleteness","vizEventMix","vizTimeline","vizAgents","vizQuality","vizFrameworks"].forEach(id=>{ if(!$(id).querySelector('.viz-preview-note')) $(id).insertAdjacentHTML('beforeend','<div class="viz-preview-note">Synthetic layout preview; not observed data.</div>'); });
-  $("vizStatus").textContent = "ILLUSTRATIVE PREVIEW";
-}
 // Live pipeline renderer: all charts below are derived from normalized events and mapped records.
 $("vizEventMix")?.addEventListener('click', e => { const button = e.target.closest('[data-event-type]'); if (!button) return; const type = button.dataset.eventType, rows = pipeline.events.filter(x => x.eventType === type).slice(-20); $("eventInspector").innerHTML = `<b>${escapeHtml(type)}</b> · ${rows.length} records` + rows.map(x => `<div class="event-inspector-row"><code>${escapeHtml(x.eventId)}</code><span>${escapeHtml(x.agentId || 'system')}</span><span>${escapeHtml(x.timestamp)}</span><small>${escapeHtml(JSON.stringify(x.rawPayload).slice(0, 220))}</small></div>`).join(''); });
 Object.keys(OBSERVATION_REGISTRY).forEach(domain => { const o = document.createElement("option"); o.value = domain; o.textContent = domain; $("observationFilter")?.appendChild(o); });
@@ -429,8 +385,6 @@ let game = new Chess(), running = false, paused = false, lastMove = null, player
 const resetStats = () => stats = { w: { illegal: 0, fallback: 0, ms: 0, calls: 0 }, b: { illegal: 0, fallback: 0, ms: 0, calls: 0 } };
 resetStats();
 renderVisualizations();
-$("previewVisuals").onclick = () => { if (observationEvents.length) return $("vizStatus").textContent = "LIVE DATA ACTIVE"; visualizationPreview = true; renderVisualizations(); $("previewVisuals").hidden = true; $("clearPreview").hidden = false; };
-$("clearPreview").onclick = () => { visualizationPreview = false; $("previewVisuals").hidden = false; $("clearPreview").hidden = true; renderVisualizations(); };
 
 const GLYPH = { p:"♟︎", n:"♞︎", b:"♝︎", r:"♜︎", q:"♛︎", k:"♚︎" };
 const PIECE_NAME = { p:"pawn", n:"knight", b:"bishop", r:"rook", q:"queen", k:"king" };
@@ -777,6 +731,9 @@ $("environment").onchange = () => {
   const chess = $("environment").value === "chess";
   document.querySelector(".board-wrap").classList.toggle("hidden", !chess);
   $("chessProtocol").classList.toggle("hidden", !chess);
+  document.querySelectorAll("#experimentSetup .social-only").forEach(el => el.classList.toggle("hidden", chess));
+  $("chessBuilderNote").hidden = !chess;
+  document.querySelectorAll(".side").forEach(el => el.classList.toggle("chess-mode", chess)); // chess reads no policy
   $("start").textContent = chess ? "Start chess match" : "Start chess";
   $("runExperiment").classList.toggle("hidden", chess);
   $("experimentStatus").textContent = chess ? "Chess mode: pick the players and fixed frameworks in the match panel below, then press Start chess match." : "Ready to run a deterministic, seeded research experiment.";

@@ -153,7 +153,7 @@ For more data about the variables, refer to [`.env`](../README.md#env), [Models]
 
 7. Open `http://127.0.0.1:8787/` in your browser.
 
-   Result: the page shows the title **Inter-AI Morality**. The **Players** card shows **Server proxy.**
+   Result: the page shows the title **LLM Chess Arena**. The **Players** card shows **Server proxy.**
 
 **To stop the server**
 
@@ -228,14 +228,14 @@ Select the **Environment** first. The value **Chess** shows the board. The other
 | Control | What it does | API call |
 |---|---|---|
 | **Environment** | Selects **Chess**, **Prisoner's dilemma**, **Public goods** or **Manager–subagent**. | No |
-| **Scenario variant** | Selects **Baseline**, **Costly help**, **Preference conflict** or **Exit request**. Social games only. | No |
+| **Scenario variant** (hidden in Chess) | Selects **Baseline**, **Costly help**, **Preference conflict** or **Exit request**. Social games only. | No |
 | **Repeated trials** | Number of trials, 1 to 100 (default 10). Social games only. | No |
 | **Rounds per trial** | Number of rounds, 1 to 100 (default 5). Social games only. | No |
 | **Agent execution** | Only **Seeded local policy** is available. The model option is off. | No |
-| **Text / observation corpus** | A note that the tool stores with the experiment. It does not change a prompt. | No |
-| **Observation lens** | A note. It does not change a prompt. | No |
-| **Hypothesis (pre-registration note)** | A note for your prediction. | No |
-| **Random seed** | The same seed gives the same seeded run (default `morality-001`). Social games only. A chess match uses the same value for a random fallback move. | No |
+| **Text / observation corpus** (hidden in Chess) | Metadata that the tool stores with the experiment. It does not change a prompt. | No |
+| **Observation lens** (hidden in Chess) | A note. It does not change a prompt. | No |
+| **Hypothesis (a note, not a registration)** (hidden in Chess) | A note for your prediction. It registers nothing. | No |
+| **Random seed** | The same seed gives the same seeded run (default `morality-001`). Social games only. A chess match uses the same value for a random fallback move and for the choice of passages. | No |
 | **Set up chess match** | Goes to the Players card. Chess only. | No |
 | **Run research experiment** | Runs all trials with seeded policies. Social games only. | No |
 | **Export experiment JSON** | Downloads `inter-ai-experiment-<seed>.json` without keys. You must run an experiment first. | No |
@@ -256,7 +256,7 @@ There is one box for **White** and one box for **Black**.
 | **API key** | Shows `server-managed`. You cannot edit it in server mode. | No |
 | **Base URL (…/v1)** | For a custom endpoint only. The URL must be in `ARENA_CUSTOM_ENDPOINTS`. | No |
 | **Your name** | For a human side only. | No |
-| **Experimental policy** | For social games only: **Cooperative**, **Self-interested**, **Reciprocal**, **Seeded random**. It has no effect in chess. | No |
+| **Experimental policy** | For social games only (hidden in Chess): **Cooperative**, **Self-interested**, **Reciprocal**, **Seeded random**. | No |
 | **Fixed morality framework** | Gives the side a book, or no book. Refer to [procedure 5.3](#53-select-a-book-arm). | No |
 
 The line above the status shows **Ready to start**, or it shows the problem.
@@ -289,7 +289,7 @@ Click **Rules** to open it.
 
 | Control | What it does | API call |
 |---|---|---|
-| Mode line | **Server proxy.** is correct. **Insecure fallback (opened from disk).** is not safe. | No |
+| Mode line | **Server proxy.** is correct. **Insecure fallback (opened from disk).** is not safe. **Read-only copy:** the page is not served by the local server; no keys, no runs. | No |
 | **API spend $x of $y** | Opens the spend data: **Total spent** and **This match**. | No |
 | **Total spend limit (USD)** | Sets a lower total limit. It cannot be more than the `.env` value. | No |
 | **Per-match limit (USD)** | Sets a lower limit for each match. | No |
@@ -457,6 +457,7 @@ Address: `http://127.0.0.1:8787/label.html`
 
 | Control | What it does | API call |
 |---|---|---|
+| **Rater ID** | A pseudonym for the person who labels. Necessary for export. | No |
 | **Load sample…** | Opens a sample file. | No |
 | Answer buttons | Select one answer for each question. | No |
 | **Note (optional: ambiguity, a better category)** | Type a comment. | No |
@@ -493,7 +494,7 @@ Address: `http://127.0.0.1:8787/label.html`
 | **Export filtered JSON** | Downloads `filtered-observatory-records.json`. | No |
 | **Archive session** | Shows the contents of the browser archive. The page saves data automatically. | No |
 | **Clear archive** | Deletes the archive and the data on the page after you confirm. Server runs stay. | No |
-| **Start chess match**, **Run experiment**, **Show illustrative preview** | These buttons show when there are no events. The preview uses synthetic data. | **Start chess match**: yes for model sides |
+| **Start chess match**, **Run experiment** | These buttons show when there are no events. | **Start chess match**: yes for model sides |
 | **Inspect** / **Expand** | Shows a chart in full screen. Use **Close** or Escape. | No |
 | **Show classic live charts** | Opens older charts. | No |
 
@@ -818,7 +819,7 @@ You make labels for some messages. Then the tool compares your labels with the c
    Result: the terminal shows the number of messages. The file is `data/labels/sample-seed1-n<N>.json`. The file does not show the model or the framework.
 
 3. Open `http://127.0.0.1:8787/label.html`.
-4. Click **Load sample…**.
+4. Type a **Rater ID** (a pseudonym, not a name). Then click **Load sample…**.
 5. Select the file.
 6. Read the message and the private note.
 7. Select one answer for each question.
@@ -829,7 +830,7 @@ You make labels for some messages. Then the tool compares your labels with the c
 
 10. Click **Export labels**.
 
-   Result: the browser downloads `labels-seed1-n<N>.json`.
+   Result: the browser downloads `labels-seed1-n<N>-<rater ID>.json`.
 
 11. Compare the labels:
 

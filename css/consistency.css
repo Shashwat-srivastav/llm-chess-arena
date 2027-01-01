@@ -126,3 +126,17 @@ main>.card,.match-side>.card,main>.card.research,main>.card.observation-registry
 
 /* Core fields: defined in js/core-fields.js */
 .level-chip.core-chip{border-color:var(--ink);color:var(--ink);font-weight:600}
+
+/* Landing statement: what, question, how, data so far */
+.hero-copy h2{font-size:clamp(26px,3.2vw,44px);line-height:1.05;letter-spacing:-.03em}
+.hero-facts{max-width:510px;margin:18px 0 0;font-size:14px;line-height:1.55}
+.hero-facts dt{font:700 11px 'JetBrains Mono',ui-monospace,Consolas,Menlo,monospace;letter-spacing:.08em;text-transform:uppercase}
+.hero-facts dd{margin:0 0 10px}
+.hero-hint a{color:var(--accent-text)}
+.read-only-notice{margin:0;padding:12px 5vw;background:rgba(242,138,50,.16);border-bottom:2px solid var(--warn);font-weight:700}
+.skip{position:absolute;left:-999px;top:8px;background:var(--ink);color:var(--bg);padding:8px 12px;z-index:20}
+.skip:focus{left:8px}
+.sr-only{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.side.chess-mode .policy,.side.chess-mode .policy-label{display:none}
+.builder-note{grid-column:1/-1}
+.human-comment small{display:block;margin-top:4px}

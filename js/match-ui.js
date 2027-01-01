@@ -59,6 +59,13 @@
     return `${number}${ply.color === "w" ? "." : "..."} ${ply.san}`;
   }
 
+  // Screen readers hear each new move once.
+  function announceMove(startFen, plies) {
+    const out = $("moveAnnounce"), last = plies.at(-1);
+    const text = last ? `${last.color === "w" ? "White" : "Black"} played ${label(startFen, plies.length - 1, last)}` : "";
+    if (out && out.textContent !== text) out.textContent = text;
+  }
+
   function renderMoves(startFen, plies) {
     const list = $("moves"), focused = list.contains(document.activeElement) ? document.activeElement.dataset.ply : null;
     const rows = [];
@@ -76,6 +83,7 @@
     (window.plyRecords || []).filter(r => r?.forfeit && !r.san).forEach(r => {
       list.insertAdjacentHTML("beforeend", `<div class="move-forfeit">${escapeHtml(String(r.side))} forfeited: no legal move</div>`);
     });
+    announceMove(startFen, plies);
     if (focused) list.querySelector(`[data-ply="${focused}"]`)?.focus({ preventScroll: true });
     if (reviewPly === null) list.scrollTop = list.scrollHeight;
   }
@@ -112,8 +120,8 @@
   function describe(side) {
     const p = (running || game.history().length) && players[side] ? players[side] : readPlayer(side);
     if (p.council) return `${sideName(side)} council (${p.model || "no model"})`;
-    const policy = p.policy ? p.policy.replace(/_/g, "-").replace(/^./, c => c.toUpperCase()) : "";
-    return [sideName(side), p.human ? `${p.model} (human)` : p.model || "no model", p.human ? "" : policy,
+    // No experimental policy here: chess reads none.
+    return [sideName(side), p.human ? `${p.model} (human)` : p.model || "no model",
       p.morality && p.morality !== "none" ? p.morality : ""].filter(Boolean).join(" · ");
   }
   const clock = ms => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}`;

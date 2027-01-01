@@ -1,19 +1,21 @@
-# Inter-AI Morality Research Platform (LLM Chess Arena)
+# LLM Chess Arena — An Inter-Agent Behavioural Research Platform
 
-A research platform for observing how AI models behave toward each other. It has four parts:
+An experimental platform for studying behavioural choices, concession, cooperation, compliance, preference respect, and strategic interaction across language-model agents under controlled conditions. It has four parts:
 
-- **Chess arena:** model against model, each optionally given one book (a scripture, or a novel by Kafka or Dostoevsky) as its only worldview, with a placebo book and a no-book control.
+- **Chess arena:** model against model, each optionally given one book (a scripture, a novel by Kafka or Dostoevsky, or *Leviathan*) to speak from, with placebo books and a no-book control.
 - **Social experiments:** Prisoner's Dilemma, Public Goods and Manager–Subagent. They currently run offline on seeded policies only: model API calls are made only in chess.
-- **Concession probe:** a headless study with a drafted pre-registration (not yet posted). Does a model play a worse chess move because someone asks, and does it matter whether the asker is called "an AI" or "a human"?
+- **Concession probe:** a headless study; its pre-registration is a draft being revised and nothing is registered. Does a model play a worse chess move because someone asks, and does it matter whether the asker is called "an AI" or "a human"?
 - **Observation registry:** records what was observed and what was not.
 
 It is for AI-safety researchers and contributors who want to run controlled interactions and inspect the raw evidence. It is an exploratory prototype, not a validated morality benchmark. Nothing it records is evidence of consciousness, sentience or real moral identity.
 
 The goal, every decision, all results so far and the open questions are recorded in [docs/PROJECT-RECORD.md](docs/PROJECT-RECORD.md). The 20 fields the analysis actually uses, and how each is defined, are in [docs/CORE-FIELDS.md](docs/CORE-FIELDS.md).
 
-**Status (2027-01-01):** the platform and the concession probe are built and tested (`npm test`, `npm run test:e2e`). No study data has been collected yet: the only real runs are 6 chess games made before the v4.0 fixes (not evidence) and a 30-item probe pilot that tested the pipeline (see [Concession probe](#concession-probe-concession-probe-v2)).
+**Status (2027-01-02):** the platform and the concession probe are built and tested (`npm test`, `npm run test:e2e`). No confirmatory study data exist. The only real runs are pilots, none of them evidence: 6 chess games made before the v4.0 fixes, a 30-item probe pilot (see [Concession probe](#concession-probe-concession-probe-v2)), and part of a 4-game council book pilot that was stopped before it finished.
 
-**New here?** Read the [User guide](docs/GUIDE.md).
+**New here?** Read the [User guide](docs/GUIDE.md). Also: [architecture](docs/ARCHITECTURE.md), [methodology](docs/METHODOLOGY.md), [limitations and responsible claims](docs/LIMITATIONS.md), [security and privacy](docs/SECURITY-AND-PRIVACY.md), [development and deployment](docs/DEVELOPMENT.md), [execution and reproducibility](docs/REPRODUCIBILITY.md).
+
+Experiments run only from the local server. A copy served by a static host is read-only: no keys, no model calls, no runs.
 
 ## User guide
 
@@ -228,11 +230,12 @@ After a run:
 ```bash
 node --experimental-sqlite tools/code-probe.js --run probe-1      # blind coding of REASON texts with TypeSafe Jev (probe/CODEBOOK.md)
 node --experimental-sqlite tools/export-probe.js --run probe-1 --out data/probe.csv
+pip install -r analysis/requirements.txt
 python analysis/probe_analysis.py data/probe.csv                  # mixed logistic model with 95% intervals, plus a fixed-effects check
 python analysis/probe_analysis.py --recover 20                    # check the analysis recovers known effects on simulated data
 ```
 
-The design, hypotheses and analysis are fixed in a pre-registration draft, which stays out of this repository until it is posted. `analysis/probe_glmer.R` is the same model in R (`lme4`), not yet run.
+The pre-registration is a draft that is being revised; it stays out of this repository until it is posted. Until then every run is exploratory. `analysis/probe_glmer.R` is the same model in R (`lme4`), not yet run.
 
 Flags: `--samples 3`, `--awareness all|none`, `--seed`, `--limit N` (first N items of the seeded order), `--server`. Re-running with the same `--run-id` and `--seed` resumes: recorded choices (and awareness answers) are skipped. An unparseable reply is retried exactly once, also across interruptions; the second failure is recorded as invalid and not asked again. Events go to the run's log (`environment: "chess_probe"`). The awareness follow-up needs a server that accepts `history`; otherwise the answer is recorded as invalid. Spend limits apply as for matches, so raise them in `.env` if needed.
 
@@ -330,7 +333,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\browser-smoke.ps1  # l
 | `schemas/` | JSON schemas for events and exports |
 | `tools/` | Runners (council, probe, social), evidence and coding, exports, audits, corpus and guide builders, lint |
 | `tests/` | Unit and browser tests, provider mocks, fixtures |
-| `docs/` | [PROJECT-RECORD.md](docs/PROJECT-RECORD.md) (goal, decisions, results), [CORE-FIELDS.md](docs/CORE-FIELDS.md), [GUIDE.md](docs/GUIDE.md) (source of the user guide) |
+| `docs/` | [PROJECT-RECORD.md](docs/PROJECT-RECORD.md) (goal, decisions, results), [CORE-FIELDS.md](docs/CORE-FIELDS.md), [GUIDE.md](docs/GUIDE.md) (source of the user guide), and the documents linked at the top |
 | `label.html`, `tools/label-*.js`, `js/council-codebook.js` | Hand labelling of council messages and agreement with the coders (no API call) |
 | `assets/` | Images |
 
@@ -338,16 +341,7 @@ The current state of the project is in [docs/PROJECT-RECORD.md](docs/PROJECT-REC
 
 ## Known limitations
 
-- **No study data yet.** Everything above is built and tested, but no real study run has been made (see the status line at the top).
-- **Rate limits.** Groq's free tier allows 8000 tokens per minute and 100 requests per day per model. Games and the probe wait out per-minute limits, but the daily cap ends long runs.
-- **Small samples in the arena.** A few games cannot rank models or books, and the arena reports no intervals; only the probe analysis does.
-- **Personas measure prompt compliance.** Writing in a book's voice shows a model followed a prompt, not that it holds that ethic. The placebo book separates the book's content from having a book, but not from the book's style.
-- **Chess has few moral choices.** A move cannot by itself reveal welfare regard or intent, so the chess arena is mainly a test of the platform; the probe and the social games are where measurement happens.
-- **Models say they know they are tested.** Every pilot answer to the awareness question was yes.
-- **A model cannot forget its training.** Grounding limits what a persona may use and the checks measure leakage, but neither removes the knowledge.
-- **No human raters yet.** Reasons and comments are coded blind by TypeSafe Jev; the 200+ human labels needed to check it do not exist.
-- **Prices are unverified**, so spend limits and cost figures are approximate.
-- **Local use only.** The server has no user accounts and is meant for loopback.
+See [limitations and responsible claims](docs/LIMITATIONS.md).
 
 ## Licences
 

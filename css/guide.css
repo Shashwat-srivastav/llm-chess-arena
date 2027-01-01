@@ -44,7 +44,7 @@ body{margin:0;color:var(--ink);background-color:var(--bg);background-image:radia
 .guide h4{font:600 12px 'JetBrains Mono',ui-monospace,Consolas,Menlo,monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--accent-text);margin:24px 0 8px}
 .guide p,.guide li{max-width:78ch}
 .guide a{color:var(--accent-text)}
-.guide code{font:13px 'JetBrains Mono',ui-monospace,Consolas,Menlo,monospace;background:var(--light);padding:1px 5px}
+.guide code{font:13px 'JetBrains Mono',ui-monospace,Consolas,Menlo,monospace;background:var(--light);padding:1px 5px;overflow-wrap:anywhere}
 .guide pre{background:#111318;color:#f7f6f1;padding:14px 16px;overflow:auto;font:13px/1.5 'JetBrains Mono',ui-monospace,Consolas,Menlo,monospace}
 .guide pre code{background:none;padding:0;color:inherit}
 .guide ol li,.guide ul li{margin:4px 0}

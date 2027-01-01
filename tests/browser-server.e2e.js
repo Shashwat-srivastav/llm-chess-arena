@@ -2,6 +2,7 @@
 // End-to-end check of the page served by server/ against the mock provider, plus the file:// fallback.
 // Usage: node --experimental-sqlite tests/browser-server.e2e.js [path-to-playwright-module] [screenshot-dir]
 const fs = require("node:fs");
+const http = require("node:http");
 const os = require("node:os");
 const path = require("node:path");
 const { startMockProvider } = require("./mock-provider");
@@ -61,6 +62,44 @@ const { createServer } = require("../server/server");
     check(await filePage.evaluate(() => [...document.querySelectorAll(".key")].every(k => !k.disabled && k.type === "password")), "file:// keeps editable password key fields");
     if (shots) await (await filePage.$("#setup")).screenshot({ path: path.join(shots, "setup-file-mode.png") });
     check(fileErrors.length === 0, "no page errors in file mode: " + fileErrors.join(" | "));
+
+    // A static host: the same files, no /api. The page must be read-only.
+    const root = path.resolve(__dirname, ".."), types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
+    const host = http.createServer((req, res) => {
+      const file = path.join(root, req.url.split("?")[0] === "/" ? "index.html" : req.url.split("?")[0]);
+      if (!file.startsWith(root + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) { res.writeHead(404); return res.end(); }
+      res.writeHead(200, { "content-type": types[path.extname(file)] || "application/octet-stream" }); fs.createReadStream(file).pipe(res);
+    });
+    await new Promise(r => host.listen(0, "127.0.0.1", r));
+    const hosted = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+    const hostedUrl = `http://127.0.0.1:${host.address().port}/`, outside = [], hostedErrors = [];
+    hosted.on("request", r => { if (!r.url().startsWith(hostedUrl) && !/^(data|blob):/.test(r.url())) outside.push(r.url()); });
+    hosted.on("pageerror", e => hostedErrors.push(String(e)));
+    await hosted.goto(hostedUrl); await hosted.waitForFunction(() => document.documentElement.dataset.apiMode);
+    check(await hosted.evaluate(() => document.documentElement.dataset.apiMode) === "read-only", "a static host gives a read-only page");
+    check(await hosted.isVisible("#readOnlyNotice") && (await hosted.innerText("#readOnlyNotice")).includes("only from the local server"),
+      "the read-only notice says where experiments run");
+    check(await hosted.evaluate(() => [...document.querySelectorAll("input.key, input.t-key")].every(k => k.disabled && k.hidden && !k.value)),
+      "no key can be entered on a static host");
+    check(await hosted.isDisabled("#start") && await hosted.isDisabled("#tourStart"), "matches and tournaments cannot be started");
+    await hosted.selectOption("#environment", "pd");
+    check(await hosted.isDisabled("#runExperiment"), "experiments cannot be run");
+    check(outside.length === 0, "no request left the static host: " + outside.join(","));
+    check(hostedErrors.length === 0, "no page errors on a static host: " + hostedErrors.join(" | "));
+    await new Promise(r => { host.close(r); host.closeAllConnections(); });
+
+    // Chess mode hides what chess does not read; the social games show it again.
+    await page.selectOption("#environment", "chess");
+    for (const id of ["#textCorpus", "#observationLens", "#hypothesis", "#trials", "#variant", "#w-policy"])
+      check(!(await page.isVisible(id)), `${id} is hidden in chess mode`);
+    check(await page.isVisible("#chessBuilderNote"), "chess mode says why the fields are hidden");
+    await page.selectOption("#w-morality", "tao-te-ching");
+    check(await page.isVisible('.side[data-side="w"] .persona-review'), "a book carries the unreviewed-interpretation notice");
+    await page.selectOption("#environment", "pd");
+    check(await page.isVisible("#hypothesis") && await page.isVisible("#w-policy"), "the social games show them");
+    check((await page.innerText(".hero-band")).includes("No confirmatory study data exist yet"), "the landing states there is no study data");
+    for (const link of await page.$$eval(".hero-band a[href^='docs/']", as => as.map(a => a.getAttribute("href").split("#")[0])))
+      check((await page.request.get(base + link)).ok(), link + " is served");
   } finally {
     await browser.close(); await app.close(); await mock.close();
     try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {}

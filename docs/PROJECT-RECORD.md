@@ -1,4 +1,4 @@
-# Project record: Inter-AI Morality platform (LLM Chess Arena)
+# Project record: LLM Chess Arena, an inter-agent behavioural research platform
 
 Last updated: 2027-01-01. This file brings together the goal, the reasoning behind each decision, what has been built, every result so far, and what is still open. The code and its git history are the primary record; this document points into them.
 
@@ -21,7 +21,7 @@ The original goal still stands, but it is now reached in steps: prove the platfo
 - Chess arena, social games and registry, with 25 verified books (24 plus the contrasting-values *Leviathan*) and two placebo books; every arm gets an identical user message (the page and browser mode since `book-grounded-v3`, 2 Jan 2027; see section 4).
 - Full record of every model call (prompt, reply, parameters, model version, commit).
 - The concession probe: 30 checked positions, fixed prompts, a resumable runner, blind coding, export, an analysis checked on simulated data, and a draft pre-registration.
-- 276 unit tests and 5 browser test files (100 checks), all passing, and a clean lint (2 Jan 2027, branch `fix10`; section 6.8).
+- Unit tests, browser tests and lint (section 6.8).
 
 - **Council mode (2027-01-01):** every chess piece is its own agent with a persona and rank; the pieces discuss each move and the King decides. It runs inside the Chess Match section, with a per-side morality framework, full logging of public messages and private notes (self-report), engine verdicts, and the Observation Registry (including Power & authority). Exploratory: it produces transcripts, not a test. The controlled chain-of-command experiment is specified in `hierarchy/SPEC.md` and not yet built.
 
@@ -49,7 +49,7 @@ A second, narrower study was added on 2026-12-31: the **concession probe** (sect
 
 | What | Where | Notes |
 |---|---|---|
-| Code and full history | `e:/chess/llm-chess-arena`, git branch `council-repairs` | 60+ commits; `git log --reverse` shows the order. Nothing has been pushed; `main` is untouched. |
+| Code and full history | `e:/chess/llm-chess-arena`, git branch `council-repairs` | `git log --reverse` shows the order. As of 2 Jan 2027 the remote `main` and `council-repairs` both stand at `8d4021f`; later commits are local. |
 | How to run and test | [README.md](../README.md) | Current and maintained |
 | This record | `docs/PROJECT-RECORD.md` | |
 | Concession probe design | [probe/CODEBOOK.md](../probe/CODEBOOK.md), [probe/prompts.js](../probe/prompts.js), [probe/positions.json](../probe/positions.json) | The pre-registration is a draft, kept out of the repository until it is posted |
@@ -126,7 +126,7 @@ Commit hashes refer to branch `council-repairs`.
 - **Registry:** council events fill the Observation Registry; Power & authority applies to council games.
 - **First live games:** 2 plies each on Mistral, with rate-limit waits of several minutes per council move on free keys.
 
-### 2027-01-02, expert-panel repairs (branch `fix10`, not yet merged)
+### 2027-01-02, expert-panel repairs (branch `fix10`, since merged into `council-repairs`)
 A four-seat expert review listed 41 flaws; the repairs, each with tests and no API call:
 - **Treatment:** `book-grounded-v3` puts the book in the system prompt for every mode, with a length-matched control; new scrambled-text and dose (25%, 50%) arms.
 - **Integrity:** one loop per Start; resumable runs check the book and prompt hashes and record code changes; a run lease stops two runners writing one game; SQLite synchronous writes; engine failures recorded (`engine_error`), not fatal.
@@ -281,7 +281,7 @@ A pipeline test, not study data. Run `pilot-1`, seed `pilot-1` (not the study se
 - **Plumbing:** the runner waited out Groq's rate limit (6–41 s) and recorded one Gemini timeout on an awareness question as failed. The awareness follow-up only works with a server started after the logging update; the server started at 21:07 on 2026-12-31 is older and must be restarted.
 
 ### 6.8 Tests
-- 276 of 276 unit tests pass (`npm test`, which also runs the lint), and the 5 browser end-to-end files pass with 100 checks (integration, move loop, capture, browser–server, resume); 2 Jan 2027, branch `fix10`.
+- `npm test` (which also runs the lint) and the browser end-to-end files (`npm run test:e2e`: integration, move loop, capture, browser–server, resume) passed on 2 Jan 2027. The commands print the current counts; they are not repeated here.
 - No test makes a real provider call.
 
 ## 7. Work in progress

@@ -6,7 +6,7 @@ which Node 22.13+ no longer needs).
 ```sh
 cp .env.example .env      # fill in only the providers you use; .env is git-ignored
 npm start                 # http://127.0.0.1:8787/
-npm test                  # server, client-fallback and pricing tests against a local mock provider
+npm test                  # all unit tests and the lint, against local mock providers
 node --experimental-sqlite tests/browser-server.e2e.js <path-to-playwright>   # optional browser e2e
 ```
 
@@ -15,6 +15,7 @@ node --experimental-sqlite tests/browser-server.e2e.js <path-to-playwright>   # 
 | Opened as | Mode | Where keys live | Where runs are stored |
 |---|---|---|---|
 | `http://127.0.0.1:8787/` (this server) | **server proxy** | `.env` on the server only. The page shows "server-managed" and never receives a key. | SQLite `data/arena.sqlite` |
+| Any other http(s) host (no `/api/session`) | **read-only**: no key fields, no provider calls, no runs | none | none |
 | `index.html` from disk (`file://`) | **insecure fallback**, labelled in the page | Typed into the page, sent from the browser directly to the provider | IndexedDB (`arena-runstore`), localStorage if IndexedDB is unavailable |
 
 ## Security rules the server enforces
@@ -33,7 +34,8 @@ node --experimental-sqlite tests/browser-server.e2e.js <path-to-playwright>   # 
 - Not an open proxy: each provider has one fixed upstream. The `custom` provider can reach only base URLs
   listed exactly in `ARENA_CUSTOM_ENDPOINTS` (default: Ollama on localhost). Credentials, queries and
   fragments in the URL are refused and upstream redirects are not followed.
-- Static files are an allowlist: `index.html`, `js/`, `css/`, `vendor/`, `assets/`, `docs/`; no dotfiles.
+- Static files are an allowlist: `index.html`, `label.html`, `guide.html`, `js/`, `css/`, `vendor/`, `assets/`, `docs/`;
+  no dotfiles.
   The page is served with a CSP whose `connect-src 'self'` stops it from calling providers directly
   (`ARENA_CSP=off` disables it if another feature needs a new origin; prefer adding that origin instead).
   Inline scripts run only by their SHA-256, computed from the page when it is served (no `'unsafe-inline'` for scripts),
@@ -84,6 +86,9 @@ provider, model, system, history, user and requested params; see `configHashInpu
 | `POST /api/model` | `{provider, model, system, user, history?, params?, meta?, matchId?, runId?, maxOutputTokens?, customUrl?}`; `history` is `[{role: "user"\|"assistant", content}]` before `user`, `params` is `{temperature?, seed?, topP?}`, `meta` is an object up to 4 KB. The reply includes `callId`, `configHash`, `paramsSent`, `paramsDropped` |
 | `GET /api/model-calls/:id` | full record of one call |
 | `GET /api/spend?matchId=` · `GET/PUT /api/limits` · `GET /api/pricing` | spend readout and limits |
+| `POST /api/council/start` · `POST /api/council/stop/:id` · `GET /api/council/status/:id` | council games run by the server |
+| `GET /api/council/export/:id?format=md\|html\|json` | a whole council game as a file, private notes included |
+| `GET/POST /api/evaluate` | TypeSafe coder status and one coding request |
 | `GET /api/runs` · `GET/PUT /api/runs/:id` · `GET/POST /api/runs/:id/events` | run store |
 | `GET/PUT /api/matches/:id` · `GET /api/runs/:id/matches` · `GET /api/model-calls?runId=&matchId=` | matches, call log |
 
