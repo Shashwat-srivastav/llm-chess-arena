@@ -15,8 +15,9 @@ const { loadChess } = require("../tools/find-positions.js");
 const events = require("./fixtures/council-events.json");
 const page = fs.readFileSync(path.join(__dirname, "..", "docs", "council.html"), "utf8");
 const script = id => page.match(new RegExp(`<script id="${id}">([\\s\\S]*?)</script>`))[1];
+const shared = fs.readFileSync(path.join(__dirname, "..", "js", "council-view.js"), "utf8");
 const sandbox = {};
-vm.runInNewContext(script("model"), sandbox);
+vm.runInNewContext(shared, sandbox);
 const C = sandbox.CouncilModel;
 const messages = events.filter(e => e.eventType === "council_message").map(e => e.rawPayload);
 const plain = v => JSON.parse(JSON.stringify(v)); // values from the vm have another realm's prototypes
@@ -88,8 +89,10 @@ test("viewer search and agent filter; hidden private notes are not searched", ()
 test("viewer has no HTML sinks and no external requests", () => {
   assert.doesNotMatch(page, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(/);
   assert.doesNotMatch(page, /(src|href)=["']https?:/);
-  assert.match(page, /private note \(self-report\)/);
-  assert.match(page, /x-arena-token/);
+  assert.doesNotMatch(shared, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(/);
+  assert.match(page, /<script src="\.\.\/js\/council-view\.js"><\/script>/);
+  assert.match(shared, /private note \(self-report\)/);
+  assert.match(shared, /x-arena-token/);
   new vm.Script(script("view"));
 });
 
