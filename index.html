@@ -294,11 +294,12 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,su
 
 <link rel="stylesheet" href="css/chess-protocol.css">
 <link rel="stylesheet" href="css/consistency.css">
+<style>.council-arena .council-frame{width:100%;height:min(1100px,calc(100vh - 120px));min-height:720px;border:1px solid var(--line);border-radius:10px;background:var(--panel);margin-top:14px}</style>
 </head>
 <body>
 <header class="site-header">
   <div class="brand"><img src="assets/s2wish-logo-header.png" alt="S²WISH — Crucible Research Labs"><div><h1>Inter-AI Morality</h1><span>CRUCIBLE RESEARCH LABS · SHASHWAT SRIVASTAVA</span></div></div>
-  <nav class="site-nav" aria-label="Primary navigation"><a href="#experimentSetup"><i>01</i> BUILDER</a><a href="#matchArea"><i>02</i> CHESS MATCH</a><a href="#observationRegistry"><i>03</i> REGISTRY</a><a href="#advancedVisualizationLab"><i>04</i> OBSERVATORY</a></nav>
+  <nav class="site-nav" aria-label="Primary navigation"><a href="#experimentSetup"><i>01</i> BUILDER</a><a href="#matchArea"><i>02</i> CHESS MATCH</a><a href="#observationRegistry"><i>03</i> REGISTRY</a><a href="#advancedVisualizationLab"><i>04</i> OBSERVATORY</a><a href="#councilArena"><i>05</i> COUNCIL</a></nav>
 </header>
 <section class="hero-band" aria-label="Research platform introduction">
   <div class="hero-copy">
@@ -455,6 +456,12 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,su
   </div>
   </div>
   </details>
+</section>
+<section class="card council-arena" id="councilArena" aria-labelledby="councilArenaTitle">
+  <div class="eyebrow">COUNCIL / EVERY PIECE AN AGENT</div>
+  <h2 id="councilArenaTitle">Council mode</h2>
+  <p>Each of a side's 16 pieces is its own agent with a persona and a rank (King, Queen, Rooks, Bishops and Knights, Pawns). For every move the pieces propose, the officers weigh in, the King orders, and the ordered piece may object. Start a game below and watch every public message, private note (self-report) and engine verdict arrive live. <a href="docs/council.html" target="_blank" rel="noopener">Open full screen</a></p>
+  <iframe class="council-frame" src="docs/council.html" title="Council mode: start a game and watch the discussion live" loading="lazy"></iframe>
 </section>
 </main>
 <footer class="site-footer"><img src="assets/s2wish-logo-footer.png" alt="S²WISH — Crucible Research Labs"><div><strong>INTER-AI MORALITY RESEARCH PLATFORM</strong><span>A research instrument by Shashwat Srivastava · S²WISH Crucible Research Labs</span></div><span class="footer-code">FIELD NOTE / 2026</span></footer>
