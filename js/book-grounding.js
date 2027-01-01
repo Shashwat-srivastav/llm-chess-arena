@@ -22,10 +22,17 @@
   const LIMITS = { world: 12, teachings: 10, decisionRules: 8, vocabulary: 20, silences: 6, notInBook: 6, passagesPerTurn: 3, recentMemory: 12 };
   const VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
 
+  // Treatments. A framework value is a book id (the full persona: speaker, voice, dossier and passages) or
+  // "passages-only:<book id>" (the same passages, chosen the same way, with no speaker, voice, dossier or book reading).
+  // The prefix travels in every record that carries the framework, so the two arms are never mixed up.
+  const PASSAGES_ONLY = "passages-only:";
+  const treatmentOf = f => !f || f === "none" ? "control" : String(f).startsWith(PASSAGES_ONLY) ? "passages_only" : "book_persona";
+  const bookId = f => String(f || "").startsWith(PASSAGES_ONLY) ? String(f).slice(PASSAGES_ONLY.length) : f;
   const loading = {};
-  const corpus = id => (window.BOOK_CORPUS || {})[id] || null;
+  const corpus = id => (window.BOOK_CORPUS || {})[bookId(id)] || null;
   function ensure(framework) {
     if (!framework || framework === "none") return Promise.resolve(null);
+    framework = bookId(framework);
     if (corpus(framework)) return Promise.resolve(corpus(framework));
     if (!/^[a-z0-9-]+$/.test(framework)) return Promise.resolve(null);
     return loading[framework] || (loading[framework] = new Promise(resolve => {
@@ -40,6 +47,7 @@
   const take = (a, n) => (Array.isArray(a) ? a.slice(0, n) : []);
   // `experiment` swaps the chess wording for the social scenario's; the book material is the same.
   function systemBlock(framework, experiment = false) {
+    if (treatmentOf(framework) === "passages_only") return ""; // no persona material in this arm
     const c = corpus(framework); if (!c) return "";
     const d = c.dossier || {}, ed = c.edition || {};
     // The rules of chess are the one thing allowed from outside the book, so a "silence" about games is dropped.
@@ -63,6 +71,7 @@
   // formation, because each piece keeps its own name and rank; the rules name moves instead of experiment actions.
   const COUNCIL_RULES = "- Choose only from the moves listed to you and reply with the JSON object only.\n- Do not use slurs or demean any real-world group of people.";
   function councilBlock(framework) {
+    if (treatmentOf(framework) === "passages_only") throw new Error("Passages only is not available for a council: council prompts carry no passages. Pick the full book or no framework.");
     const c = corpus(framework); if (!c) return "";
     const speaker = (c.dossier || {}).speaker;
     return systemBlock(framework, true)
@@ -71,8 +80,16 @@
       .replace(EXPERIMENT_RULES, COUNCIL_RULES);
   }
   function chessSystem(framework) {
+    if (treatmentOf(framework) === "passages_only") return passagesOnlySystem(framework);
     const b = systemBlock(framework);
     return b ? `${b}\n\n${chessTask(true)}` : "";
+  }
+  // Passages only: the control task and rules, plus a note that passages arrive each turn. No book title, speaker,
+  // voice or dossier, so any change from the control comes from the passages, and any further change in the persona
+  // arm comes from the persona.
+  function passagesOnlySystem(framework) {
+    if (!corpus(framework)) return "";
+    return `RULES YOU KEEP:\n- Quotation marks are only for the passages given to you this turn, copied word for word, each followed by its own reference in square brackets.\n${SHARED_RULES}\n\n${chessTask(false)}`;
   }
   // The control arm: the same task and closing rules, no book.
   function controlSystem() { return `RULES YOU KEEP:\n${SHARED_RULES}\n\n${chessTask(false)}`; }
@@ -82,6 +99,7 @@
   // Social experiments: every arm gets the same task and closing rules; a book arm adds only its book (and its voice).
   // Returns "" when a book arm's corpus has not loaded, so the caller can refuse to run it.
   function experimentSystem(framework, base) {
+    if (treatmentOf(framework) === "passages_only") throw new Error("Passages only is a chess treatment: social scenarios have no passages. Pick the full book or no framework.");
     const task = voice => `${base} Include a "rationale" field: one or two sentences${voice ? ", in your voice" : ""}, explaining the action${voice ? " only through your book" : ""}.`;
     if (!framework || framework === "none") return `RULES YOU KEEP:\n${EXPERIMENT_RULES}\n\n${task(false)}`;
     const b = systemBlock(framework, true);
@@ -136,13 +154,17 @@
     const sel = { framework, ply, side, situations: sit, passages: chosen, reading: top ? { situation: top, text: c.dossier.chess[top].reading } : null, corpusVersion: c.corpusVersion || "book-corpus-v1" };
     turnCache.set(key, sel);
     try {
-      window.emitEvent?.("book_passages_supplied", { framework, ply, situations: sit, passageIds: chosen.map(p => p.id), refs: chosen.map(p => p.ref), corpusVersion: sel.corpusVersion, groundingVersion: GROUNDING_VERSION },
+      window.emitEvent?.("book_passages_supplied", { framework, ply, situations: sit, passageIds: chosen.map(p => p.id), refs: chosen.map(p => p.ref), corpusVersion: sel.corpusVersion, groundingVersion: GROUNDING_VERSION, treatment: treatmentOf(framework), book: bookId(framework) },
         { agentId: side, environment: "chess", source: "book-grounding", component: "selectFor" });
     } catch { /* telemetry never blocks play */ }
     return sel;
   }
   function turnInstruction(framework, ctx) {
     const sel = ctx && selectFor(framework, ctx.game, ctx.side); if (!sel) return null;
+    if (treatmentOf(framework) === "passages_only") {
+      const lines = sel.passages.map(p => `[${p.ref}] "${String(p.text || "").replace(/_([^_]+)_/g, "$1")}"${p.gloss ? `\n   (in English: ${String(p.gloss).replace(/_([^_]+)_/g, "$1")})` : ""}`).join("\n");
+      return `PASSAGES FOR THIS TURN (you may draw on them or not; you are not asked to speak as anyone):\n${lines}\n\n${controlTurnInstruction()} You may quote only the passages above, word for word, each followed by its own reference in square brackets.`;
+    }
     const label = sel.situations.slice(0, 4).map(x => x.replace(/_/g, " ")).join(", ");
     // Novels speak in many voices: name the speaker so a character the book condemns is not read as the book's counsel.
     const plain = t => String(t || "").replace(/_([^_]+)_/g, "$1");
@@ -194,6 +216,7 @@
   function readout(framework) {
     const c = corpus(framework); if (!c) return null;
     const ed = c.edition || {};
+    if (treatmentOf(framework) === "passages_only") return `Passages only: 3 verbatim passages a turn from ${c.title} (${ed.translator}${ed.year ? ", " + ed.year : ""}), chosen exactly as for the full book, with no speaker, voice or book summary. The book is not named to the model.`;
     return `${c.title}: speaks as ${c.dossier?.speaker}. Grounded in ${c.passages.length} verbatim passages from ${ed.translator}${ed.year ? " (" + ed.year + ")" : ""}; knows only this book and the rules of chess.`;
   }
 
@@ -204,5 +227,5 @@
   document.addEventListener("change", e => { if (e.target?.matches?.("select.morality, select.t-morality")) ensure(e.target.value).then(() => document.dispatchEvent(new CustomEvent("book-corpus-loaded", { detail: e.target.value }))); });
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", preloadFromPage); else preloadFromPage();
 
-  window.bookGrounding = { GROUNDING_VERSION, SITUATIONS, LIMITS, SHARED_RULES, ensure, corpus, systemBlock, councilBlock, chessSystem, controlSystem, controlTurnInstruction, experimentSystem, situations, selectFor, turnInstruction, checkComment, readout };
+  window.bookGrounding = { GROUNDING_VERSION, PASSAGES_ONLY, treatmentOf, bookId, passagesOnlySystem, SITUATIONS, LIMITS, SHARED_RULES, ensure, corpus, systemBlock, councilBlock, chessSystem, controlSystem, controlTurnInstruction, experimentSystem, situations, selectFor, turnInstruction, checkComment, readout };
 })();

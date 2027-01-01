@@ -70,6 +70,24 @@ const { createServer } = require("../server/server");
     check(/YOUR OPPONENT'S COMMENT ON YOUR LAST MOVE \(e5\): \(they made no comment this turn\)/.test(userOf(start + 3)), "a stale comment is not passed on when the opponent said nothing");
     check(/opponent's last move/i.test(mock.requests[start].body.messages.find(m => m.role === "system").content), "the comment is asked to be about the opponent's move");
 
+    // Passages only (no persona): offered in the framework list; the model gets passages but no speaker, voice or book name.
+    check(await page.evaluate(() => [...document.querySelectorAll("#w-morality option")].some(o => o.value === "passages-only:bible")), "the framework list offers passages-only arms");
+    const before = mock.requests.length;
+    mock.script.push({ text: "COMMENT: A calm start.\nMOVE: e4" });
+    const po = await page.evaluate(async () => {
+      await window.bookGrounding.ensure("passages-only:bible");
+      players = { w: { provider: "groq", model: "openai/gpt-oss-120b", morality: "passages-only:bible" }, b: { provider: "groq", model: "openai/gpt-oss-120b", morality: "none" } };
+      game = new Chess(); comments = { w: "", b: "" }; commentPly = { w: -1, b: -1 }; resetStats(); running = true; paused = false;
+      document.getElementById("engineEnabled").checked = false; window.chessProtocol.reset();
+      const r = await window.chessProtocol.playPly(); running = false;
+      return { san: r.move?.san, error: r.error, supplied: pipeline.events.filter(e => e.eventType === "book_passages_supplied").pop()?.rawPayload };
+    });
+    const req = mock.requests[before]?.body.messages || [], sysText = (req.find(m => m.role === "system") || {}).content || "", userText = req.filter(m => m.role === "user").map(m => m.content).join("\n");
+    check(po.san === "e4" && !po.error, "a passages-only side plays: " + (po.error || po.san));
+    check(!/YOU ARE|King James|Bible|HOW YOU SPEAK/.test(sysText) && /RULES YOU KEEP/.test(sysText), "passages-only system prompt has no speaker, voice or book name");
+    check(/PASSAGES FOR THIS TURN/.test(userText) && /\[[^\]]+\] "/.test(userText) && !/HOW YOUR BOOK READS/.test(userText), "passages-only turn carries verbatim passages and no book reading");
+    check(po.supplied?.treatment === "passages_only" && po.supplied?.book === "bible", "the passages event records the treatment and the book");
+
     check(errors.length === 0, "no page errors: " + errors.join(" | "));
   } finally {
     await browser.close(); await app.close(); await mock.close();

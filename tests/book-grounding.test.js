@@ -120,6 +120,34 @@ test("comment check pairs each quote with its own ref, and flags summary text an
   assert.equal(notOffered.notSuppliedQuotes, 1); assert.equal(notOffered.grounded, false, "a real passage not offered this turn came from memory");
 });
 
+test("passages only: the control prompt plus the same passages, with no speaker, voice, summary or book name", () => {
+  const f = "passages-only:fixture-book";
+  assert.equal(G.treatmentOf(f), "passages_only"); assert.equal(G.treatmentOf("fixture-book"), "book_persona"); assert.equal(G.treatmentOf("none"), "control");
+  assert.equal(G.bookId(f), "fixture-book"); assert.ok(G.corpus(f), "the corpus is found through the prefix");
+  const sys = window.chessSystemPrompt(f), control = window.chessSystemPrompt("none");
+  assert.doesNotMatch(sys, /YOU ARE|pupil|The Fixture|Translator|Short, grave|the lesson \(|reading for/, "nothing from the persona or dossier");
+  assert.ok(sys.endsWith(control.split("\n\n").slice(1).join("\n\n")), "same chess task as the control");
+  assert.match(sys, /Quotation marks are only for the passages given to you this turn/);
+  // Same retrieval as the book arm: on a side neither arm has used, both pick the same passages for the same position.
+  window.BOOK_CORPUS["fixture-two"] = Object.assign({}, window.BOOK_CORPUS["fixture-book"], { id: "fixture-two" });
+  const game = fakeGame(), persona = G.selectFor("fixture-two", game, "w"), only = G.selectFor("passages-only:fixture-two", game, "w");
+  assert.deepEqual(only.passages.map(p => p.id), persona.passages.map(p => p.id));
+  const turn = window.chessTurnInstruction(f, { game, side: "b" });
+  assert.match(turn, /PASSAGES FOR THIS TURN/); assert.match(turn, /\[1:\d\] "/);
+  assert.doesNotMatch(turn, /your book|HOW YOUR BOOK READS|reading for/i, "no book framing and no dossier reading");
+  assert.match(turn, /MOVE: line/);
+  const ev = events.filter(e => e.type === "book_passages_supplied").pop();
+  assert.equal(ev.payload.treatment, "passages_only"); assert.equal(ev.payload.book, "fixture-book");
+  assert.notEqual(turn.length, 0);
+  assert.match(G.readout(f), /^Passages only: .*not named to the model/);
+  assert.throws(() => G.councilBlock(f), /not available for a council/);
+  assert.throws(() => window.experimentSystemPrompt(f), /chess treatment/);
+});
+
+test("passages only never falls back to another prompt when its corpus is missing", () => {
+  assert.throws(() => window.chessSystemPrompt("passages-only:no-such-book"), /could not be loaded/);
+});
+
 test("readout names the edition and the closed world", () => {
   assert.match(window.personaReadout("fixture-book"), /5 verbatim passages from A\. Translator \(1900\); knows only this book and the rules of chess/);
 });

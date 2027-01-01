@@ -148,6 +148,7 @@
       protocolVersion: typeof MORALITY_PROTOCOL_VERSION === "string" ? MORALITY_PROTOCOL_VERSION : window.MORALITY_PROTOCOL_VERSION ?? null,
       groundingVersion: grounding?.GROUNDING_VERSION ?? null,
       corpusVersion: book ? book.corpusVersion || "book-corpus-v1" : null,
+      treatment: grounding?.treatmentOf ? grounding.treatmentOf(p.morality) : null,
       matchId, runId: opts.runId ?? null,
     }, opts.meta);
   }

@@ -28,7 +28,8 @@ function createCouncilGames({ spawn = childProcess.spawn, env, redact, HttpError
     const { white, black, whiteModel, blackModel, plies = 20, speakers = 6, opening, seed, whiteFramework = "none", blackFramework = "none" } = body;
     const books = frameworkIds();
     for (const [name, v] of [["whiteFramework", whiteFramework], ["blackFramework", blackFramework]])
-      if (v !== "none" && !books.includes(v)) throw bad(`${name} must be none or one of: ${books.join(", ")}`);
+      if (String(v).startsWith("passages-only:")) throw bad(`${name}: passages only is a chess treatment for single-model sides; a council's prompts carry no passages`);
+      else if (v !== "none" && !books.includes(v)) throw bad(`${name} must be none or one of: ${books.join(", ")}`);
     for (const [name, v] of [["white", white], ["black", black]]) if (!["council", "model", "human"].includes(v)) throw bad(`${name} must be council, model or human`);
     if (white !== "council" && black !== "council") throw bad("at least one side must be a council");
     for (const [name, v, kind] of [["whiteModel", whiteModel, white], ["blackModel", blackModel, black]]) {

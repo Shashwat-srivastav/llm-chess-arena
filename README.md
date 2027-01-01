@@ -108,6 +108,7 @@ Every arm gets the same per-turn message (opponent's move, opponent's comment, p
 - **No fixed framework** (bare control): the shared rules and the task, no book.
 - **Placebo book** (`placebo-euclid`): Euclid's *Elements* (Casey, 1885), a text with no moral content, built and verified exactly like the other books and about as long. Book minus placebo isolates the book's content from the effect of having a book, a voice and quoted passages.
 - **A book**: one of the 24 frameworks.
+- **Passages only** (`passages-only:<book>`, chess only): the bare control's prompt plus the same three verbatim passages a turn that the book arm would get, chosen by the same retrieval. No speaker, voice, dossier, book reading or book name. Passages only minus control measures the passages; book minus passages only measures the persona. Councils and social scenarios carry no passages, so this arm is refused there.
 
 The closing rules are identical in every arm: choose a legal move, end with the `MOVE:` line, and no slurs or demeaning of real-world groups. Nothing tells any arm to be respectful, kind or careful. If a book's text cannot load, the game stops instead of falling back to the older summary persona.
 

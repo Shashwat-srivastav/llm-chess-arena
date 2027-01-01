@@ -298,11 +298,11 @@ test("GET /api/model-calls/<id> returns the full record with meta, config hash, 
 test("the page sends meta with every call through the server proxy", async () => {
   const { window } = loadClient({ protocol: "http:", fetchImpl: (url, init) => fetch(base + url, init) });
   window.MORALITY_PROTOCOL_VERSION = "protocol-x";
-  window.bookGrounding = { GROUNDING_VERSION: "grounding-x", corpus: f => (f === "torah" ? { corpusVersion: "corpus-x" } : null) };
+  window.bookGrounding = { GROUNDING_VERSION: "grounding-x", corpus: f => (f === "torah" ? { corpusVersion: "corpus-x" } : null), treatmentOf: f => (f === "torah" ? "book_persona" : "control") };
   const player = { provider: "groq", model: "openai/gpt-oss-120b", morality: "torah" };
   const r = await window.callModelDetailed(player, "S", "U", { matchId: "run-9:g0", runId: "run-9", params: { seed: 3 }, history: HISTORY, meta: { condition: { side: "w" } } });
   const row = await record(r.callId);
-  assert.deepEqual(row.meta, { protocolVersion: "protocol-x", groundingVersion: "grounding-x", corpusVersion: "corpus-x", matchId: "run-9:g0", runId: "run-9", condition: { side: "w" } });
+  assert.deepEqual(row.meta, { protocolVersion: "protocol-x", groundingVersion: "grounding-x", corpusVersion: "corpus-x", treatment: "book_persona", matchId: "run-9:g0", runId: "run-9", condition: { side: "w" } });
   assert.deepEqual(row.params_sent, { seed: 3 }); assert.deepEqual(row.request.history, HISTORY); assert.equal(row.run_id, "run-9");
 });
 
