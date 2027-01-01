@@ -111,6 +111,7 @@
   // ---------- player plates ----------
   function describe(side) {
     const p = (running || game.history().length) && players[side] ? players[side] : readPlayer(side);
+    if (p.council) return `${sideName(side)} council (${p.model || "no model"})`;
     const policy = p.policy ? p.policy.replace(/_/g, "-").replace(/^./, c => c.toUpperCase()) : "";
     return [sideName(side), p.human ? `${p.model} (human)` : p.model || "no model", p.human ? "" : policy,
       p.morality && p.morality !== "none" ? p.morality : ""].filter(Boolean).join(" · ");
@@ -139,6 +140,8 @@
   // ---------- readiness under Start (UX-11) ----------
   function problems() {
     if ($("environment").value !== "chess") return [];
+    const council = window.councilMatch?.problems(); // set when a side is a council
+    if (council) return council;
     return ["w", "b"].flatMap(s => {
       const p = readPlayer(s), field = c => document.querySelector(`.side[data-side="${s}"] ${c}`);
       if (p.human) return [];
@@ -150,8 +153,10 @@
       return [];
     });
   }
+  let blocked = false; // Start is disabled for a combination that cannot be played at all
   function renderReadiness() {
     const box = $("readiness"), list = problems();
+    if (!running && (blocked || list.some(p => p.block))) { blocked = list.some(p => p.block); $("start").disabled = blocked; }
     const text = running || $("environment").value !== "chess" ? "" : list.length ? list.map(p => p.text).join(" · ") : "Ready to start";
     if (box.textContent !== text) box.textContent = text;
     box.classList.toggle("warn", !!list.length);

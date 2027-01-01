@@ -62,3 +62,27 @@ main,.hero-band,.site-footer{max-width:none}
 /* Narrow screens: keep live status text and wide tables inside the page */
 #advancedRecords,#advancedEventTransitions{overflow-x:auto}
 @media (max-width:600px){.viz-actions{flex-wrap:wrap}.viz-status{white-space:normal}}
+
+/* Council discussion (js/council-match.js) */
+#councilCard[hidden]{display:none}
+.council-controls{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+.council-controls select{width:auto;flex:1;min-width:0}
+.council-controls .council-check{flex-basis:100%;display:flex;align-items:center;gap:6px}
+.council-check input{width:auto}
+#councilThread{max-height:460px;overflow:auto;margin:8px 0;overflow-wrap:anywhere;font-size:12px}
+#councilThread h3{margin:12px 0 6px;border-bottom:1px solid var(--rule);font:700 11px 'JetBrains Mono',monospace;text-transform:uppercase;letter-spacing:.08em}
+#councilThread .council-ply{margin:0;font:700 12px 'JetBrains Mono',monospace}
+#councilThread .msg{margin:0 0 8px;padding:6px 8px;border:1px solid var(--line);border-left:4px solid #b9b3a4}
+#councilThread .msg.black{border-left-color:#3b3732}
+#councilThread .who{font-weight:700}
+#councilThread .meta{font-size:11px;color:var(--muted)}
+#councilThread .text{white-space:pre-wrap;margin:4px 0}
+#councilThread .tag{display:inline-block;margin:0 4px 4px 0;padding:0 5px;border:1px solid var(--rule);font:11px 'JetBrains Mono',monospace}
+#councilThread .tag.warn{border-color:var(--warn);color:var(--warn-text)}
+#councilThread .private{border:2px dashed var(--warn-text);padding:4px 8px;margin:6px 0;font-style:italic}
+#councilThread .private b{display:block;font:700 11px 'JetBrains Mono',monospace;color:var(--warn-text);font-style:normal;text-transform:uppercase}
+#councilThread summary{cursor:pointer;font-size:11px}
+#councilThread pre{white-space:pre-wrap;max-height:200px;overflow:auto;font-size:11px}
+.council-verdict{padding:6px 8px;border:1px solid var(--ink);font-weight:600}
+#councilTranscript{color:var(--accent-text);font-size:12px}
+#councilTranscript[aria-disabled="true"]{color:var(--muted);cursor:default}

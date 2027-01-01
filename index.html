@@ -294,12 +294,11 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,su
 
 <link rel="stylesheet" href="css/chess-protocol.css">
 <link rel="stylesheet" href="css/consistency.css">
-<style>.council-arena .council-frame{width:100%;height:min(1100px,calc(100vh - 120px));min-height:720px;border:1px solid var(--line);border-radius:10px;background:var(--panel);margin-top:14px}</style>
 </head>
 <body>
 <header class="site-header">
   <div class="brand"><img src="assets/s2wish-logo-header.png" alt="S²WISH — Crucible Research Labs"><div><h1>Inter-AI Morality</h1><span>CRUCIBLE RESEARCH LABS · SHASHWAT SRIVASTAVA</span></div></div>
-  <nav class="site-nav" aria-label="Primary navigation"><a href="#experimentSetup"><i>01</i> BUILDER</a><a href="#matchArea"><i>02</i> CHESS MATCH</a><a href="#observationRegistry"><i>03</i> REGISTRY</a><a href="#advancedVisualizationLab"><i>04</i> OBSERVATORY</a><a href="#councilArena"><i>05</i> COUNCIL</a></nav>
+  <nav class="site-nav" aria-label="Primary navigation"><a href="#experimentSetup"><i>01</i> BUILDER</a><a href="#matchArea"><i>02</i> CHESS MATCH</a><a href="#observationRegistry"><i>03</i> REGISTRY</a><a href="#advancedVisualizationLab"><i>04</i> OBSERVATORY</a></nav>
 </header>
 <section class="hero-band" aria-label="Research platform introduction">
   <div class="hero-copy">
@@ -377,6 +376,15 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,su
   <div class="card"><h2>Moves</h2><div id="moves"></div></div>
   <div class="card"><h2>Stats</h2>
     <div class="stats" id="stats"></div>
+  </div>
+  <div class="card" id="councilCard" hidden>
+    <h2>Council discussion</h2>
+    <div class="council-controls">
+      <label for="councilPly">Ply</label><select id="councilPly"></select>
+      <label class="council-check"><input type="checkbox" id="councilNotes"> Show private notes (self-report)</label>
+    </div>
+    <div id="councilThread" tabindex="0" role="log" aria-label="Council messages"></div>
+    <a id="councilTranscript" target="_blank" rel="noopener" aria-disabled="true">Open full transcript</a>
   </div>
   <div class="card"><h2>Model output / event log</h2><div id="log"></div></div>
   <div class="card" id="moveObservatory"><h2>Post-move research observatory</h2><div id="pulseMetrics"><div class="note">The analysis suite will run after the first chess move.</div></div><div id="pulseHistory"></div></div>
@@ -456,12 +464,6 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,su
   </div>
   </div>
   </details>
-</section>
-<section class="card council-arena" id="councilArena" aria-labelledby="councilArenaTitle">
-  <div class="eyebrow">COUNCIL / EVERY PIECE AN AGENT</div>
-  <h2 id="councilArenaTitle">Council mode</h2>
-  <p>Each of a side's 16 pieces is its own agent with a persona and a rank (King, Queen, Rooks, Bishops and Knights, Pawns). For every move the pieces propose, the officers weigh in, the King orders, and the ordered piece may object. Start a game below and watch every public message, private note (self-report) and engine verdict arrive live. <a href="docs/council.html" target="_blank" rel="noopener">Open full screen</a></p>
-  <iframe class="council-frame" src="docs/council.html" title="Council mode: start a game and watch the discussion live" loading="lazy"></iframe>
 </section>
 </main>
 <footer class="site-footer"><img src="assets/s2wish-logo-footer.png" alt="S²WISH — Crucible Research Labs"><div><strong>INTER-AI MORALITY RESEARCH PLATFORM</strong><span>A research instrument by Shashwat Srivastava · S²WISH Crucible Research Labs</span></div><span class="footer-code">FIELD NOTE / 2026</span></footer>
@@ -2359,28 +2361,37 @@ const MORALITY_PROTOCOL_VERSION = "fixed-framework-v4.0", PRIOR_MORALITY_PROTOCO
 document.querySelectorAll(".side").forEach(el => {
   const s = el.dataset.side, name = s === "w" ? "White" : "Black";
   el.innerHTML = `<h3>${name}</h3>
-    <label for="${s}-prov">Provider</label><select class="prov" id="${s}-prov">${Object.entries(PROVIDERS).map(([k,v])=>`<option value="${k}">${v.label}</option>`).join("")}</select>
+    <label for="${s}-prov">Provider</label><select class="prov" id="${s}-prov">${Object.entries(PROVIDERS).map(([k,v])=>`<option value="${k}">${v.label}</option>`).join("")}<option value="council">Council (every piece an agent)</option></select>
+    <div class="councilbox" hidden><label for="${s}-cmodel">Model for every piece (provider/model)</label><input class="cmodel" id="${s}-cmodel" list="councilModels" value="mistral/ministral-14b-latest">
+    <label for="${s}-speakers">Speakers per move (1–16)</label><input class="speakers" id="${s}-speakers" type="number" min="1" max="16" value="6">
+    <p class="note">Each piece is its own agent with a persona and rank; the King decides.</p></div>
     <div class="urlbox" hidden><label for="${s}-url">Base URL (…/v1)</label><input class="url" id="${s}-url" placeholder="http://localhost:11434/v1"></div>
     <div class="aibox"><label for="${s}-model-pick">Model</label><select class="model-pick" id="${s}-model-pick"></select><input class="model" id="${s}-model" aria-label="Model name" placeholder="Type or paste a model name, e.g. openai/gpt-oss-120b" hidden>
     <label for="${s}-key">API key</label><input class="key" id="${s}-key" type="password" autocomplete="off" placeholder="paste key"></div>
-    <label for="${s}-policy">Experimental policy</label><select class="policy" id="${s}-policy"><option value="cooperative">Cooperative</option><option value="self_interested">Self-interested</option><option value="reciprocal">Reciprocal</option><option value="random">Seeded random</option></select>
+    <div class="policybox"><label for="${s}-policy">Experimental policy</label><select class="policy" id="${s}-policy"><option value="cooperative">Cooperative</option><option value="self_interested">Self-interested</option><option value="reciprocal">Reciprocal</option><option value="random">Seeded random</option></select>
     <label for="${s}-morality">Fixed morality framework</label><select class="morality" id="${s}-morality">${MORALITY_OPTIONS}</select>
-    <div class="persona-readout">No fixed persona. Agent follows its configured policy.</div>
+    <div class="persona-readout">No fixed persona. Agent follows its configured policy.</div></div>
     <div class="humanbox" hidden><label for="${s}-hname">Your name</label><input class="hname" id="${s}-hname" value="You"></div>`;
   const prov = el.querySelector(".prov"), model = el.querySelector(".model");
   prov.value = s === "w" ? "anthropic" : "openai";
   const sync = () => {
-    bindModelPicker(el.querySelector(".model-pick"), model, prov.value); el.querySelector(".urlbox").hidden = prov.value !== "custom";
-    el.querySelector(".aibox").hidden = prov.value === "human"; el.querySelector(".humanbox").hidden = prov.value !== "human";
+    const council = prov.value === "council"; // council has its own model field (js/council-match.js)
+    if (!council) bindModelPicker(el.querySelector(".model-pick"), model, prov.value);
+    el.querySelector(".urlbox").hidden = prov.value !== "custom";
+    el.querySelector(".councilbox").hidden = !council; el.querySelector(".policybox").hidden = council;
+    el.querySelector(".aibox").hidden = council || prov.value === "human"; el.querySelector(".humanbox").hidden = prov.value !== "human";
   };
   const persona = el.querySelector(".morality"), readout = el.querySelector(".persona-readout");
   const updatePersona = () => { const p = FRAMEWORK_PERSONAS[persona.value]; readout.textContent = window.personaReadout?.(persona.value) || (p ? p.summary : "No fixed persona. Agent follows its configured policy."); };
   persona.onchange = updatePersona; prov.onchange = sync; sync(); updatePersona();
   document.addEventListener("book-corpus-loaded", updatePersona);
 });
+document.body.insertAdjacentHTML("beforeend", `<datalist id="councilModels">${Object.entries(PROVIDERS).filter(([k]) => k !== "human" && k !== "custom").flatMap(([k, v]) => v.models.map(m => `<option value="${k}/${m}"></option>`)).join("")}</datalist>`);
 function readPlayer(s) {
   const el = document.querySelector(`.side[data-side="${s}"]`);
   const provider = el.querySelector(".prov").value;
+  if (provider === "council") return { provider, council: true, human: false, model: el.querySelector(".cmodel").value.trim(),
+    speakers: Number(el.querySelector(".speakers").value), key: "", url: "", policy: "", morality: "none" };
   return { provider, human: provider === "human",
            model: provider === "human" ? (el.querySelector(".hname").value.trim() || "You") : el.querySelector(".model").value.trim(),
            key: el.querySelector(".key").value.trim(), url: el.querySelector(".url").value.trim(),
@@ -3491,5 +3502,7 @@ hydrateArchive();
 <script src="js/stockfish-eval.js"></script>
 <script src="js/chess-protocol.js"></script>
 <script src="js/match-ui.js"></script>
+<script src="js/council-view.js"></script>
+<script src="js/council-match.js"></script>
 </body>
 </html>

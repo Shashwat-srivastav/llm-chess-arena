@@ -208,6 +208,18 @@ test("live mode stops after a failed runner, and a missing status route is expla
   assert.match(old.log.find(s => s.note).note, /restarted|Restart the server/);
 });
 
+test("the match section offers council play instead of a separate council page", () => {
+  const app = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
+  assert.doesNotMatch(app, /councilArena|<iframe/);
+  assert.match(app, /<option value="council">Council \(every piece an agent\)<\/option>/);
+  assert.match(app, /Each piece is its own agent with a persona and rank; the King decides\./);
+  for (const id of ["councilCard", "councilPly", "councilNotes", "councilThread", "councilTranscript"]) assert.ok(app.includes(`id="${id}"`), id);
+  assert.ok(app.indexOf('id="councilCard"') < app.indexOf('<div id="log">'), "the card is above the event log");
+  assert.match(app, /<script src="js\/council-view\.js"><\/script>\s*<script src="js\/council-match\.js"><\/script>/);
+  const match = fs.readFileSync(path.join(__dirname, "..", "js", "council-match.js"), "utf8");
+  assert.doesNotMatch(match, /playTurn|callModel|loop\(\)/, "a council game never runs the app's own move loop");
+});
+
 test("start posts the form with the session token and explains a 404", async () => {
   const config = { white: "council", black: "model", whiteModel: "a/b", blackModel: "c/d", plies: 20, speakers: 6, opening: "start" };
   const server = fakeServer([], { "/api/council/start": [200, { runId: "r1" }] });

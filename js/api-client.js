@@ -434,7 +434,7 @@
         if (!o.dataset.label) { o.dataset.label = o.textContent; o.textContent += " (no key in .env)"; }
       }
       if (sel.selectedOptions[0]?.disabled) {
-        const first = [...sel.options].find(o => !o.disabled && o.value !== "human" && o.value !== "custom");
+        const first = [...sel.options].find(o => !o.disabled && o.value !== "human" && o.value !== "custom" && o.value !== "council");
         if (first) { sel.value = first.value; sel.dispatchEvent(new Event("change", { bubbles: true })); }
       }
     });

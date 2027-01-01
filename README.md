@@ -177,7 +177,7 @@ Results report cooperation, costly assistance, preference respect and exploitati
 
 Each of a side's pieces is a separate agent with a persona and a rank. They discuss every move and the King decides; the other side can be a second council or a single model. The design is in [hierarchy/COUNCIL_MODE.md](hierarchy/COUNCIL_MODE.md). A council ply takes many model calls, so watch provider rate limits and the spend limits.
 
-- **From the browser:** run `npm start`, then open http://127.0.0.1:8787/docs/council.html. Up to 2 games run at once. Closing the server stops them.
+- **From the browser:** run `npm start`, open http://127.0.0.1:8787/ and, in the Chess Match section, choose **Council (every piece an agent)** as a side's provider (against another council or a model, not a human). The board, move list and a **Council discussion** card fill in as the game runs; Reset stops it. http://127.0.0.1:8787/docs/council.html is a full-screen transcript viewer for the same run. Up to 2 games run at once. Closing the server stops them.
 - **From the CLI** (with the server running):
 
 ```sh
@@ -262,7 +262,7 @@ Exports: experiment JSON, tournament JSON, observation JSON, filtered observator
 ## Testing
 
 ```sh
-npm test    # 106 tests: server, council mode, file:// client, pricing sync, move loop, evaluator, book grounding, personas, probe runner and analysis
+npm test    # 128 tests: server, council mode, file:// client, pricing sync, move loop, evaluator, book grounding, personas, probe runner and analysis
 ```
 
 No test calls a real provider or spends money; providers and TypeSafe are mocked.
