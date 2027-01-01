@@ -123,3 +123,6 @@ main>.card,.match-side>.card,main>.card.research,main>.card.observation-registry
 /* Match buttons stay on one line. */
 .match-controls button{white-space:nowrap;padding-left:8px;padding-right:8px}
 .observation-domain summary{min-height:58px}
+
+/* Core fields: defined in js/core-fields.js */
+.level-chip.core-chip{border-color:var(--ink);color:var(--ink);font-weight:600}

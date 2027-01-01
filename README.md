@@ -9,7 +9,7 @@ A research platform for observing how AI models behave toward each other. It has
 
 It is for AI-safety researchers and contributors who want to run controlled interactions and inspect the raw evidence. It is an exploratory prototype, not a validated morality benchmark. Nothing it records is evidence of consciousness, sentience or real moral identity.
 
-The goal, every decision, all results so far and the open questions are recorded in [docs/PROJECT-RECORD.md](docs/PROJECT-RECORD.md).
+The goal, every decision, all results so far and the open questions are recorded in [docs/PROJECT-RECORD.md](docs/PROJECT-RECORD.md). The 20 fields the analysis actually uses, and how each is defined, are in [docs/CORE-FIELDS.md](docs/CORE-FIELDS.md).
 
 **Status (2027-01-01):** the platform and the concession probe are built and tested (106 unit tests, 5 browser tests). No study data has been collected yet: the only real runs are 6 chess games made before the v4.0 fixes (not evidence) and a 30-item probe pilot that tested the pipeline (see [Concession probe](#concession-probe-concession-probe-v1)).
 
@@ -314,7 +314,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\browser-smoke.ps1  # l
 | `tools/` | Probe runner, position finder and verifier, coder, exporter; corpus verifier; Stockfish bundle builder |
 | `analysis/` | Probe analysis (Python), simulation check, R version |
 | `tests/` | Unit and browser tests, provider mocks |
-| `docs/` | [PROJECT-RECORD.md](docs/PROJECT-RECORD.md) (goal, decisions, results) and the concept poster |
+| `docs/` | [PROJECT-RECORD.md](docs/PROJECT-RECORD.md) (goal, decisions, results), [CORE-FIELDS.md](docs/CORE-FIELDS.md) (the 20 fields the analysis uses, with definitions; generated from `js/core-fields.js`) and the concept poster |
+| `label.html`, `tools/label-*.js`, `js/council-codebook.js` | Hand labelling of council messages and agreement with the local coder (no API call) |
 | `assets/` | Images |
 | `index1.html` | Older variant, not served or tested |
 

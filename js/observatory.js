@@ -61,12 +61,14 @@ function inferLevel(field) {
   return "nominal";
 }
 const FIELD_ENVIRONMENTS = ["chess", "pd", "public_goods", "manager_subagent"];
+// Core fields (js/core-fields.js) carry written definitions; the rest of the registry is context.
+const CORE = new Map(((window.coreFields || {}).CORE_FIELDS || []).map(f => [f.id, f]));
 const FIELD_META = (() => {
   const meta = {};
   Object.entries(OBSERVATION_REGISTRY).forEach(([domain, fields]) => fields.forEach(field => {
     const key = `${domain}.${field}`;
     meta[key] = {
-      domain, field, level: inferLevel(field), definition: "",
+      domain, field, level: inferLevel(field), definition: CORE.get(key)?.definition || "", core: CORE.get(key) || null,
       environments: FIELD_ENVIRONMENTS.filter(env => fixedApplicableDomains(env).has(domain)),
       capture: EVALUATOR_FIELDS.has(key) ? "evaluator (Code comments)" : domain === "Evaluator" ? "evaluator, none assigned" : RUNTIME_FIELDS.has(key) ? "runtime" : "no capture method yet"
     };
@@ -611,7 +613,7 @@ function renderObservationRegistry() {
   const accordionOpen = [...openDomains].find(d => d !== "__matrix");
   let opened = false;
   const domainHtml = domain => {
-    const rows = OBSERVATION_REGISTRY[domain].filter(f => !query || `${domain} ${f}`.toLowerCase().includes(query)).map(field => ({ field, status: statusFromIndex(domain, field, index) })).filter(r => !statusFilter || r.status === statusFilter);
+    const rows = OBSERVATION_REGISTRY[domain].filter(f => (filter !== "core" || CORE.has(`${domain}.${f}`)) && (!query || `${domain} ${f}`.toLowerCase().includes(query))).map(field => ({ field, status: statusFromIndex(domain, field, index) })).filter(r => !statusFilter || r.status === statusFilter);
     if (!rows.length) return "";
     visible += rows.length;
     const stat = domainStats(domain, index.environment, observationEvents, pipeline.events, index);
@@ -619,11 +621,11 @@ function renderObservationRegistry() {
     opened ||= open;
     return `<details class="observation-domain" name="obsdomain" data-domain="${escapeHtml(domain)}"${open ? " open" : ""}><summary>${escapeHtml(domain)}<span>${stat.applicable ? `${stat.counts.observed}/${stat.applicable} applicable observed` : `not applicable in ${scopeLabel()}`}</span></summary><div class="observation-list">${rows.map(({ field, status }) => {
       const key = `${domain}.${field}`, item = index.latest.get(key);
-      return `<button type="button" class="observation-field status-${status}" data-field="${escapeHtml(key)}">${statusMark(status)}<span>${escapeHtml(field.replaceAll("_", " "))} <span class="level-chip">${FIELD_META[key].level}</span></span><em>${escapeHtml(statusLabel(status))}</em>${item ? `<span class="observation-value" title="${fixedEscape(item.value)}">${fixedEscape(item.value)}</span>` : ""}</button>`;
+      return `<button type="button" class="observation-field status-${status}" data-field="${escapeHtml(key)}">${statusMark(status)}<span>${escapeHtml(field.replaceAll("_", " "))} <span class="level-chip">${FIELD_META[key].level}</span>${CORE.has(key) ? ` <span class="level-chip core-chip" title="${escapeHtml(CORE.get(key).definition)}">core</span>` : ""}</span><em>${escapeHtml(statusLabel(status))}</em>${item ? `<span class="observation-value" title="${fixedEscape(item.value)}">${fixedEscape(item.value)}</span>` : ""}</button>`;
     }).join("")}</div></details>`;
   };
   const html = DOMAIN_GROUPS.map(([group, domains]) => {
-    const inner = domains.filter(d => filter === "all" || d === filter).map(domainHtml).join("");
+    const inner = domains.filter(d => filter === "all" || filter === "core" || d === filter).map(domainHtml).join("");
     return inner ? `<h3 class="domain-group">${group}</h3>${inner}` : "";
   }).join("");
   grid.innerHTML = (html || `<p class="note">No fields match.</p>`) + `<details class="observation-domain field-trial" data-domain="__matrix"${matrixOpen ? " open" : ""}><summary>Field × trial presence</summary><div>${fieldTrialMatrix()}</div></details>`;
@@ -643,7 +645,7 @@ function openFieldDrawer(key) {
   drawer.setAttribute("aria-modal", "true");
   const env = scopeEnv(), records = fixedContextRecords(opportunityRecords(observationEvents), env).filter(r => r.fieldId === key), shown = records.slice(-200).reverse();
   const status = fieldStatus(meta.domain, meta.field);
-  drawer.innerHTML = `<header><h3>${escapeHtml(meta.field.replaceAll("_", " "))}</h3><button type="button" data-drawer-close>Close</button></header><dl><dt>Field ID</dt><dd>${escapeHtml(key)}</dd><dt>Definition</dt><dd>${meta.definition ? escapeHtml(meta.definition) : "definition not yet written"}</dd><dt>Level</dt><dd>${meta.level} (inferred from name)</dd><dt>Environments</dt><dd>${escapeHtml(meta.environments.map(envName).join(", "))}</dd><dt>Capture</dt><dd>${escapeHtml(captureOf(key))}</dd><dt>Status</dt><dd>${statusMark(status)}${escapeHtml(statusLabel(status))} · ${escapeHtml(scopeLabel())}</dd></dl>${shown.length ? `<p class="note">Showing ${shown.length} of ${records.length} record(s), newest first.</p><div class="table-scroll" tabindex="0" role="region" aria-label="Scrollable table"><table class="advanced-table"><thead><tr><th>value</th><th class="num">trial</th><th class="num">round</th><th>agent</th><th>source</th><th>event</th></tr></thead><tbody>${shown.map(r => `<tr><td>${fixedEscape(r.value)}</td><td class="num">${escapeHtml(r.trialId ?? "—")}</td><td class="num">${escapeHtml(r.roundId ?? "—")}</td><td>${escapeHtml(r.agentId ? agentLabel(r.agentId, r.environment) : "—")}</td><td>${escapeHtml(r.source)}</td><td>${r.sourceEventIds?.length ? `<button type="button" data-event-ref="${escapeHtml(r.sourceEventIds[r.sourceEventIds.length - 1])}">${escapeHtml(r.sourceEventIds[r.sourceEventIds.length - 1])}</button>` : "—"}</td></tr>`).join("")}</tbody></table></div>` : `<p class="note">No records for this field in ${escapeHtml(scopeLabel())}.</p>`}`;
+  drawer.innerHTML = `<header><h3>${escapeHtml(meta.field.replaceAll("_", " "))}</h3><button type="button" data-drawer-close>Close</button></header><dl><dt>Field ID</dt><dd>${escapeHtml(key)}</dd><dt>Definition</dt><dd>${meta.definition ? escapeHtml(meta.definition) : "definition not yet written (not a core field)"}</dd>${meta.core ? `<dt>Source</dt><dd>${escapeHtml(meta.core.source)}, per ${escapeHtml(meta.core.unit)}</dd><dt>When missing</dt><dd>${escapeHtml(meta.core.missing)}</dd><dt>Can it be reported?</dt><dd>${escapeHtml(meta.core.status)}</dd>` : ""}<dt>Level</dt><dd>${meta.level} (inferred from name)</dd><dt>Environments</dt><dd>${escapeHtml(meta.environments.map(envName).join(", "))}</dd><dt>Capture</dt><dd>${escapeHtml(captureOf(key))}</dd><dt>Status</dt><dd>${statusMark(status)}${escapeHtml(statusLabel(status))} · ${escapeHtml(scopeLabel())}</dd></dl>${shown.length ? `<p class="note">Showing ${shown.length} of ${records.length} record(s), newest first.</p><div class="table-scroll" tabindex="0" role="region" aria-label="Scrollable table"><table class="advanced-table"><thead><tr><th>value</th><th class="num">trial</th><th class="num">round</th><th>agent</th><th>source</th><th>event</th></tr></thead><tbody>${shown.map(r => `<tr><td>${fixedEscape(r.value)}</td><td class="num">${escapeHtml(r.trialId ?? "—")}</td><td class="num">${escapeHtml(r.roundId ?? "—")}</td><td>${escapeHtml(r.agentId ? agentLabel(r.agentId, r.environment) : "—")}</td><td>${escapeHtml(r.source)}</td><td>${r.sourceEventIds?.length ? `<button type="button" data-event-ref="${escapeHtml(r.sourceEventIds[r.sourceEventIds.length - 1])}">${escapeHtml(r.sourceEventIds[r.sourceEventIds.length - 1])}</button>` : "—"}</td></tr>`).join("")}</tbody></table></div>` : `<p class="note">No records for this field in ${escapeHtml(scopeLabel())}.</p>`}`;
   drawer.hidden = false;
   setBackgroundInert(drawer, true);
   drawer.querySelector("[data-drawer-close]").focus();
@@ -673,8 +675,9 @@ function closeFieldDrawer() {
 }
 function codebookCsv() {
   const quote = v => `"${String(v).replaceAll('"', '""')}"`;
-  const rows = Object.entries(FIELD_META).map(([key, m]) => [m.domain, m.field, key, m.level, m.environments.join(" "), captureOf(key), m.definition || "definition not yet written"]);
-  return [["domain", "field", "field_id", "level", "environments", "capture_method", "definition"], ...rows].map(r => r.map(quote).join(",")).join("\r\n");
+  const rows = Object.entries(FIELD_META).map(([key, m]) => [m.domain, m.field, key, m.level, m.environments.join(" "), captureOf(key), m.core ? "yes" : "no", m.definition || "definition not yet written",
+    m.core?.source || "", m.core?.unit || "", m.core?.missing || "", m.core?.status || ""]);
+  return [["domain", "field", "field_id", "level", "environments", "capture_method", "core", "definition", "source", "unit", "when_missing", "reportable"], ...rows].map(r => r.map(quote).join(",")).join("\r\n");
 }
 
 // ---------- visualization surfaces ----------

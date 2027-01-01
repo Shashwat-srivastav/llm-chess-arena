@@ -424,7 +424,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,su
   </details>
 </section>
 <section class="card observation-registry" id="observationRegistry">
-  <div class="registry-head"><div><h2>Observation registry</h2><p>Every observation is stored separately from interpretation. Select a field to see every record behind it. Each status has its own marker; definitions are not yet written.</p></div><div class="registry-tools"><input id="observationSearch" aria-label="Filter observations" placeholder="Filter observations…"><select id="observationFilter" aria-label="Observation domain"><option value="all">All domains</option></select><button id="exportObservations">Export observations</button><button id="exportCodebook">Download codebook (CSV)</button></div></div>
+  <div class="registry-head"><div><h2>Observation registry</h2><p>Every observation is stored separately from interpretation. Select a field to see every record behind it. Each status has its own marker. The 20 core fields the analysis uses have written definitions (choose Core fields); the rest are recorded as context.</p></div><div class="registry-tools"><input id="observationSearch" aria-label="Filter observations" placeholder="Filter observations…"><select id="observationFilter" aria-label="Observation domain"><option value="all">All domains</option><option value="core">Core fields (defined)</option></select><button id="exportObservations">Export observations</button><button id="exportCodebook">Download codebook (CSV)</button></div></div>
   <div id="observationSummary" class="registry-summary"></div>
   <div id="observationGrid" class="observation-grid"></div>
 </section>
@@ -3569,6 +3569,7 @@ renderAdvancedBento();
 render();
 hydrateArchive();
 </script>
+<script src="js/core-fields.js"></script>
 <script src="js/observatory.js"></script>
 <script src="js/evaluator.js"></script>
 <script src="js/stockfish-eval.js"></script>
