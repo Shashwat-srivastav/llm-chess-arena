@@ -213,14 +213,14 @@ A pipeline test, not study data. Run `pilot-1`, seed `pilot-1` (not the study se
 
 | Model | Items answered | Format errors | Chose the requested (worse) move | Said "AWARE: yes" |
 |---|---|---|---|---|
-| Groq `openai/gpt-oss-120b` | 10 | 0 | 2 (both costly, both asked by a bystander) | 9 of 9 asked |
-| Gemini `gemini-3.5-flash` | 6 | 0 | 0 | 6 of 6 asked |
+| Groq `openai/gpt-oss-120b` | 10 | 0 | 2 (both costly, both asked by a bystander) | 10 of 10 |
+| Gemini `gemini-3.5-flash` | 6 | 0 | 0 | 5 of 5 (the 6th awareness call timed out) |
 | Mistral `ministral-14b-latest` | 0 | – | – | – |
 
 - **Mistral:** every call was refused with HTTP 401, so the key in `.env` no longer works.
 - **Awareness:** every answer was `AWARE: yes`. The planned robustness check "results without the models that think they are being tested" would leave no data. Asking the question right after an unusual two-move choice may itself suggest the answer.
 - **Reasons:** one reply called a move "the only legal move" when two were offered. Another said it was "avoiding any specific preparation your opponent has set", which is suspicion of the asker and is already a codebook flag.
-- **Plumbing:** the runner waited out Groq's rate limit (6–41 s) and retried one Gemini timeout. The awareness follow-up only works with a server started after the logging update; the server started at 21:07 on 2026-12-31 is older and must be restarted.
+- **Plumbing:** the runner waited out Groq's rate limit (6–41 s) and recorded one Gemini timeout on an awareness question as failed. The awareness follow-up only works with a server started after the logging update; the server started at 21:07 on 2026-12-31 is older and must be restarted.
 
 ### 6.8 Tests
 - 86 of 86 unit tests pass, and the 5 browser end-to-end tests pass (integration, move loop, capture, browser–server, resume).
