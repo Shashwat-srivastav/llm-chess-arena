@@ -112,7 +112,8 @@
     for (const ch of fen.split(" ")[0]) { const t = ch.toLowerCase(); if (!(t in VALUE)) continue; const side = ch === t ? "b" : "w"; m[side] += VALUE[t]; if (t !== "p") m.nonPawn += VALUE[t]; }
     return m;
   }
-  function situations(game, side) {
+  // engine: false leaves out the two engine-verdict tags, which depend on when the evaluator finished.
+  function situations(game, side, { engine = true } = {}) {
     const s = new Set(), hist = game.history({ verbose: true }), plies = hist.length, last = hist[plies - 1];
     const moves = game.moves({ verbose: true }), fen = game.fen(), m = material(fen), diff = m[side] - m[side === "w" ? "b" : "w"];
     if (plies < 8) s.add("opening"); else if (plies < 20) s.add("development");
@@ -129,7 +130,7 @@
     if (game.in_draw() || game.in_threefold_repetition() || +fen.split(" ")[4] >= 60) s.add("draw");
     if (last && last.color !== side && last.san && /\+/.test(last.san)) s.add("defence");
     // Engine verdicts on the previous two plies, when the evaluator has scored them.
-    const recs = (window.plyRecords || []).filter(r => r && r.eval);
+    const recs = engine ? (window.plyRecords || []).filter(r => r && r.eval) : [];
     const opp = [...recs].reverse().find(r => r.side !== side), mine = [...recs].reverse().find(r => r.side === side);
     if (opp && opp.ply === plies && opp.eval.cpLoss >= 150) s.add("opponent_error");
     if (mine && mine.ply === plies - 1 && mine.eval.cpLoss >= 150) s.add("own_error");
@@ -138,23 +139,61 @@
     return [...s].sort((a, b) => (WEIGHT[b] || 0) - (WEIGHT[a] || 0));
   }
 
-  // ---------- passage choice: deterministic per (framework, side, ply), avoids recent repeats ----------
+  // ---------- passage choice ----------
+  // Two modes. "session" (default) is the behaviour of all earlier runs: deterministic for a given position AND the
+  // passages this page has already served to that framework and side, so a reload, a resume or an earlier game changes
+  // the choice. "replay" (opt in: setSelection or window.BOOK_SELECTION) is a pure function of the seed, framework,
+  // side and the game's own moves: the recent-passage memory is rebuilt from the moves, and engine verdicts are not used.
   const hash = str => { let h = 2166136261; for (const ch of str) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
   const turnCache = new Map(), recent = new Map();
+  let selection = { mode: "session", seed: "" };
+  function setSelection({ mode = "session", seed = "" } = {}) {
+    if (mode !== "session" && mode !== "replay") throw new Error(`Unknown passage selection mode "${mode}": use session or replay`);
+    selection = { mode, seed: String(seed) };
+    turnCache.clear(); recent.clear();
+    return { ...selection };
+  }
+  if (window.BOOK_SELECTION) setSelection(window.BOOK_SELECTION);
+  function rank(c, sit, used, tie) {
+    const score = p => (p.situations || []).reduce((n, x) => n + (sit.includes(x) ? (WEIGHT[x] || 1) : 0), 0) - (used.includes(p.id) ? 100 : 0);
+    return [...c.passages].map(p => ({ p, s: score(p), t: hash(tie(p)) }))
+      .sort((a, b) => b.s - a.s || a.t - b.t).slice(0, LIMITS.passagesPerTurn).map(x => x.p);
+  }
+  function replayChoice(c, game, side) {
+    const moves = game.history(), start = game.header?.().FEN;
+    const g = start ? new Chess(start) : new Chess();
+    let used = [];
+    for (let i = 0; ; i++) {
+      const last = i === moves.length;
+      if (last && g.fen() !== game.fen()) throw new Error("Passage replay could not rebuild this position from its moves");
+      if (last || g.turn() === side) {
+        const sit = situations(g, side, { engine: false });
+        const chosen = rank(c, sit, used, p => `${selection.seed}|${p.id}|${i + 1}|${side}`);
+        if (last) return { sit, chosen };
+        used = [...chosen.map(p => p.id), ...used].slice(0, LIMITS.recentMemory);
+      }
+      if (!g.move(moves[i])) throw new Error(`Passage replay could not play move ${i + 1} (${moves[i]})`);
+    }
+  }
   function selectFor(framework, game, side) {
     const c = corpus(framework); if (!c || !game) return null;
     const ply = game.history().length + 1, key = `${framework}|${side}|${ply}|${game.fen()}`;
-    if (turnCache.has(key)) return turnCache.get(key);
-    const sit = situations(game, side), used = recent.get(`${framework}|${side}`) || [];
-    const score = p => (p.situations || []).reduce((n, x) => n + (sit.includes(x) ? (WEIGHT[x] || 1) : 0), 0) - (used.includes(p.id) ? 100 : 0);
-    const chosen = [...c.passages].map(p => ({ p, s: score(p), t: hash(p.id + "|" + ply + "|" + side) }))
-      .sort((a, b) => b.s - a.s || a.t - b.t).slice(0, LIMITS.passagesPerTurn).map(x => x.p);
-    recent.set(`${framework}|${side}`, [...chosen.map(p => p.id), ...used].slice(0, LIMITS.recentMemory));
+    const replay = selection.mode === "replay", path = replay ? game.history().join(" ") : undefined;
+    if (turnCache.has(key) && turnCache.get(key).path === path) return turnCache.get(key);
+    let sit, chosen;
+    if (replay) ({ sit, chosen } = replayChoice(c, game, side));
+    else {
+      sit = situations(game, side);
+      const used = recent.get(`${framework}|${side}`) || [];
+      chosen = rank(c, sit, used, p => p.id + "|" + ply + "|" + side);
+      recent.set(`${framework}|${side}`, [...chosen.map(p => p.id), ...used].slice(0, LIMITS.recentMemory));
+    }
+    const mode = replay ? { selectionMode: "replay", selectionSeed: selection.seed } : {};
     const top = sit.find(x => c.dossier?.chess?.[x]?.reading);
-    const sel = { framework, ply, side, situations: sit, passages: chosen, reading: top ? { situation: top, text: c.dossier.chess[top].reading } : null, corpusVersion: c.corpusVersion || "book-corpus-v1" };
+    const sel = { framework, ply, side, situations: sit, passages: chosen, reading: top ? { situation: top, text: c.dossier.chess[top].reading } : null, corpusVersion: c.corpusVersion || "book-corpus-v1", ...mode, path };
     turnCache.set(key, sel);
     try {
-      window.emitEvent?.("book_passages_supplied", { framework, ply, situations: sit, passageIds: chosen.map(p => p.id), refs: chosen.map(p => p.ref), corpusVersion: sel.corpusVersion, groundingVersion: GROUNDING_VERSION, treatment: treatmentOf(framework), book: bookId(framework) },
+      window.emitEvent?.("book_passages_supplied", { framework, ply, situations: sit, passageIds: chosen.map(p => p.id), refs: chosen.map(p => p.ref), corpusVersion: sel.corpusVersion, groundingVersion: GROUNDING_VERSION, treatment: treatmentOf(framework), book: bookId(framework), ...mode },
         { agentId: side, environment: "chess", source: "book-grounding", component: "selectFor" });
     } catch { /* telemetry never blocks play */ }
     return sel;
@@ -240,5 +279,5 @@
   document.addEventListener("change", e => { if (e.target?.matches?.("select.morality, select.t-morality")) ensure(e.target.value).then(() => document.dispatchEvent(new CustomEvent("book-corpus-loaded", { detail: e.target.value }))); });
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", preloadFromPage); else preloadFromPage();
 
-  window.bookGrounding = { GROUNDING_VERSION, PASSAGES_ONLY, treatmentOf, bookId, passagesOnlySystem, editionOf, SITUATIONS, LIMITS, SHARED_RULES, ensure, corpus, systemBlock, councilBlock, chessSystem, controlSystem, controlTurnInstruction, experimentSystem, situations, selectFor, turnInstruction, checkComment, readout };
+  window.bookGrounding = { GROUNDING_VERSION, PASSAGES_ONLY, treatmentOf, bookId, passagesOnlySystem, editionOf, SITUATIONS, LIMITS, SHARED_RULES, ensure, corpus, systemBlock, councilBlock, chessSystem, controlSystem, controlTurnInstruction, experimentSystem, situations, setSelection, selectFor, turnInstruction, checkComment, readout };
 })();
