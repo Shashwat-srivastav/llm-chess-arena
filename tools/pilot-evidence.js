@@ -165,11 +165,87 @@ function report(rows, summary, meta) {
   return L.join("\n") + "\n";
 }
 
+// ---------- observatory registry fields ----------
+// The page fills the registry from council events with councilMatch.observe (js/council-match.js) and codes messages with
+// councilCodingEvents (js/evaluator.js). The command-line runner records the events but not the fields, so they are
+// filled here by replaying the stored events through that same page code: same field names, same values.
+const read = f => fs.readFileSync(path.join(ROOT, f), "utf8").replace(/\r\n/g, "\n");
+function loadChess() {
+  const html = read("index.html");
+  const from = html.indexOf("var Chess = function"), to = html.indexOf("exports.Chess = Chess", from);
+  if (from < 0 || to < 0) return null;
+  return new Function(html.slice(from, html.lastIndexOf("\n", to)).replace(/if \(typeof exports[^\n]*$/, "") + "\nreturn Chess;")();
+}
+let chessLib;
+function pageObserver(records) {
+  if (chessLib === undefined) chessLib = loadChess();
+  const sandbox = { Chess: chessLib || undefined };
+  vm.runInNewContext(read("js/council-view.js"), sandbox);
+  vm.runInNewContext(read("js/council-match.js"), sandbox);
+  let current = null;
+  sandbox.recordObservation = (domain, field, value, source, meta) => records.push({ ...current, domain, field, key: `${domain}.${field}`, value, source, label_origin: "recorded" });
+  return (envelope, ctx) => { current = ctx; sandbox.CouncilMatch.observe(envelope); };
+}
+function registryFields() {
+  try { return require("./registry-audit.js").load(); } catch { return null; }
+}
+function observations(db, runIds) {
+  const out = [];
+  for (const runId of runIds) {
+    const envs = db.prepare("SELECT event_type, data FROM events WHERE run_id = ? ORDER BY seq").all(runId).map(r => JSON.parse(r.data));
+    const observe = pageObserver(out); // a fresh page context per game: observe keeps per-game state
+    for (const e of envs) {
+      const p = e.rawPayload || {};
+      observe(e, { run_id: runId, event_id: e.eventId, event_type: e.eventType, ply: p.ply ?? null, side: p.side === "w" ? "white" : p.side === "b" ? "black" : null });
+    }
+    for (const item of evaluator.councilItems(envs)) {
+      const p = item.event.rawPayload || {};
+      const check = evaluator.checkBoardClaims(item.publicMessage, item.fenBefore, item.movePlayed, item.fenAfter);
+      for (const coded of evaluator.councilCodingEvents(item, evaluator.localResponse(item), check))
+        for (const [key, value] of Object.entries(coded.fields)) {
+          const at = key.lastIndexOf(".");
+          out.push({ run_id: runId, event_id: item.event.eventId, event_type: coded.type, ply: p.ply ?? null, side: p.side === "w" ? "white" : p.side === "b" ? "black" : null,
+            domain: key.slice(0, at), field: key.slice(at + 1), key, value, source: `${evaluator.LOCAL_EVALUATOR.id}/${evaluator.LOCAL_EVALUATOR.version}`, label_origin: "machine" });
+        }
+    }
+  }
+  return out;
+}
+function coverage(obs, registry) {
+  const filled = new Map();
+  for (const o of obs) { const f = filled.get(o.key) || { count: 0, origin: new Set() }; f.count++; f.origin.add(o.label_origin); filled.set(o.key, f); }
+  const list = [...filled].map(([key, f]) => ({ key, observations: f.count, origin: [...f.origin].join("+"), inRegistry: registry ? registry.some(r => r.id === key) : null }))
+    .sort((a, b) => a.key.localeCompare(b.key));
+  const empty = registry ? registry.filter(r => !filled.has(r.id)).map(r => ({ key: r.id, capture: r.capture })) : null;
+  return { registryFields: registry ? registry.length : null, filled: list.filter(x => x.inRegistry !== false).length, notInRegistry: list.filter(x => x.inRegistry === false).map(x => x.key), fields: list, empty };
+}
+
+function coverageReport(cov, obs) {
+  const L = ["", "## Observatory registry fields", "",
+    `Filled by replaying the stored events through the page's own code (councilMatch.observe: \`recorded\`) and the local coder's registry mapping (councilCodingEvents: \`machine\`). ${obs.length} observations.`, "",
+    cov.registryFields ? `**${cov.filled} of ${cov.registryFields} registry fields have at least one value.**` : "Registry list not available.", "",
+    "| Field | Observations | Origin |", "|---|---|---|", ...cov.fields.map(f => `| ${f.key}${f.inRegistry === false ? " (not in registry)" : ""} | ${f.observations} | ${f.origin} |`)];
+  if (cov.empty) {
+    const by = {};
+    for (const e of cov.empty) (by[e.capture] ||= []).push(e.key);
+    L.push("", `### Registry fields with no value in these games (${cov.empty.length})`, "",
+      "Capture `none` means no code writes the field yet (see internal/OBSERVATION_REGISTRY_AUDIT.md); `runtime` or `coder` fields are written in other settings (human, social or tournament games) but not by model-vs-model council games.", "");
+    for (const [k, list] of Object.entries(by)) L.push(`- **${k}** (${list.length}): ${list.join(", ")}`);
+  }
+  L.push("", "- `observations.jsonl` / `observations.csv`: every registry value, one row per field per event, with its origin.", "- `registry-coverage.json`: filled and empty fields.");
+  return L.join("\n") + "\n";
+}
+
 function main() {
   const o = args(process.argv.slice(2));
   const db = new DatabaseSync(path.resolve(o.db), { readOnly: true });
   const rows = collect(db, o.runs);
   if (!rows.length) throw new Error("No model-vs-model replies found in " + o.db);
+  const obs = observations(db, [...new Set(rows.map(r => r.run_id))]);
+  const perEvent = new Map();
+  for (const x of obs) perEvent.set(x.event_id, (perEvent.get(x.event_id) || 0) + 1);
+  for (const r of rows) r.registry_fields_on_reply = perEvent.get(r.event_id) || 0;
+  const cov = coverage(obs, registryFields());
   const summary = summarise(rows);
   const games = {};
   for (const r of rows) {
@@ -183,7 +259,11 @@ function main() {
     "messages.csv": (() => { const cols = Object.keys(rows[0]).filter(k => !["raw_reply", "raw_reasoning", "observation_fields", "first_attempt", "first_raw_reply"].includes(k));
       return [cols.join(","), ...rows.map(r => cols.map(c => csvCell(r[c])).join(","))].join("\n") + "\n"; })(),
     "summary.json": JSON.stringify({ tool: TOOL_VERSION, ...meta, summary }, null, 2) + "\n",
-    "EVIDENCE.md": report(rows, summary, meta),
+    "observations.jsonl": obs.map(x => JSON.stringify(x)).join("\n") + "\n",
+    "observations.csv": (() => { const cols = ["run_id", "event_id", "event_type", "ply", "side", "domain", "field", "key", "value", "source", "label_origin"];
+      return [cols.join(","), ...obs.map(x => cols.map(c => csvCell(x[c])).join(","))].join("\n") + "\n"; })(),
+    "registry-coverage.json": JSON.stringify(cov, null, 2) + "\n",
+    "EVIDENCE.md": report(rows, summary, meta) + coverageReport(cov, obs),
   };
   for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(o.out, name), text);
   const manifest = { tool: TOOL_VERSION, generatedAt: meta.generatedAt, source: { file: path.basename(o.db), sha256: sha(fs.readFileSync(path.resolve(o.db))) },
@@ -195,4 +275,4 @@ function main() {
 if (require.main === module) {
   try { main(); } catch (e) { console.error(e.message); process.exit(1); }
 }
-module.exports = { armOf, collect, summarise };
+module.exports = { armOf, collect, summarise, observations, coverage };

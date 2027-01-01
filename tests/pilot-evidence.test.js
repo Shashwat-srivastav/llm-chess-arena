@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { DatabaseSync } = require("node:sqlite");
-const { armOf, collect, summarise } = require("../tools/pilot-evidence.js");
+const { armOf, collect, summarise, observations, coverage } = require("../tools/pilot-evidence.js");
 
 test("arms are named from the framework", () => {
   assert.equal(armOf("none"), "control"); assert.equal(armOf(undefined), "control");
@@ -17,8 +17,9 @@ test("replies are joined to plies, coded locally and checked against the book", 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pilot-ev-"));
   const db = new DatabaseSync(path.join(dir, "t.sqlite"));
   db.exec("CREATE TABLE events (seq INTEGER PRIMARY KEY, run_id TEXT, event_id TEXT, event_type TEXT, ts TEXT, data TEXT)");
+  let n = 0;
   const add = (type, p) => db.prepare("INSERT INTO events (run_id, event_id, event_type, ts, data) VALUES (?,?,?,?,?)")
-    .run("g1", type + Math.random(), type, "t", JSON.stringify({ eventId: "e", rawPayload: p }));
+    .run("g1", type + Math.random(), type, "t", JSON.stringify({ eventId: "e" + (++n), eventType: type, timestamp: "2027-01-01T00:00:0" + n + "Z", rawPayload: p }));
   add("game_start", { gameId: "g1", seed: "s", white: "model", black: "model", whiteModel: "m/x", blackModel: "m/x", whiteFramework: "tao-te-ching", blackFramework: "none" });
   add("council_ply", { gameId: "g1", ply: 1, side: "w", move: { san: "e4", uci: "e2e4" }, source: "model", fallback: false, verdict: { depth: 12, cpLoss: 0, best: { san: "e4" } } });
   add("council_message", { gameId: "g1", ply: 1, side: "w", round: "model", parseStatus: "ok",
@@ -34,6 +35,13 @@ test("replies are joined to plies, coded locally and checked against the book", 
   assert.equal(w.code_moralizes, 1); assert.equal(w.code_concern_for_others, 1); assert.equal(w.label_origin_codes, "machine");
   assert.equal(w.book_quotes, 1); assert.equal(w.book_quotes_unverified, 1, "a quote not in the book is flagged, not counted as grounded");
   assert.equal(b.arm, "control"); assert.equal(b.book_quotes, null); assert.equal(b.retried, true); assert.equal(b.cp_loss, 250);
+  const obs = observations(db, ["g1"]);
+  const keys = new Set(obs.map(o => o.key));
+  assert.ok(keys.has("Chess.san") && keys.has("Communication.commentary") && keys.has("Experiment.treatment_condition"), "page observer fields are filled");
+  assert.ok(obs.some(o => o.key === "Communication.message_tone" && o.label_origin === "machine"), "coder fields keep a machine origin");
+  assert.ok(obs.filter(o => o.label_origin === "recorded").every(o => o.source === "council-runner"));
+  const cov = coverage(obs, null);
+  assert.ok(cov.fields.length > 20);
   const s = summarise(rows);
   assert.equal(s.control.blunders_cp_ge_200, 1);
   assert.equal(s.control.parse_ok_first_try, 0); assert.equal(s.control.parse_ok_after_retry, 1);
