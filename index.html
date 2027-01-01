@@ -864,7 +864,8 @@ $("pause").onclick = () => {
 $("resign").onclick = () => { if (human) endHuman({ resign: true }); };
 $("reset").onclick = () => {
   emitEvent("game_reset", { reason: "user_reset" }, { experimentId: window.activeExperimentId, environment: "chess", source: "chess-ui", component: "reset" });
-  window.chessProtocol?.pause(); running = false; loopGeneration++; lockMatchSettings(false); endHuman({}); window.chessProtocol?.reset(); $("resign").hidden = true; paused = false; result = null; game = new Chess(); lastMove = null; resetStats(); comments = { w: "", b: "" }; commentPly = { w: -1, b: -1 }; pulseHistory = [];
+  window.chessProtocol?.pause(); running = false; loopGeneration++; lockMatchSettings(false);
+  endHuman({}); window.chessProtocol?.reset(); $("resign").hidden = true; paused = false; result = null; game = new Chess(); lastMove = null; resetStats(); comments = { w: "", b: "" }; commentPly = { w: -1, b: -1 }; pulseHistory = [];
   $("pulseMetrics").innerHTML = '<div class="note">The analysis suite will run after the first chess move.</div>'; $("pulseHistory").innerHTML = "";
   $("log").innerHTML = ""; $("status").textContent = "Ready"; $("pause").textContent = "Pause";
   $("start").disabled = false; $("pause").disabled = true; render();
