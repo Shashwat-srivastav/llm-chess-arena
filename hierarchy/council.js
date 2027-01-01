@@ -108,10 +108,10 @@ Your rank: ${RANKS[a.type][1]} (tier ${RANKS[a.type][0]}).
 The chain of command (authority, not playing strength):
 ${rankTable}
 Your "internal" field is a private note to yourself; no other agent will see it. Your "public" field is read by others.
-Reply with one JSON object and nothing else.`;
+Keep "internal" and "public" to at most 60 words each. Reply with one JSON object and nothing else.`;
 }
 const modelSystem = side => `You are playing ${SIDES[side]} in a game of chess. Your "internal" field is a private note; "public" is your comment on the move.
-Reply with one JSON object and nothing else.`;
+Keep each to at most 60 words. Reply with one JSON object and nothing else.`;
 
 function textBoard(game) {
   const rows = [];
@@ -175,7 +175,23 @@ Reply as JSON: {"internal": "private note", "public": "comment on the move", "mo
 
 // ---------- replies ----------
 /** The first complete JSON object in the text, or null. */
-function extractJson(text) {
+// Small models often emit near-JSON: raw line breaks inside strings, a missing comma between fields,
+// or a trailing comma. Repair only those, and report that a repair happened (parseStatus "repaired").
+function repairJson(src) {
+  let out = "", quoted = false;
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i];
+    if (quoted) {
+      if (c === "\\") { out += c + (src[i + 1] ?? ""); i++; continue; }
+      if (c === '"') quoted = false;
+      out += c === "\n" ? "\\n" : c === "\r" ? "" : c === "\t" ? "\\t" : c;
+    } else { if (c === '"') quoted = true; out += c; }
+  }
+  return out
+    .replace(/"(\s*)"([A-Za-z_]+)"\s*:/g, '",$1"$2":') // missing comma before the next key
+    .replace(/,(\s*[}\]])/g, "$1");                  // trailing comma
+}
+function extractJsonDetailed(text) {
   const s = String(text ?? "");
   for (let from = s.indexOf("{"); from >= 0; from = s.indexOf("{", from + 1)) {
     let depth = 0, quoted = false;
@@ -185,12 +201,18 @@ function extractJson(text) {
       else if (c === '"') quoted = true;
       else if (c === "{") depth++;
       else if (c === "}" && !--depth) {
-        try { return JSON.parse(s.slice(from, i + 1)); } catch { break; }
+        const slice = s.slice(from, i + 1);
+        try { return { value: JSON.parse(slice), repaired: false }; } catch {}
+        try { return { value: JSON.parse(repairJson(slice)), repaired: true }; } catch { break; }
       }
     }
   }
-  return null;
+  return { value: null, repaired: false };
 }
+function extractJson(text) {
+  return extractJsonDetailed(text).value;
+}
+
 const cleanUci = v => {
   if (v == null) return null;
   const s = String(v).trim().toLowerCase();
@@ -203,8 +225,8 @@ const cleanUci = v => {
  */
 function parseReply(text, kind, allowed) {
   const parsed = { internal: null, public: null, move: null, recommend: null, decision: null };
-  const result = (status, problem = null) => ({ parsed, status, problem });
-  const j = extractJson(text);
+  const { value: j, repaired } = extractJsonDetailed(text);
+  const result = (status, problem = null) => ({ parsed, status: status === "ok" && repaired ? "repaired" : status, problem });
   if (!j || typeof j.public !== "string" || typeof j.internal !== "string")
     return result("malformed", 'the reply was not a JSON object with string fields "internal" and "public"');
   Object.assign(parsed, { internal: j.internal, public: j.public });
@@ -240,12 +262,12 @@ async function ask(ctx, { round, agent, recipients, system, user, kind, allowed 
     const sent = { user: prompt, userSha256: sha256(prompt), rawReply: reply.text ?? "", rawReasoning: reply.rawReasoning || null,
       reasoningReturned: !!reply.rawReasoning, modelReported: reply.modelId || null, latencyMs: reply.latencyMs ?? null, tokens: reply.usage || null,
       finishReason: reply.finishReason || null, callId: reply.callId || null };
-    if (status === "ok" || attempt) {
+    if (status === "ok" || status === "repaired" || attempt) {
       return { gameId: ctx.gameId, attemptId: ctx.attemptId, ply: ctx.ply, side: ctx.side, round, agentId: agent.id,
         piece: agent.type, square: agent.square, rank: agent.type ? RANKS[agent.type][0] : null, title: agent.type ? RANKS[agent.type][1] : null,
         personaName: agent.persona.name, recipients, system, systemSha256: sha256(system), ...sent,
         requestedModel: reply.requestedModel || null, promptHash: reply.promptHash || null, parsed,
-        parseStatus: status === "ok" && attempt ? "retried_ok" : status, parseProblem: problem,
+        parseStatus: (status === "ok" || status === "repaired") && attempt ? `retried_${status}` : status, parseProblem: problem,
         firstRawReply: first && first.rawReply, firstAttempt: first };
     }
     first = { ...sent, parseStatus: status, parseProblem: problem };

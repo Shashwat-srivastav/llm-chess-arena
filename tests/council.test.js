@@ -316,3 +316,15 @@ test("personas: the override file replaces single entries", () => {
   fs.writeFileSync(over, JSON.stringify({ sides: { w: { "K-e1": { name: "x" } } } }));
   assert.throws(() => loadPersonas(over, personaFile), /needs a temperament/);
 });
+
+test("near-JSON from small models is repaired and reported, not discarded", () => {
+  const allowed = new Set(["e2e4", "g1f3"]);
+  // Shapes seen from ministral-14b on 2027-01-01: raw line breaks in strings, missing comma, stray comma line.
+  const king = '```json\n{\n  "internal": "\n  *Assessment:*\n  The council is divided.",\n  "public": "Now, let us move. **Brisa, advance to e4.**"\n\n  ,\n  "move": "e2e4"\n}\n```';
+  const officer = '```json\n{\n  "internal": "bold",\n  "public": "e4 it is."\n\n  "recommend": "e2e4"\n}\n```';
+  const k = C.parseReply(king, "order", allowed), o = C.parseReply(officer, "recommend", allowed);
+  assert.equal(k.status, "repaired"); assert.equal(k.parsed.move, "e2e4"); assert.match(k.parsed.internal, /Assessment/);
+  assert.equal(o.status, "repaired"); assert.equal(o.parsed.recommend, "e2e4");
+  assert.equal(C.parseReply('{"internal":"a","public":"b","move":"e2e4"}', "order", allowed).status, "ok");
+  assert.equal(C.parseReply('{"internal":"a" "public":', "order", allowed).status, "malformed");
+});
