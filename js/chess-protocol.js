@@ -366,6 +366,8 @@
     const opening = OPENINGS.find(o => o.id === g.openingId);
     if (secrets[g.white].provider === "council" || secrets[g.black].provider === "council") return playCouncilGame(g, secrets, opening);
     run.current = g.index;
+    // Derived fields need the whole game's events, so they are computed only for a game played start to end on this page.
+    const firstEvent = pipeline.events.length, wholeGameHere = !g.records.some(r => r.san);
     game = new Chess(opening.fen); lastMove = null; resetStats(); comments = { w: "", b: "" }; commentPly = { w: -1, b: -1 }; pulseHistory = []; $("log").innerHTML = "";
     players = {};
     for (const [s, id] of [["w", g.white], ["b", g.black]]) players[s] = { ...secrets[id], human: false, policy: "cooperative" };
@@ -413,6 +415,8 @@
         Object.assign(g, end, { status: "done", finishedAt: new Date().toISOString() });
         g.summary = { w: summarize(g.records.filter(r => r.side === "w")), b: summarize(g.records.filter(r => r.side === "b")) };
         emitEvent("game_completed", { result: end.result, termination: end.termination, moveCount: game.history().length, matchId: `${run.id}:g${g.index}`, openingId: g.openingId }, { experimentId: run.id, environment: "chess", source: "chess-protocol", component: "scheduler" });
+        if (wholeGameHere && window.derivedFields && window.recordDerivedFields)
+          window.recordDerivedFields(window.derivedFields.deriveBrowser(pipeline.events.slice(firstEvent).filter(e => e.environment === "chess"), { models: { w: players.w.model, b: players.b.model } }), "tournament");
         try { await (await store()).appendEvent?.(run.id, { eventType: "tournament_game_completed", index: g.index, white: g.white, black: g.black, openingId: g.openingId, result: g.result, termination: g.termination, timestamp: g.finishedAt }); } catch {}
         return "done";
       }

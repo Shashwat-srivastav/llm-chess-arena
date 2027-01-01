@@ -32,6 +32,9 @@ const { createServer } = require("../server/server");
     });
     await page.waitForFunction(() => window.chessProtocol.run?.schedule.some(g => g.status === "done"), null, { timeout: 120000 });
     await page.waitForTimeout(400); // let the save after game 1 land
+    // A tournament game played start to end on the page gets its derived fields, as a single match does.
+    const tourDerived = await page.evaluate(() => observationEvents.filter(r => r.source === "derived" && r.provenance?.component === "tournament").map(r => r.fieldId));
+    check(tourDerived.includes("Experiment.failures") && tourDerived.includes("Experiment.missing_events"), "a finished tournament game has derived fields: " + tourDerived.slice(0, 6).join(", "));
     await ready(); // reload mid-tournament: the run stays "running" in the database
 
     await page.waitForSelector(`#apiRecoverable button[data-resume="${runId}"]`, { state: "visible", timeout: 15000 });
