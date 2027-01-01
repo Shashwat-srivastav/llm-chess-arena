@@ -192,8 +192,12 @@
   button.type = "button"; button.id = "codeComments"; button.textContent = "Code language (NLP)"; button.disabled = true;
   status.id = "codeCommentsStatus"; status.className = "note"; status.setAttribute("role", "status");
   tools.style.flexWrap = "wrap"; tools.style.justifyContent = "flex-end";
-  tools.appendChild(button); (tools.closest(".registry-head") || tools).after(status);
-  let token = null, busy = false;
+  // Automatic coding: new comments and council messages are coded as they arrive (after every move).
+  const autoLabel = document.createElement("label"), auto = document.createElement("input");
+  autoLabel.className = "auto-code"; auto.type = "checkbox"; auto.id = "codeAuto"; auto.checked = true; auto.disabled = true;
+  autoLabel.append(auto, " after every move");
+  tools.appendChild(button); tools.appendChild(autoLabel); (tools.closest(".registry-head") || tools).after(status);
+  let token = null, busy = false, configured = false;
   const say = text => { status.textContent = text; };
 
   async function request(method, body) {
@@ -208,11 +212,16 @@
     try {
       token = (await (await fetch("/api/session", { cache: "no-store", credentials: "same-origin" })).json()).token;
       if (!(await request("GET")).configured) return say("Code language is off: no TypeSafe key. Set TYPESAFE_API_KEY in .env and restart the server.");
-      button.disabled = false;
+      button.disabled = false; auto.disabled = false; configured = true;
       say("Code language sends each chess comment and each council message (public text and private note) to TypeSafe, which fills intent, tone, disclosure, preference, pressure, distress and other language fields.");
     } catch (e) { say("Code language is off: " + e.message); }
   }
 
+  const pending = () => {
+    const coded = new Set(pipeline.events.filter(e => e.eventType === "comment_coded").map(e => e.rawPayload?.sourceEventId));
+    return commentItems(pipeline.events).some(x => !coded.has(x.event.eventId)) || councilItems(pipeline.events).some(x => !coded.has(x.event.eventId));
+  };
+  let autoFailures = 0;
   async function codeComments() {
     if (busy) return;
     busy = true; button.disabled = true;
@@ -265,5 +274,14 @@
     } finally { busy = false; button.disabled = false; }
   }
   button.addEventListener("click", codeComments);
+  // Poll the local event list (no network) and code whatever is new. After three failed rounds in a row it stops
+  // retrying on its own until the button is pressed, so a bad key or an outage does not loop.
+  setInterval(async () => {
+    if (!configured || !auto.checked || busy || autoFailures >= 3 || typeof pipeline === "undefined" || !pending()) return;
+    await codeComments();
+    autoFailures = /^Stopped/.test(status.textContent) ? autoFailures + 1 : 0;
+    if (autoFailures >= 3) say(status.textContent + " Automatic coding paused after 3 failures; press the button to retry.");
+  }, 3000);
+  button.addEventListener("click", () => { autoFailures = 0; });
   connect();
 })();

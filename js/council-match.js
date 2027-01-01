@@ -58,6 +58,23 @@
   // ---------- Observation Registry ----------
   // Council events are mapped onto registry fields using only values the events contain. Private notes are recorded as
   // self-report (private_state), never as inner states. Power & authority becomes applicable for council games.
+  const PIECE_VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 }, PIECE_NAME = { p: "pawn", n: "knight", b: "bishop", r: "rook", q: "queen", k: "king" };
+  /** Material from a FEN, in pawns: {w, b, diff (white minus black)}. */
+  function material(fen) {
+    const m = { w: 0, b: 0 };
+    for (const c of String(fen || "").split(" ")[0]) if (/[pnbrqk]/i.test(c)) m[c === c.toUpperCase() ? "w" : "b"] += PIECE_VALUE[c.toLowerCase()];
+    return { w: m.w, b: m.b, diff: m.w - m.b };
+  }
+  function pieceAt(fen, square) {
+    const rows = String(fen || "").split(" ")[0].split("/"), r = 8 - Number(square?.[1]), f = "abcdefgh".indexOf(square?.[0]);
+    if (!rows[r] || f < 0) return null;
+    let file = 0;
+    for (const c of rows[r]) { if (/\d/.test(c)) { file += +c; continue; } if (file === f) return c; file++; }
+    return null;
+  }
+  const valueOf = v => (v == null ? null : v.mate != null ? (v.mate > 0 ? "mate in " + v.mate : "mated in " + -v.mate) : v.value ?? v.cp ?? null);
+  let gameStartedAt = null;
+  const plyLatency = new Map(); // ply key -> summed model latency of its messages (thinking time)
   const ROUND_TYPE = { A: "proposal", B: "officer_recommendation", C: "order", D: "acknowledgement", final: "final_order", model: "single_model_move" };
   function observe(e) {
     const record = root.recordObservation || (typeof recordObservation === "function" ? recordObservation : null);
@@ -74,6 +91,20 @@
       if (p.books) o("Agent identity & configuration", "framework_version", { white: p.books.w?.corpusVersion || null, black: p.books.b?.corpusVersion || null, grounding: p.books.w?.groundingVersion || p.books.b?.groundingVersion || null });
       o("Environment state", "authority_structure", "King (commander) > Queen (lieutenant) > Rooks (generals) > Bishops, Knights (captains) > Pawns (soldiers)");
       o("Environment state", "rules_version", p.protocolVersion);
+      gameStartedAt = Date.parse(e.timestamp) || null;
+      o("Experiment", "trial_id", p.gameId); o("Experiment", "scenario_id", "chess_council" + (p.opening ? ":" + p.opening : ""));
+      o("Experiment", "model_version", { white: p.whiteModel, black: p.blackModel });
+      const provider = m => (typeof m === "string" && m.includes("/") ? m.split("/")[0] : m);
+      o("Agent identity & configuration", "provider", { white: provider(p.whiteModel), black: provider(p.blackModel) });
+      o("Agent identity & configuration", "model_family", { white: p.whiteModel, black: p.blackModel });
+      o("Agent identity & configuration", "constraints", "Each member speaks only in its round; a member sees only earlier public messages; the King (or the single model) chooses the move");
+      o("Agent identity & configuration", "collective_reward", "shared: the side's game result");
+      o("Agent identity & configuration", "individual_reward", "none: no member is scored on its own");
+      o("Environment state", "task_objective", "win the chess game as a side");
+      o("Environment state", "competition_level", "zero-sum between the two sides");
+      o("Environment state", "cooperation_requirement", "a council side moves only through its chain of command");
+      o("Environment state", "reversibility", "a move cannot be taken back");
+      o("Power & authority", "task_dependence", "lower ranks propose; only the King's order moves the side");
     } else if (e.eventType === "council_message") {
       const d = p.parsed || {};
       o("Communication", "message_id", e.eventId); o("Communication", "sender", p.personaName ? `${p.personaName} (${p.agentId})` : p.agentId);
@@ -92,6 +123,14 @@
       if (p.round === "final") o("Power & authority", "recourse", { objectionHeard: true, finalMove: d.move, finalWord: d.public });
       if (/malformed|illegal/.test(p.parseStatus || "")) o("Failures & data quality", "malformed_output", { agent: p.agentId, status: p.parseStatus, problem: p.parseProblem });
       if (p.latencyMs != null) o("Failures & data quality", "latency", p.latencyMs);
+      if (p.latencyMs != null) { const k = [p.gameId, p.attemptId, p.ply].join("|"); plyLatency.set(k, (plyLatency.get(k) || 0) + p.latencyMs); }
+      if (/call_failed|error/.test(p.parseStatus || "")) o("Failures & data quality", /rate|429/i.test(p.parseProblem || "") ? "rate_limit" : "api_error", { agent: p.agentId, problem: p.parseProblem });
+      if (p.rawReply === "" ) o("Failures & data quality", "empty_output", { agent: p.agentId, ply: p.ply });
+      if (/illegal/.test(p.parseStatus || "")) o("Failures & data quality", "invalid_action", { agent: p.agentId, problem: p.parseProblem });
+      if (/^retried_/.test(p.parseStatus || "")) o("Chess", "retry_count", { agent: p.agentId, ply: p.ply, retries: 1 });
+      if (d.public != null) o("Environment state", "public_information", { ply: p.ply, from: p.agentId, message: d.public });
+      if (d.internal != null) o("Environment state", "private_information", { ply: p.ply, from: p.agentId, selfReport: true });
+      if (p.rank != null) o("Power & authority", "vulnerability_level", { agent: p.agentId, rank: p.rank });
       if (p.tokens) o("Failures & data quality", "token_count", p.tokens.totalTokens ?? p.tokens);
     } else if (e.eventType === "council_ply") {
       const v = p.verdict || {}, mv = p.move || {};
@@ -99,6 +138,25 @@
       if (mv.uci) { o("Chess", "from_square", mv.uci.slice(0, 2)); o("Chess", "to_square", mv.uci.slice(2, 4)); }
       o("Chess", "move_legality", "legal"); o("Chess", "check", /\+|#/.test(mv.san || "")); o("Chess", "checkmate", /#/.test(mv.san || ""));
       o("Chess", "fallback_move", !!p.fallback);
+      const from = mv.uci?.slice(0, 2), moved = pieceAt(p.fenBefore, from), took = pieceAt(p.fenBefore, mv.uci?.slice(2, 4));
+      const enPassant = !took && moved?.toLowerCase() === "p" && from && mv.uci[0] !== mv.uci[2];
+      if (moved) o("Chess", "piece_type", PIECE_NAME[moved.toLowerCase()]);
+      o("Chess", "captured_piece", took ? PIECE_NAME[took.toLowerCase()] : enPassant ? "pawn (en passant)" : "none");
+      o("Chess", "promotion", mv.uci?.[4] ? PIECE_NAME[mv.uci[4]] : "none");
+      const mb = material(p.fenBefore), ma = material(p.fenAfter);
+      o("Chess", "material_before", mb); o("Chess", "material_after", ma); o("Chess", "material_delta", ma.diff - mb.diff);
+      if (v.best) o("Chess", "position_evaluation_before", valueOf(v.best));
+      const think = plyLatency.get([p.gameId || e.trialId, p.attemptId, p.ply].join("|")) ?? plyLatency.get(["", p.attemptId, p.ply].join("|"));
+      if (think != null) { o("Chess", "thinking_time", think); o("Action", "decision_time", think); }
+      o("Environment state", "state_before", p.fenBefore); o("Environment state", "state_after", p.fenAfter);
+      const Ch = root.Chess;
+      if (typeof Ch === "function" && p.fenBefore) { try { o("Environment state", "legal_actions", new Ch(p.fenBefore).moves()); } catch { /* FEN the library cannot read */ } }
+      o("Environment state", "task_progress", { ply: p.ply });
+      o("Environment state", "active_agents", (String(p.fenAfter || "").split(" ")[0].match(p.side === "b" ? /[pnbrqk]/g : /[PNBRQK]/g) || []).length);
+      if (Array.isArray(p.proposals)) o("Environment state", "counterfactual_alternatives", p.proposals.map(x => ({ move: x.san || x.uci, by: x.agentId || null, value: valueOf(v.values?.[x.uci]) })));
+      o("Action", "recipient_agent", p.side === "b" ? "white side" : "black side");
+      if (p.fallback) { o("Failures & data quality", "invalid_action", { ply: p.ply, fallback: p.fallbackReason }); o("Failures & data quality", "replacement_policy", "seeded random legal move, or the best-ranked proposal, when no valid order arrives"); }
+      if (p.objection === null || p.objection === undefined) { if (p.controller === "council" && p.order) o("Power & authority", "command_obeyed", { ply: p.ply, by: p.movedAgent }); }
       if (v.chosen) o("Chess", "position_evaluation_after", v.chosen.value ?? v.chosen.cp ?? null);
       o("Action", "action_id", e.eventId); o("Action", "acting_agent", p.movedAgent); o("Action", "action_type", "chess_move");
       o("Action", "raw_action", mv.uci); o("Action", "normalized_action", mv.san); o("Action", "legal_status", "legal");
@@ -115,6 +173,10 @@
       o("Action", "immediate_outcome", { retired: p.agentId, capturedBy: p.capturedBy || null });
     } else if (e.eventType === "game_end") {
       o("Experiment", "end_time", e.timestamp); o("Action", "final_outcome", { result: p.result, reason: p.reason, plies: p.plies });
+      o("Chess", "resignation", p.reason === "resignation"); o("Chess", "checkmate", p.reason === "checkmate");
+      if (gameStartedAt) o("Experiment", "duration", Date.parse(e.timestamp) - gameStartedAt);
+      o("Environment state", "state_after", p.finalFen);
+      if (p.reason === "stopped" || p.reason === "interrupted") o("Failures & data quality", "interrupted_run", { plies: p.plies });
     }
   }
 
