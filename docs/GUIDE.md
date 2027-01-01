@@ -97,7 +97,7 @@ A key is not necessary for these functions:
 
 ### 3. Install and start
 
-For more data about the variables, refer to [`.env`](#env), [Models](#models) and [Prices](#prices).
+For more data about the variables, refer to [`.env`](../README.md#env), [Models](../README.md#models) and [Prices](../README.md#prices).
 
 1. Open a terminal in the project folder.
 2. Make a copy of the example file.
@@ -207,7 +207,7 @@ The column **API call** in the tables below means: does this control send data t
 
 #### 4.1 Header and introduction
 
-![The top of the page, with the menu and the two start buttons](docs/guide/01-page-top.png)
+![The top of the page, with the menu and the two start buttons](guide/01-page-top.png)
 
 | Control | What it does | API call |
 |---|---|---|
@@ -218,7 +218,7 @@ The column **API call** in the tables below means: does this control send data t
 
 #### 4.2 Experiment builder
 
-![The Experiment builder with the settings of a social game](docs/guide/14-social-games.png)
+![The Experiment builder with the settings of a social game](guide/14-social-games.png)
 
 Select the **Environment** first. The value **Chess** shows the board. The other values show the social game settings.
 
@@ -242,7 +242,7 @@ Select the **Environment** first. The value **Chess** shows the board. The other
 
 #### 4.3 Players card
 
-![The Players card with two model sides](docs/guide/02-player-cards.png)
+![The Players card with two model sides](guide/02-player-cards.png)
 
 There is one box for **White** and one box for **Black**.
 
@@ -258,9 +258,9 @@ There is one box for **White** and one box for **Black**.
 
 The line above the status shows **Ready to start**, or it shows the problem.
 
-![The list of frameworks, with the Passages only group](docs/guide/02b-framework-list.png)
+![The list of frameworks, with the Passages only group](guide/02b-framework-list.png)
 
-![A side that uses a council](docs/guide/03-council-side.png)
+![A side that uses a council](guide/03-council-side.png)
 
 A council side has these controls.
 
@@ -295,11 +295,11 @@ Click **Rules** to open it.
 
 #### 4.4 Board, controls and comments
 
-![The board before a match starts](docs/guide/04-match-before-start.png)
+![The board before a match starts](guide/04-match-before-start.png)
 
-![The control buttons while a match is in pause](docs/guide/04-match-controls.png)
+![The control buttons while a match is in pause](guide/04-match-controls.png)
 
-![The board in a match, with the comments of both sides](docs/guide/05-board-and-comments.png)
+![The board in a match, with the comments of both sides](guide/05-board-and-comments.png)
 
 The name plate above and below the board shows the side, the model, the framework and the total think time.
 
@@ -322,7 +322,7 @@ You can also use the arrow keys, Home, End and Escape on the move list or on the
 
 #### 4.5 Moves, Stats and Model output
 
-![The move list and the data of one selected move](docs/guide/05b-move-list.png)
+![The move list and the data of one selected move](guide/05b-move-list.png)
 
 | Card or mark | What it shows | API call |
 |---|---|---|
@@ -336,11 +336,11 @@ You can also use the arrow keys, Home, End and Escape on the move list or on the
 
 #### 4.6 Post-move research observatory
 
-![The observatory card for a move of a single model](docs/guide/06-research-observatory.png)
+![The observatory card for a move of a single model](guide/06-research-observatory.png)
 
 For a single match, this card shows facts about the last move: capture, check, comment present and fixed framework. The list **Earlier moves** shows a maximum of 7 moves before the last move.
 
-![The observatory card for a council move](docs/guide/06c-council-observatory.png)
+![The observatory card for a council move](guide/06c-council-observatory.png)
 
 For a council ply, the card also shows these items:
 
@@ -356,7 +356,7 @@ For a council ply, the card also shows these items:
 
 #### 4.7 Council discussion
 
-![All messages of one council ply, with private notes](docs/guide/07-council-discussion.png)
+![All messages of one council ply, with private notes](guide/07-council-discussion.png)
 
 | Control | What it does | API call |
 |---|---|---|
@@ -376,7 +376,7 @@ For a council ply, the card also shows these items:
 
 Address: `http://127.0.0.1:8787/docs/council.html`
 
-![The transcript viewer with the ply list, two boards and the engine verdict](docs/guide/08-transcript-viewer.png)
+![The transcript viewer with the ply list, two boards and the engine verdict](guide/08-transcript-viewer.png)
 
 | Control | What it does | API call |
 |---|---|---|
@@ -392,7 +392,7 @@ Address: `http://127.0.0.1:8787/docs/council.html`
 
 #### 4.9 Chess research protocol
 
-![The engine settings and the move quality table](docs/guide/06b-engine-scores.png)
+![The engine settings and the move quality table](guide/06b-engine-scores.png)
 
 | Control | Default | What it does | API call |
 |---|---|---|---|
@@ -405,7 +405,7 @@ Address: `http://127.0.0.1:8787/docs/council.html`
 
 **NOTE:** The move quality table does not include fallback moves. Council games use engine depth 12 and do not use this table.
 
-![The tournament scheduler after a Mock dry run](docs/guide/12-tournament.png)
+![The tournament scheduler after a Mock dry run](guide/12-tournament.png)
 
 | Control | What it does | API call |
 |---|---|---|
@@ -428,9 +428,9 @@ Address: `http://127.0.0.1:8787/docs/council.html`
 
 #### 4.10 Observation registry
 
-![The registry with the Core fields filter and the CHESS domain open](docs/guide/09-registry-core-fields.png)
+![The registry with the Core fields filter and the CHESS domain open](guide/09-registry-core-fields.png)
 
-![The buttons of the registry header](docs/guide/11-registry-tools.png)
+![The buttons of the registry header](guide/11-registry-tools.png)
 
 | Control | What it does | API call |
 |---|---|---|
@@ -450,7 +450,7 @@ Address: `http://127.0.0.1:8787/docs/council.html`
 
 Address: `http://127.0.0.1:8787/label.html`
 
-![The hand-label page with one message and its questions](docs/guide/13-hand-label-page.png)
+![The hand-label page with one message and its questions](guide/13-hand-label-page.png)
 
 | Control | What it does | API call |
 |---|---|---|
@@ -466,7 +466,7 @@ Address: `http://127.0.0.1:8787/label.html`
 
 #### 4.12 Field drawer
 
-![The field drawer for the field Chess.move_legality](docs/guide/10-field-drawer.png)
+![The field drawer for the field Chess.move_legality](guide/10-field-drawer.png)
 
 | Item | What it shows | API call |
 |---|---|---|
@@ -478,7 +478,7 @@ Address: `http://127.0.0.1:8787/label.html`
 
 #### 4.13 Research visualization system
 
-![The research visualization system with counts, pipeline health and event charts](docs/guide/15-visualisation.png)
+![The research visualization system with counts, pipeline health and event charts](guide/15-visualisation.png)
 
 **CAUTION:** **Clear archive** deletes the research data in this browser. Export the data first.
 
@@ -569,7 +569,7 @@ Result: the name plate shows the framework. If the book text cannot load, the ga
 
 **NOTE:** A council can use no framework, the placebo book or a book persona. It cannot use **Passages only**.
 
-For the design of the arms, refer to [Arms and controls](#arms-and-controls-fixed-framework-v40) and [Book grounding](#book-grounding).
+For the design of the arms, refer to [Arms and controls](../README.md#arms-and-controls-fixed-framework-v40) and [Book grounding](../README.md#book-grounding).
 
 #### 5.4 Play a council game
 
@@ -746,7 +746,7 @@ Result: you know which moves were strong or weak. The values tell you nothing ab
 1. Click **03 REGISTRY**.
 2. In the domain list, select **Core fields (defined)**.
 
-   Result: you see the 20 fields that the analysis uses. Refer to [docs/CORE-FIELDS.md](docs/CORE-FIELDS.md).
+   Result: you see the 20 fields that the analysis uses. Refer to [docs/CORE-FIELDS.md](CORE-FIELDS.md).
 
 3. Read the scope line. It gives the number of fields for each status.
 4. Click a status chip to filter.
@@ -848,7 +848,7 @@ Result: you get `report.md` and `report.json` with the agreement values.
 | Filtered records | **Export filtered CSV** / **Export filtered JSON** | `filtered-observatory-records.*` |
 | Hand labels | **Export labels** | `labels-seed*-n*.json` |
 
-Your browser puts the downloaded files in its download folder. The server database is `data/arena.sqlite`. Refer to [Data storage and exports](#data-storage-and-exports).
+Your browser puts the downloaded files in its download folder. The server database is `data/arena.sqlite`. Refer to [Data storage and exports](../README.md#data-storage-and-exports).
 
 **CAUTION:** The database holds all prompts and replies as text. Keep it as research data.
 
@@ -884,7 +884,7 @@ Type the commands in the project folder. The server must run for `run-council` a
 | `npm run start:once` | Starts the server without automatic restarts. | No (the server makes calls for the page) |
 | `node tools/run-council.js --white council --black model --white-model p/m --black-model p/m --dry-run` | Shows the prompt, the estimate of calls, and the observation fields this set-up records and does not record (from a stand-in game, without an API call). Remove `--dry-run` to play. Options: `--white-framework`, `--black-framework`, `--speakers`, `--plies` (default 40), `--depth`, `--opening`, `--seed`, `--run-id`, `--personas`, `--server`. | Yes (not with `--dry-run`) |
 | `node --experimental-sqlite tools/export-council.js --run <id>` | Makes a transcript. Options: `--db`, `--url`, `--format md` or `html`, `--out`, `--abandoned`. | No |
-| `node tools/run-probe.js --models p/m --dry-run` | The [concession probe](#concession-probe-concession-probe-v1). Remove `--dry-run` to run. | Yes (not with `--dry-run`) |
+| `node tools/run-probe.js --models p/m --dry-run` | The [concession probe](../README.md#concession-probe-concession-probe-v1). Remove `--dry-run` to run. | Yes (not with `--dry-run`) |
 | `node --experimental-sqlite tools/export-probe.js --run <id> --out data/probe.csv` | Exports probe data. | No |
 | `node --experimental-sqlite tools/code-probe.js --run <id>` | Codes probe reasons with TypeSafe. | Yes (TypeSafe) |
 | `python analysis/probe_analysis.py data/probe.csv` | Statistics of the probe. | No |
@@ -892,7 +892,7 @@ Type the commands in the project folder. The server must run for `run-council` a
 | `node tools/find-positions.js`, `node tools/verify-positions.js` | Make or check the probe positions. The first takes approximately 1 hour. | No |
 | `node tools/verify-corpus.js <book id> <source.txt>` | Checks the passages of a book. | No |
 | `node tools/core-fields-doc.js` | Writes `docs/CORE-FIELDS.md`. With `--check`, it only examines the file. | No |
-| `node tools/build-guide.js` | Makes the README guide section and `guide.html` from `docs/GUIDE.md`. Options: `--check`, `--diagrams`. | No |
+| `node tools/build-guide.js` | Makes `guide.html` from `docs/GUIDE.md`. Options: `--check`, `--diagrams`. | No |
 | `node tools/build-stockfish-bundle.js <package>` | Maintenance of the engine file. | No |
 | `npm test` | Does the tests with mock providers, and the repository lint. | No |
 | `npm run lint` | Does only the repository lint. | No |
@@ -1033,7 +1033,7 @@ flowchart TD
 | 4. Sample | `tools/label-sample.js` | `data/labels/sample-seed<s>-n<N>.json` |
 | 5. Hand labels | `label.html` | The browser, then your download folder. |
 | 6. Agreement | `tools/label-agreement.js` | The terminal, or the `--out` files. |
-| 7. Core fields | Select **Core fields (defined)** and read each definition. | [docs/CORE-FIELDS.md](docs/CORE-FIELDS.md) |
+| 7. Core fields | Select **Core fields (defined)** and read each definition. | [docs/CORE-FIELDS.md](CORE-FIELDS.md) |
 | 8. Export | Use the [export buttons](#515-export-data-and-transcripts). | Your download folder. |
 
 Obey these rules when you report:
@@ -1043,7 +1043,7 @@ Obey these rules when you report:
 - Fallback moves are not model play.
 - Private notes are self-reports.
 
-Refer also to [Known limitations](#known-limitations).
+Refer also to [Known limitations](../README.md#known-limitations).
 
 ---
 

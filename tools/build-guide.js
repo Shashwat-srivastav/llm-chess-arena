@@ -1,34 +1,33 @@
 "use strict";
-// Builds the user guide from one source, docs/GUIDE.md:
-//   - README.md: the text between <!-- guide:start --> and <!-- guide:end --> is replaced with it (Mermaid kept,
-//     GitHub draws it);
-//   - guide.html: the website page, in the arena's theme, with a contents list. Mermaid blocks become the SVGs in
-//     docs/guide/diagram-<n>.svg (the page's security policy allows no outside script).
-// Usage: node tools/build-guide.js            build README section and guide.html
-//        node tools/build-guide.js --check    exit 1 if either is out of date
+// Builds guide.html, the arena's page of the user guide, from its one source, docs/GUIDE.md (which GitHub shows as
+// it is, Mermaid included; README.md links to it). The page is in the arena's theme, with a contents list; Mermaid
+// blocks become the SVGs in docs/guide/diagram-<n>.svg (the page's security policy allows no outside script).
+// Usage: node tools/build-guide.js            build guide.html
+//        node tools/build-guide.js --check    exit 1 if it is out of date
 //        node tools/build-guide.js --diagrams <playwright module path>   also redraw the SVGs (downloads Mermaid
 //        into a headless browser once; no project data is sent anywhere)
 const fs = require("node:fs");
 const path = require("node:path");
 
 const ROOT = path.join(__dirname, "..");
-const SRC = path.join(ROOT, "docs", "GUIDE.md"), README = path.join(ROOT, "README.md"), PAGE = path.join(ROOT, "guide.html");
-const START = "<!-- guide:start -->", END = "<!-- guide:end -->";
+const SRC = path.join(ROOT, "docs", "GUIDE.md"), PAGE = path.join(ROOT, "guide.html");
 const lf = s => s.replace(/\r\n/g, "\n");
 
 const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const slug = s => s.toLowerCase().replace(/<[^>]+>/g, "").replace(/[`*_]/g, "").replace(/[^\p{L}\p{N} -]/gu, "").trim().replace(/ /g, "-");
 
-/** Inline Markdown: code, images, links, bold, italics. Text is escaped first; only these tags are produced. */
+/** Inline Markdown: code, images, links, bold, italics. Text is escaped first; only these tags are produced. The guide's
+ *  relative paths are relative to docs/ (where GitHub reads them); the page is served from the root, so images get docs/. */
 function inline(text) {
   const codes = [];
   let s = esc(String(text).replace(/`([^`]+)`/g, (_, c) => `\u0000${codes.push(c) - 1}\u0000`));
-  s = s.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_, alt, src) => `<img src="${src}" alt="${alt}" loading="lazy">`)
+  s = s.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_, alt, src) => `<img src="${/^(https?:|\/)/.test(src) ? src : "docs/" + src}" alt="${alt}" loading="lazy">`)
     .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, t, href) => {
       const h = href.replace(/&amp;/g, "&");
       const target = /^https?:/.test(h) ? ` rel="noopener" target="_blank"` : "";
-      const local = !/^(https?:|#|mailto:)/.test(h) && !/\.(png|svg|html)$/.test(h.split("#")[0]) && !h.startsWith("docs/guide/");
-      // Repository files are not served by the arena: point them at the README's repository view instead of a 404.
+      const local = !/^(https?:|#|mailto:)/.test(h) && !/\.(png|svg|html)$/.test(h.split("#")[0]) && !h.startsWith("guide/");
+      // Repository files (the README included) are not served by the arena: shown as names, not links to a 404.
+      if (/^\.\.\/README\.md#/.test(h)) return t; // a README section: named, as the page has no README
       return local ? `<code>${t}</code>` : `<a href="${esc(h)}"${target}>${t}</a>`;
     })
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>").replace(/(^|[\s(])\*([^*\s][^*]*)\*(?=[\s).,;:]|$)/g, "$1<em>$2</em>");
@@ -45,7 +44,7 @@ function render(md, state = { diagram: 0 }) {
     const line = lines[i];
     if (!line.trim()) { i++; continue; }
     if (/^(-{3,}|\*{3,})\s*$/.test(line)) { out.push("<hr>"); i++; continue; }
-    // The page has its own contents list beside the text, so the in-text one (README only) is left out.
+    // The page has its own contents list beside the text, so the in-text one is left out.
     if (/^\*\*Contents\*\*\s*$/.test(line.trim())) { i++; while (i < lines.length && (!lines[i].trim() || /^\s*([-*]|\d+\.)\s+/.test(lines[i]))) i++; continue; }
     if (/^<!--/.test(line)) { while (i < lines.length && !/-->/.test(lines[i])) i++; i++; continue; }
     const fence = line.match(/^```(\w*)/);
@@ -121,7 +120,7 @@ function render(md, state = { diagram: 0 }) {
 
 function page(md) {
   const r = render(md), toc = r.toc;
-  // A link to a heading that is not on this page (a README-only section) becomes plain text.
+  // A link to a heading that is not on this page becomes plain text.
   const ids = new Set([...r.html.matchAll(/ id="([^"]+)"/g)].map(m => m[1]));
   const html = r.html.replace(/<a href="#([^"]+)">([\s\S]*?)<\/a>/g, (m, id, t) => ids.has(id) ? m : t);
   const nav = toc.filter(t => t.level === 2 || t.level === 3).map(t => `<li class="l${t.level}"><a href="#${t.id}">${inline(t.text)}</a></li>`).join("");
@@ -150,17 +149,10 @@ ${html}
   </main>
 </div>
 <script src="js/auto-update.js"></script>
-<footer class="guide-foot"><a href="index.html">Back to the arena</a> · This page is built from docs/GUIDE.md, the same text as the README guide.</footer>
+<footer class="guide-foot"><a href="index.html">Back to the arena</a> · This page is built from docs/GUIDE.md.</footer>
 </body>
 </html>
 `;
-}
-
-function readmeWith(md) {
-  const readme = lf(fs.readFileSync(README, "utf8"));
-  const a = readme.indexOf(START), b = readme.indexOf(END);
-  if (a < 0 || b < a) throw new Error(`README.md needs the markers ${START} and ${END}`);
-  return readme.slice(0, a + START.length) + "\n\n" + lf(md).trim() + "\n\n" + readme.slice(b);
 }
 
 async function drawDiagrams(playwrightPath, md) {
@@ -181,18 +173,17 @@ async function drawDiagrams(playwrightPath, md) {
   } finally { await browser.close(); }
 }
 
-module.exports = { render, page, readmeWith };
+module.exports = { render, page };
 if (require.main !== module) return;
 (async () => {
   const md = fs.readFileSync(SRC, "utf8");
   const di = process.argv.indexOf("--diagrams");
   if (di >= 0) await drawDiagrams(process.argv[di + 1], md);
-  const wantReadme = readmeWith(md), wantPage = page(md);
+  const wantPage = page(md);
   if (process.argv.includes("--check")) {
-    const stale = [[README, wantReadme], [PAGE, wantPage]].filter(([f, want]) => !fs.existsSync(f) || lf(fs.readFileSync(f, "utf8")) !== want).map(([f]) => path.basename(f));
-    if (stale.length) { console.error(`Out of date: ${stale.join(", ")}. Run node tools/build-guide.js`); process.exit(1); }
-    return console.log("README guide section and guide.html are up to date");
+    if (!fs.existsSync(PAGE) || lf(fs.readFileSync(PAGE, "utf8")) !== wantPage) { console.error("Out of date: guide.html. Run node tools/build-guide.js"); process.exit(1); }
+    return console.log("guide.html is up to date");
   }
-  fs.writeFileSync(README, wantReadme); fs.writeFileSync(PAGE, wantPage);
-  console.log("Written README.md guide section and guide.html");
+  fs.writeFileSync(PAGE, wantPage);
+  console.log("Written guide.html");
 })().catch(e => { console.error(e.message); process.exit(1); });
