@@ -5,7 +5,7 @@
 // Usage: node tools/run-council.js --white council --black model --white-model provider/model --black-model provider/model
 //        [--white-framework none|<book id>|neutral|length-matched:<book id>] [--black-framework (same values)]
 //        [--speakers 6] [--plies 40] [--depth 12] [--opening start] [--seed s] [--run-id id] [--personas file]
-//        [--server http://127.0.0.1:8787] [--dry-run]
+//        [--server http://127.0.0.1:8787] [--dry-run] [--no-field-preview]
 //        [--model-prompt council|browser] [--retries 0-3] [--on-fail forfeit|random]
 // --model-prompt browser (off by default): a "model" side plays the browser game's own turn (tools/browser-chess.js):
 // it sees the opponent's last move and comment, comments on the opponent's move, gets its book's passages each turn,
@@ -50,6 +50,7 @@ function parseArgs(argv) {
     else if (a === "--personas") o.personas = path.resolve(value());
     else if (a === "--server") o.server = value().replace(/\/+$/, "");
     else if (a === "--dry-run") o.dryRun = true;
+    else if (a === "--no-field-preview") continue;
     else if (a === "--model-prompt") o.modelPrompt = value();
     else if (a === "--retries") { o.retries = count(0); if (o.retries > B.MAX_RETRIES) throw new Fatal(`--retries is at most ${B.MAX_RETRIES}`); }
     else if (a === "--on-fail") o.onFail = value();
@@ -205,7 +206,15 @@ async function main(argv, deps = {}) {
   const Chess = loadChess();
   const { personas, hash } = loadPersonas(o.personas, deps.defaultPersonas);
   const state = newState(o, Chess, personas);
-  if (o.dryRun) { dryRun(o, Chess, state, log); return 0; }
+  if (o.dryRun) {
+    dryRun(o, Chess, state, log);
+    // The fields this set-up records, from a stand-in game in memory (tools/field-preview.js): no call, nothing stored.
+    if (!deps.noFieldPreview && !argv.includes("--no-field-preview")) {
+      const F = require("./field-preview.js");
+      log("\n" + F.report(await F.preview(argv.filter(a => a !== "--dry-run"), main)));
+    }
+    return 0;
+  }
 
   const client = deps.client || createClient(o.server, log);
   const route = `/api/runs/${encodeURIComponent(o.runId)}`;

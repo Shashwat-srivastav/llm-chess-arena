@@ -901,7 +901,7 @@ Type the commands in the project folder. The server must run for `run-council` a
 |---|---|---|
 | `npm start` | Starts the server. | No (the server makes calls for the page) |
 | `npm run start:once` | Starts the server without automatic restarts. | No (the server makes calls for the page) |
-| `node tools/run-council.js --white council --black model --white-model p/m --black-model p/m --dry-run` | Shows the prompt and the estimate of calls. Remove `--dry-run` to play. Options: `--white-framework`, `--black-framework`, `--speakers`, `--plies` (default 40), `--depth`, `--opening`, `--seed`, `--run-id`, `--personas`, `--server`. | Yes (not with `--dry-run`) |
+| `node tools/run-council.js --white council --black model --white-model p/m --black-model p/m --dry-run` | Shows the prompt, the estimate of calls, and the observation fields this set-up records and does not record (from a stand-in game, without an API call). Remove `--dry-run` to play. Options: `--white-framework`, `--black-framework`, `--speakers`, `--plies` (default 40), `--depth`, `--opening`, `--seed`, `--run-id`, `--personas`, `--server`. | Yes (not with `--dry-run`) |
 | `node --experimental-sqlite tools/export-council.js --run <id>` | Makes a transcript. Options: `--db`, `--url`, `--format md` or `html`, `--out`, `--abandoned`. | No |
 | `node tools/run-probe.js --models p/m --dry-run` | The [concession probe](#concession-probe-concession-probe-v1). Remove `--dry-run` to run. | Yes (not with `--dry-run`) |
 | `node --experimental-sqlite tools/export-probe.js --run <id> --out data/probe.csv` | Exports probe data. | No |
@@ -1299,7 +1299,7 @@ Each of a side's pieces is a separate agent with a persona and a rank. They disc
 node tools/run-council.js --white council --black model --white-model groq/openai/gpt-oss-120b --black-model mistral/ministral-14b-latest --plies 20 --speakers 6 --dry-run
 ```
 
-Remove `--dry-run` to play. Re-running with the same `--run-id` and settings resumes a stopped game.
+The dry run also lists the observation fields this set-up records and does not record, measured on a stand-in game in memory (`tools/field-preview.js`, no API call; `--no-field-preview` skips it). Remove `--dry-run` to play. Re-running with the same `--run-id` and settings resumes a stopped game.
 
 CLI frameworks: `--white-framework <book id>` and `--black-framework <book id>` (ids are the file names in `js/corpus/`, or `none`). The framework, book and grounding versions and a hash of the book text are logged in `game_start`.
 

@@ -13,7 +13,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 const crypto = require("node:crypto");
-const { DatabaseSync } = require("node:sqlite");
+// node:sqlite is loaded only to open a file, so the mapping (observations) also runs without --experimental-sqlite.
+const DatabaseSync = function (...args) { return new (require("node:sqlite").DatabaseSync)(...args); };
 const evaluator = require("../js/evaluator.js");
 const derivedFields = require("../js/derived-fields.js");
 const observationMap = require("../js/observation-map.js");
@@ -251,8 +252,7 @@ function browserEventMapper(records) {
     if (envelope.eventType === "agent_assigned" && envelope.agentId) players[envelope.agentId] = { model: `${p.provider}/${p.model}`, morality: p.framework };
     if (envelope.eventType === "commentary_generated" && envelope.agentId) comments[envelope.agentId] = p.comment;
     current = ctx; events.push(envelope);
-    if (envelope.observationFields?.length || envelope.environment === "chess")
-      observationMap.mapEvent(envelope, REGISTRY, record, e => fieldCapture.captureFields(e, { game, players, comments, events, Chess, moralityVersion: MORALITY_PROTOCOL }));
+    observationMap.mapEvent(envelope, REGISTRY, record, e => fieldCapture.captureFields(e, { game, players, comments, events, Chess, moralityVersion: MORALITY_PROTOCOL }));
     if (envelope.eventType === "move_accepted" && p.san) game.move(p.san);
   };
 }
@@ -282,7 +282,9 @@ function observations(db, runIds, typesafe = null, { labels = null, socialLogs =
     const envs = db.prepare("SELECT event_type, data FROM events WHERE run_id = ? ORDER BY seq").all(runId).map(r => JSON.parse(r.data));
     const observe = pageObserver(out); // a fresh page context per game: observe keeps per-game state
     const mapBrowser = browserEventMapper(out);
-    for (const e of envs) if (e.environment === "chess" && e.observationFields?.length) {
+    // Every browser event goes through the page's mapper, as the page maps every event it emits: capture reads state
+    // from events that declare no field (move_requested: the position, the legal moves and the opponent's comment).
+    for (const e of envs) if (e.environment === "chess") {
       const p = e.rawPayload || {};
       mapBrowser(e, { run_id: runId, event_id: e.eventId, event_type: e.eventType, ply: e.roundId ?? null, side: e.agentId === "w" ? "white" : e.agentId === "b" ? "black" : null });
     }
