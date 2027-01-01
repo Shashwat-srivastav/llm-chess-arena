@@ -8,9 +8,7 @@ const path = require("node:path");
 const { CORE_FIELDS, DERIVED } = require("../js/core-fields.js");
 
 const html = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
-const registry = new Set();
-for (const m of html.slice(html.indexOf("const OBSERVATION_REGISTRY = {"), html.indexOf("};", html.indexOf("const OBSERVATION_REGISTRY = {"))).matchAll(/"([^"]+)": \[([^\]]*)\]/g))
-  for (const f of m[2].matchAll(/"([a-z_]+)"/g)) registry.add(`${m[1]}.${f[1]}`);
+const registry = new Set(Object.entries(require("../js/observation-registry.js")).flatMap(([d, fs]) => fs.map(f => `${d}.${f}`)));
 
 test("every core field is a registry field, listed once, with every part written", () => {
   assert.ok(registry.size > 200, "registry parsed: " + registry.size);

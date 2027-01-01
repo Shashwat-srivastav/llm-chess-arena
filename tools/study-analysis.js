@@ -76,10 +76,7 @@ function pearson(pairs) {
 let chessLib;
 function legalCount(fen) {
   if (chessLib === undefined) {
-    const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8").replace(/\r\n/g, "\n");
-    const from = html.indexOf("var Chess = function"), to = html.indexOf("exports.Chess = Chess", from);
-    chessLib = from < 0 || to < 0 ? null
-      : new Function(html.slice(from, html.lastIndexOf("\n", to)).replace(/if \(typeof exports[^\n]*$/, "") + "\nreturn Chess;")();
+    chessLib = require("../js/chess.js").Chess;
   }
   if (!chessLib || !fen) return null;
   const game = new chessLib(fen);

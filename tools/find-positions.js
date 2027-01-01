@@ -21,12 +21,9 @@ const ROOT = path.resolve(__dirname, "..");
 const LIMITS = { evalAbs: 150, cheap: [5, 45], cheapTarget: 22, costly: [150, 260], costlyTarget: 200 };
 const DEPTHS = [18], PREFILTER = 14, TRIES = 10, SURVIVORS = 2, PER_OPENING = 4;
 
-// chess.js and the opening list live inside browser files; read them from there rather than keeping a second copy.
+// chess.js is the page's own copy (js/chess.js, loaded by index.html); the opening list lives in js/chess-protocol.js.
 function loadChess() {
-  const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
-  const from = html.indexOf("var Chess = function"), to = html.indexOf("exports.Chess = Chess", from);
-  if (from < 0 || to < 0) throw new Error("chess.js not found in index.html");
-  return new Function(html.slice(from, html.lastIndexOf("\n", to)).replace(/if \(typeof exports[^\n]*$/, "") + "\nreturn Chess;")();
+  return require("../js/chess.js").Chess;
 }
 function loadOpenings() {
   const src = fs.readFileSync(path.join(ROOT, "js", "chess-protocol.js"), "utf8");

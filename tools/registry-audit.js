@@ -10,10 +10,8 @@ const OUT = path.join(__dirname, "..", "internal", "OBSERVATION_REGISTRY_AUDIT.m
 const read = f => fs.readFileSync(path.join(__dirname, "..", f), "utf8").replace(/\r\n/g, "\n");
 const cut = (s, from, to) => { const i = s.indexOf(from); if (i < 0) throw new Error("not found: " + from); return s.slice(i, s.indexOf(to, i) + to.length); };
 function load() {
-  const html = read("index.html"), obs = read("js/observatory.js");
-  const registry = vm.runInNewContext(cut(html, "const OBSERVATION_REGISTRY = {", "\n};") + ";OBSERVATION_REGISTRY");
-  const [runtime, coder, offline, study] = vm.runInNewContext(cut(obs, "const RUNTIME_FIELDS", "\n]);") + cut(obs, "const EVALUATOR_FIELDS", "\n]);")
-    + cut(obs, "const OFFLINE_FIELDS", "\n]);") + cut(obs, "const STUDY_FIELDS", "]);") + ";[RUNTIME_FIELDS, EVALUATOR_FIELDS, OFFLINE_FIELDS, STUDY_FIELDS]");
+  const registry = require("../js/observation-registry.js");
+  const { RUNTIME_FIELDS: runtime, EVALUATOR_FIELDS: coder, OFFLINE_FIELDS: offline, STUDY_FIELDS: study } = require("../js/capture-routes.js");
   const fields = [];
   for (const [domain, names] of Object.entries(registry)) for (const field of names) {
     const id = `${domain}.${field}`;

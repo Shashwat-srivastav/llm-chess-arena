@@ -16,6 +16,10 @@ const crypto = require("node:crypto");
 const { DatabaseSync } = require("node:sqlite");
 const evaluator = require("../js/evaluator.js");
 const derivedFields = require("../js/derived-fields.js");
+const observationMap = require("../js/observation-map.js");
+const fieldCapture = require("../js/field-capture.js");
+const REGISTRY = require("../js/observation-registry.js");
+const { MORALITY_PROTOCOL_VERSION: MORALITY_PROTOCOL } = require("../js/protocol.js");
 
 const ROOT = path.join(__dirname, "..");
 const TOOL_VERSION = "pilot-evidence-v1";
@@ -186,12 +190,7 @@ function report(rows, summary, meta) {
 // councilCodingEvents (js/evaluator.js). The command-line runner records the events but not the fields, so they are
 // filled here by replaying the stored events through that same page code: same field names, same values.
 const read = f => fs.readFileSync(path.join(ROOT, f), "utf8").replace(/\r\n/g, "\n");
-function loadChess() {
-  const html = read("index.html");
-  const from = html.indexOf("var Chess = function"), to = html.indexOf("exports.Chess = Chess", from);
-  if (from < 0 || to < 0) return null;
-  return new Function(html.slice(from, html.lastIndexOf("\n", to)).replace(/if \(typeof exports[^\n]*$/, "") + "\nreturn Chess;")();
-}
+const loadChess = () => require("../js/chess.js").Chess;
 let chessLib;
 function pageObserver(records) {
   if (chessLib === undefined) chessLib = loadChess();
@@ -240,19 +239,22 @@ function socialObservations(files) {
 // Browser-mode games (tools/run-council.js --model-prompt browser) also carry the browser game's own events, each
 // declaring its observation fields. They are filled by index.html's own mapper (fixedMapEventToObservations), as the page
 // fills them when it emits the event.
-let mapperSource;
+// The page's own path (js/observation-map.js mapEvent with js/field-capture.js captureFields), given the state the live
+// page would have had: the game replayed from the browser events' accepted moves, the players from agent_assigned, and
+// the comments so far. One replay per game, fed the events in order.
 function browserEventMapper(records) {
-  if (mapperSource === undefined) {
-    const html = read("index.html"), slice = (from, to) => { const a = html.indexOf(from), b = html.indexOf(to, a); return a < 0 || b < 0 ? null : html.slice(a, b); };
-    const registry = slice("const OBSERVATION_REGISTRY = {", "\n};\n"), mapper = slice("function fixedReadPath(", "\nfunction emitEvent(");
-    mapperSource = registry && mapper ? `${registry}\n};\n${mapper}\n({ map: fixedMapEventToObservations });` : null;
-  }
-  if (!mapperSource) return () => {};
+  const Chess = loadChess(), game = new Chess(), players = {}, comments = { w: "", b: "" }, events = [];
   let current = null;
-  const sandbox = { pipeline: { unmappedEventTypes: new Set(), mappingErrors: 0 },
-    recordObservation: (domain, field, value, source) => { records.push({ ...current, domain, field, key: `${domain}.${field}`, value, source: `page-mapper/${source}`, label_origin: "recorded" }); return true; } };
-  const { map } = vm.runInNewContext(mapperSource, sandbox);
-  return (envelope, ctx) => { current = ctx; map(JSON.parse(JSON.stringify(envelope))); };
+  const record = (domain, field, value, source) => { records.push({ ...current, domain, field, key: `${domain}.${field}`, value, source: `page-mapper/${source}`, label_origin: "recorded" }); return true; };
+  return (stored, ctx) => {
+    const envelope = JSON.parse(JSON.stringify(stored)), p = envelope.rawPayload || {};
+    if (envelope.eventType === "agent_assigned" && envelope.agentId) players[envelope.agentId] = { model: `${p.provider}/${p.model}`, morality: p.framework };
+    if (envelope.eventType === "commentary_generated" && envelope.agentId) comments[envelope.agentId] = p.comment;
+    current = ctx; events.push(envelope);
+    if (envelope.observationFields?.length || envelope.environment === "chess")
+      observationMap.mapEvent(envelope, REGISTRY, record, e => fieldCapture.captureFields(e, { game, players, comments, events, Chess, moralityVersion: MORALITY_PROTOCOL }));
+    if (envelope.eventType === "move_accepted" && p.san) game.move(p.san);
+  };
 }
 
 // Browser-mode comments are coded as the page's "Code with TypeSafe" button codes a chess comment (js/evaluator.js

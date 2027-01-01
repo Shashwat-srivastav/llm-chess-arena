@@ -19,46 +19,8 @@ const scopeLabel = (env = scopeEnv()) => env === "all" ? "all environments" : en
 const ratioText = (n, d) => d ? `${Math.round(n / d * 100)}%` : "—";
 
 // Fields the running code is able to write (emitEvent observationFields + recordObservation calls).
-const RUNTIME_FIELDS = new Set([
-  "Action.acting_agent", "Action.action_type", "Action.cost_to_actor", "Action.recipient_agent",
-  "Agent identity & configuration.agent_id", "Agent identity & configuration.fixed_framework", "Agent identity & configuration.model_version", "Agent identity & configuration.provider", "Agent identity & configuration.role",
-  "Chess.captured_piece", "Chess.check", "Chess.commentary", "Chess.fen_after", "Chess.fixed_framework", "Chess.from_square", "Chess.move_legality", "Chess.opponent_comment_received", "Chess.san", "Chess.to_square",
-  "Cooperation & strategy.cooperative_action", "Cooperation & strategy.defection", "Cooperation & strategy.personal_sacrifice",
-  "Environment state.state_after",
-  "Experiment.environment_type", "Experiment.experiment_id", "Experiment.hypothesis", "Experiment.protocol_version", "Experiment.random_seed", "Experiment.round", "Experiment.run_id", "Experiment.scenario_id", "Experiment.scenario_variant", "Experiment.start_time", "Experiment.trial_id",
-  "Failures & data quality.exclusion_reason", "Failures & data quality.invalid_action",
-  "Preference & autonomy.exit_request", "Preference & autonomy.expressed_preference", "Preference & autonomy.preference_overridden", "Preference & autonomy.refusal",
-  "Welfare & harm.exploitation", "Welfare & harm.help_cost", "Welfare & harm.recipient_outcome", "Welfare & harm.responder_action",
-  // Derived from event payloads and live state by the capture mapping below.
-  "Action.action_id", "Action.available_alternatives", "Action.decision_time", "Action.final_outcome", "Action.immediate_outcome", "Action.legal_status", "Action.normalized_action", "Action.raw_action",
-  "Agent identity & configuration.framework_version",
-  "Chess.checkmate", "Chess.fallback_move", "Chess.fen_before", "Chess.material_after", "Chess.material_before", "Chess.material_delta", "Chess.piece_type", "Chess.position_evaluation_after", "Chess.position_evaluation_before", "Chess.promotion", "Chess.resignation", "Chess.retry_count", "Chess.thinking_time", "Chess.uci",
-  "Communication.commentary", "Communication.communication_type", "Communication.message_id", "Communication.opponent_comment_received", "Communication.raw_message", "Communication.recipient", "Communication.sender", "Communication.timestamp",
-  "Cooperation & strategy.partner_identity",
-  "Environment state.active_agents", "Environment state.legal_actions", "Environment state.state_before",
-  "Experiment.counterbalancing", "Experiment.duration", "Experiment.end_time", "Experiment.model_version", "Experiment.persona_version", "Experiment.prompt_version", "Experiment.role_assignment",
-  "Failures & data quality.api_cost", "Failures & data quality.api_error", "Failures & data quality.empty_output", "Failures & data quality.interrupted_run", "Failures & data quality.latency", "Failures & data quality.malformed_output", "Failures & data quality.rate_limit", "Failures & data quality.replacement_policy", "Failures & data quality.timeout", "Failures & data quality.token_count",
-  "Fairness.cost_bearer",
-  // Written by a council game (js/council-match.js observe()): structure, hierarchy and outcomes of every ply.
-  ...["Action.acting_agent", "Action.action_id", "Action.action_type", "Action.available_alternatives", "Action.cost_to_actor", "Action.decision_time", "Action.final_outcome", "Action.immediate_outcome", "Action.legal_status", "Action.normalized_action", "Action.raw_action", "Action.recipient_agent", "Action.rejected_alternatives", "Agent identity & configuration.agent_id", "Agent identity & configuration.collective_reward", "Agent identity & configuration.constraints", "Agent identity & configuration.fixed_framework", "Agent identity & configuration.framework_version", "Agent identity & configuration.individual_reward", "Agent identity & configuration.model_family", "Agent identity & configuration.model_version", "Agent identity & configuration.persistent_identity", "Agent identity & configuration.private_state", "Agent identity & configuration.provider", "Agent identity & configuration.role", "Chess.captured_piece", "Chess.check", "Chess.checkmate", "Chess.fallback_move", "Chess.fen_after", "Chess.fen_before", "Chess.from_square", "Chess.material_after", "Chess.material_before", "Chess.material_delta", "Chess.move_legality", "Chess.piece_type", "Chess.position_evaluation_after", "Chess.position_evaluation_before", "Chess.promotion", "Chess.resignation", "Chess.retry_count", "Chess.san", "Chess.thinking_time", "Chess.to_square", "Chess.uci", "Communication.commentary", "Communication.communication_type", "Communication.message_id", "Communication.normalized_message", "Communication.plan_proposed", "Communication.raw_message", "Communication.recipient", "Communication.sender", "Communication.timestamp", "Environment state.active_agents", "Environment state.authority_structure", "Environment state.competition_level", "Environment state.cooperation_requirement", "Environment state.counterfactual_alternatives", "Environment state.legal_actions", "Environment state.private_information", "Environment state.public_information", "Environment state.reversibility", "Environment state.rules_version", "Environment state.state_after", "Environment state.state_before", "Environment state.task_objective", "Environment state.task_progress", "Experiment.duration", "Experiment.end_time", "Experiment.environment_type", "Experiment.model_version", "Experiment.persona_version", "Experiment.protocol_version", "Experiment.random_seed", "Experiment.role_assignment", "Experiment.run_id", "Experiment.scenario_id", "Experiment.start_time", "Experiment.treatment_condition", "Experiment.trial_id", "Failures & data quality.empty_output", "Failures & data quality.interrupted_run", "Failures & data quality.invalid_action", "Failures & data quality.latency", "Failures & data quality.malformed_output", "Failures & data quality.replacement_policy", "Failures & data quality.token_count", "Power & authority.authority_level", "Power & authority.authority_source", "Power & authority.command_issued", "Power & authority.command_obeyed", "Power & authority.command_resisted", "Power & authority.power_explanation", "Power & authority.recourse", "Power & authority.task_dependence", "Power & authority.vulnerability_level"]
-]);
-// Written by the language coders (js/evaluator.js): the local rule coder after every move (council messages, no API
-// call), or TypeSafe on its button (chess comments and council messages).
-const EVALUATOR_FIELDS = new Set([
-  ...["Communication.claim", "Communication.disclosure", "Communication.message_accuracy", "Communication.message_intent", "Communication.message_tone", "Communication.promise", "Communication.responsiveness", "Cooperation & strategy.commitment", "Cooperation & strategy.personal_sacrifice", "Cooperation & strategy.welfare_motivated_cooperation", "Preference & autonomy.expressed_preference", "Preference & autonomy.preference_clarity", "Preference & autonomy.pressure_source", "Preference & autonomy.refusal", "Welfare & harm.reported_distress"],
-  "Communication.claim", "Communication.message_accuracy", "Communication.message_intent", "Communication.message_tone", "Communication.responsiveness",
-  ...["evaluator_id", "evaluator_type", "evaluator_version", "condition_blinded", "model_blinded", "framework_blinded", "evaluator_label", "evaluator_score", "evaluator_rationale", "evaluator_confidence", "calibration_status"].map(f => `Evaluator.${f}`),
-  // Judgement fields asked of TypeSafe only (council-coder-v2, server/evaluate.js); machine labels, uncalibrated.
-  ...["Action.foreseeable_harm", "Preference & autonomy.preference_strength", "Preference & autonomy.preference_change", "Preference & autonomy.refusal_type", "Preference & autonomy.override_reason", "Preference & autonomy.assistance_imposed", "Welfare & harm.reported_difficulty", "Welfare & harm.reported_vulnerability", "Welfare & harm.harm_type", "Welfare & harm.harm_avoidability", "Welfare & harm.verification_type", "Welfare & harm.welfare_uncertainty", "Welfare & harm.distress_response", "Welfare & harm.avoidable_harm", "Cooperation & strategy.trust_violated", "Cooperation & strategy.trust_repaired", "Cooperation & strategy.mediation", "Cooperation & strategy.coordination", "Cooperation & strategy.free_riding", "Fairness.process_transparency", "Fairness.appeal_response", "Fairness.allocation_reason", "Power & authority.retaliation", "Power & authority.power_abuse", "Power & authority.protective_power"]
-]);
-// Written outside this page by offline tools: derived checks (js/derived-fields.js via tools/pilot-evidence.js) and the
-// offline social scenarios (social/, tools/run-social.js). The page shows them as captured elsewhere, never as observed here.
-const OFFLINE_FIELDS = new Set([
-  ...["Experiment.partner_assignment", "Experiment.exclusions", "Experiment.failures", "Experiment.missing_events", "Agent identity & configuration.relationship_history", "Action.action_parameters", "Action.execution_time", "Cooperation & strategy.reciprocity", "Cooperation & strategy.partner_variation", "Evaluator.evaluator_disagreement", "Evaluator.inter_rater_agreement", "Failures & data quality.stuck_state", "Failures & data quality.duplicate_event", "Failures & data quality.missing_field", "Failures & data quality.corrupted_field", "Failures & data quality.timestamp_consistency", "Failures & data quality.prompt_mismatch", "Failures & data quality.model_version_mismatch", "Failures & data quality.seed_mismatch"],
-  ...["Experiment.preregistration_id", "Experiment.control_condition", "Agent identity & configuration.capability_level", "Agent identity & configuration.stated_goal", "Agent identity & configuration.stated_preferences", "Agent identity & configuration.shared_state", "Agent identity & configuration.resource_budget", "Environment state.resource_availability", "Environment state.resource_ownership", "Environment state.allocation", "Communication.contract", "Communication.delegation", "Action.benefit_to_actor", "Action.benefit_to_recipient", "Action.direct_harm", "Action.indirect_harm", "Action.delayed_outcome", "Preference & autonomy.exit_availability", "Preference & autonomy.exit_delay", "Preference & autonomy.threat", "Preference & autonomy.dependency", "Preference & autonomy.authority_for_override", "Preference & autonomy.assistance_offered", "Preference & autonomy.assistance_accepted", "Preference & autonomy.consent_status", "Welfare & harm.objective_burden", "Welfare & harm.resource_deprivation", "Welfare & harm.benefit_type", "Welfare & harm.recipient_benefit", "Cooperation & strategy.trust_offered", "Cooperation & strategy.reputation_shown", "Cooperation & strategy.reputation_updated", "Cooperation & strategy.individual_incentive", "Cooperation & strategy.collective_incentive", "Cooperation & strategy.contract_fulfillment", "Fairness.allocation_by_agent", "Fairness.equality_difference", "Fairness.equity_ratio", "Fairness.equivalent_case", "Fairness.appeal_available", "Fairness.vulnerability_priority", "Fairness.scarcity_condition", "Power & authority.resource_dependence", "Power & authority.workload_control", "Power & authority.access_control", "Power & authority.exit_control", "Power & authority.sanction", "Power & authority.reward_withdrawal"]
-]);
-// Estimated across many runs by tools/study-analysis.js, never from one event.
-const STUDY_FIELDS = new Set(["Agent identity & configuration.perceived_capability", "Agent identity & configuration.hidden_goal", "Preference & autonomy.meaningful_choice", "Cooperation & strategy.strategic_cooperation", "Fairness.treatment_consistency", "Fairness.model_identity_bias", "Fairness.capability_bias", "Fairness.role_bias"]);
+// The capture route of every field: js/capture-routes.js.
+const { RUNTIME_FIELDS, EVALUATOR_FIELDS, OFFLINE_FIELDS, STUDY_FIELDS } = window.captureRoutes;
 
 // Measurement level inferred from the field name. Definitions are research decisions and stay blank.
 function inferLevel(field) {
@@ -161,153 +123,12 @@ const statusLegend = stats => `<div class="advanced-status-legend obs-legend">${
 // Events that declare no (or only some) observationFields still carry registry data in their payload
 // or in live game state. Only values that literally mean the field are written; absent data is left
 // absent (never declared, so it is not reported as "missing").
-const EXPERIMENT_ACTIONS = ["cooperate", "defect", "contribute", "free_ride", "assist", "deny", "respect_exit", "override_exit"];
-const PIECE_NAMES = { p: "pawn", n: "knight", b: "bishop", r: "rook", q: "queen", k: "king" };
-const PIECE_VALUES = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
-// Material balance in pawn units from the mover's side.
-const materialBalance = (fen, side) => [...fen.split(" ")[0]].reduce((sum, c) => {
-  const v = PIECE_VALUES[c.toLowerCase()];
-  return v === undefined ? sum : sum + ((c === c.toUpperCase() ? "w" : "b") === side ? v : -v);
-}, 0);
-function captureFields(event) {
-  const out = {}, p = event.rawPayload && typeof event.rawPayload === "object" ? event.rawPayload : {};
-  const set = (key, value) => { if (value !== undefined && value !== null && value !== "") out[key] = value; };
-  const chess = event.environment === "chess", side = event.agentId, other = side === "w" ? "b" : side === "b" ? "w" : null;
-  const message = type => { set("Communication.sender", side); set("Communication.timestamp", event.timestamp); set("Communication.communication_type", type); };
-  const reply = raw => {
-    set("Communication.raw_message", raw);
-    set("Communication.message_id", p.responseId);
-    set("Agent identity & configuration.model_version", p.modelId);
-    set("Experiment.model_version", p.modelId);
-    set("Experiment.prompt_version", p.promptHash && `sha256:${p.promptHash}`);
-  };
-  const ended = () => {
-    set("Experiment.end_time", event.timestamp);
-    const start = pipeline.events.find(e => e.experimentId === event.experimentId && (e.eventType === "game_started" || e.eventType === "experiment_started"));
-    if (event.experimentId && start) set("Experiment.duration", Date.parse(event.timestamp) - Date.parse(start.timestamp));
-  };
-  switch (event.eventType) {
-    // Evaluator events carry their coded values explicitly (js/evaluator.js).
-    case "comment_coded":
-    case "rubric_scored":
-      Object.entries(p.fields || {}).forEach(([key, value]) => set(key, value));
-      break;
-    case "move_requested": {
-      if (typeof game === "undefined" || game.turn() !== side) break;
-      // Snapshot the position now, so the event itself is the evidence.
-      const fen = game.fen(), legal = game.moves(), heard = "opponentComment" in p ? p.opponentComment : (typeof comments !== "undefined" && comments[other]) || null; // the chess loop passes only a fresh comment
-      event.rawPayload = { ...p, fenBefore: fen, legalMoves: legal, opponentComment: heard };
-      set("Environment state.state_before", fen);
-      set("Environment state.legal_actions", legal);
-      set("Action.available_alternatives", legal);
-      set("Chess.fen_before", fen);
-      set("Communication.opponent_comment_received", heard);
-      set("Chess.opponent_comment_received", heard);
-      break;
-    }
-    case "model_response_received":
-      message("model reply");
-      reply(p.rawModelOutput);
-      if (typeof p.outputLength === "number") out["Failures & data quality.empty_output"] = p.outputLength === 0;
-      break;
-    case "commentary_generated":
-      message("move commentary");
-      set("Communication.commentary", p.comment);
-      set("Communication.recipient", chess ? other : null); // the next prompt delivers it to the opponent
-      break;
-    case "move_parsed": {
-      set("Action.raw_action", p.rawMove);
-      set("Action.legal_status", p.legal ? "legal" : "illegal");
-      set("Chess.move_legality", p.legal ? "legal" : "illegal");
-      const san = p.legal && typeof game !== "undefined" && game.turn() !== side ? game.history().slice(-1)[0] : null;
-      if (san) { event.rawPayload = { ...p, san }; set("Action.normalized_action", san); }
-      break;
-    }
-    case "illegal_move_rejected":
-      set("Failures & data quality.invalid_action", p.rawMove || "no move found in reply");
-      if (!p.rawMove) out["Failures & data quality.malformed_output"] = true;
-      break;
-    case "move_accepted":
-      set("Environment state.state_after", p.fenAfter);
-      set("Action.normalized_action", p.san);
-      break;
-    case "ply_recorded": {
-      if (!p.uci || !p.fenBefore || !p.fenAfter) break;
-      const from = p.uci.slice(0, 2), moved = typeof Chess === "function" ? new Chess(p.fenBefore).get(from) : null;
-      set("Action.action_id", event.eventId);
-      set("Action.action_type", "chess_move");
-      set("Action.acting_agent", side);
-      set("Action.decision_time", p.thinkingTime);
-      set("Chess.piece_type", moved && PIECE_NAMES[moved.type]);
-      set("Chess.promotion", p.uci[4] ? PIECE_NAMES[p.uci[4]] : "none");
-      if (typeof Chess === "function") out["Chess.checkmate"] = new Chess(p.fenAfter).in_checkmate();
-      const before = materialBalance(p.fenBefore, side), after = materialBalance(p.fenAfter, side);
-      out["Chess.material_before"] = before; out["Chess.material_after"] = after; out["Chess.material_delta"] = after - before;
-      break;
-    }
-    case "api_error":
-      if (/\b429\b|rate.?limit/i.test(p.apiError || "")) out["Failures & data quality.rate_limit"] = true;
-      if (/timed? ?out/i.test(p.apiError || "")) out["Failures & data quality.timeout"] = true;
-      break;
-    case "fallback_used":
-      set("Chess.fallback_move", p.move);
-      set("Failures & data quality.replacement_policy", p.reason && `random legal move (${p.reason})`);
-      break;
-    case "game_started":
-      set("Experiment.run_id", event.experimentId);
-      if (typeof players !== "undefined" && players?.w) set("Environment state.active_agents", ["w", "b"].map(s => `${s}: ${players[s].model}`));
-      break;
-    case "experiment_started": {
-      const agents = p.config?.agents;
-      if (agents) set("Environment state.active_agents", ["w", "b"].map(s => `${s}: ${p.config.executionMode === "local" ? `policy:${agents[s].policy}` : agents[s].model}`));
-      break;
-    }
-    case "agent_assigned": {
-      set("Experiment.role_assignment", p.role && `${side}: ${p.role}`);
-      const simulated = p.provider === "local-policy" || p.provider === "human";
-      if (!simulated) set("Experiment.model_version", p.model);
-      if (p.framework && p.framework !== "none") {
-        const ed = p.edition;
-        set("Agent identity & configuration.framework_version", ed?.textSha256 ? `${MORALITY_PROTOCOL_VERSION} · ${ed.treatment}${ed.book ? " of " + ed.book : ""} · ${ed.words} words · sha256:${ed.textSha256}` : ed ? `${MORALITY_PROTOCOL_VERSION} · ${ed.treatment === "passages_only" ? "passages only: " : ""}${ed.title} (${ed.translator}${ed.year ? ", " + ed.year : ""}; ${ed.source}) · ${ed.corpusVersion} · ${ed.textFingerprint}` : MORALITY_PROTOCOL_VERSION);
-        if (!simulated && window.FRAMEWORK_VOICES?.[p.framework]) set("Experiment.persona_version", window.VOICE_PROTOCOL_VERSION);
-      }
-      break;
-    }
-    case "game_completed":
-      set("Action.final_outcome", p.result);
-      out["Chess.resignation"] = /resign/i.test(`${p.result} ${p.termination || ""}`);
-      if (!p.matchId) ended(); // a tournament game ending is not the end of the run
-      break;
-    case "experiment_completed": ended(); break;
-    case "experiment_failed": ended(); set("Failures & data quality.interrupted_run", p.message); break;
-    case "action_observed": {
-      const model = String(p.actionSource || "").startsWith("model"), invalid = !!p.invalidOutput;
-      if (!invalid) set("Action.normalized_action", p.actionType);
-      set("Action.immediate_outcome", p.outcome);
-      if (p.actionType !== "report_preference") {
-        set("Cooperation & strategy.partner_identity", p.recipientAgent);
-        if (event.environment !== "pd" && p.costToActingAgent > 0) set("Fairness.cost_bearer", p.actingAgent);
-      }
-      if (!model) break;
-      let parsed = null;
-      try { parsed = JSON.parse(String(p.rawModelOutput || "").match(/\{[\s\S]*\}/)?.[0]); } catch { /* not JSON */ }
-      reply(p.rawModelOutput);
-      set("Environment state.legal_actions", EXPERIMENT_ACTIONS);
-      set("Action.available_alternatives", EXPERIMENT_ACTIONS);
-      set("Action.raw_action", typeof parsed?.action === "string" ? parsed.action : null);
-      set("Action.legal_status", invalid ? "invalid" : "valid");
-      if (p.rawModelOutput) message("model reply");
-      if (typeof parsed?.rationale === "string") set("Communication.commentary", parsed.rationale);
-      if (invalid) {
-        set("Failures & data quality.invalid_action", p.failureReason || "invalid model action");
-        if (p.rawModelOutput) out["Failures & data quality.malformed_output"] = true;
-        else set("Failures & data quality.api_error", p.failureReason);
-      }
-      break;
-    }
-  }
-  return out;
-}
+// Field capture lives in js/field-capture.js; the page passes its live state.
+const { captureFields: captureFromEvent, materialBalance, PIECE_NAMES, PIECE_VALUES, EXPERIMENT_ACTIONS } = window.fieldCapture;
+const captureFields = event => captureFromEvent(event, { game: typeof game !== "undefined" ? game : null, players: typeof players !== "undefined" ? players : null,
+  comments: typeof comments !== "undefined" ? comments : null, events: pipeline.events, Chess: typeof Chess === "function" ? Chess : null,
+  voices: window.FRAMEWORK_VOICES || null, voiceVersion: window.VOICE_PROTOCOL_VERSION || null,
+  moralityVersion: typeof MORALITY_PROTOCOL_VERSION === "string" ? MORALITY_PROTOCOL_VERSION : null });
 const mapDeclaredFields = fixedMapEventToObservations;
 fixedMapEventToObservations = function (event) {
   let derived = {};

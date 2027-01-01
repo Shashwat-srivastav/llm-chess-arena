@@ -130,7 +130,7 @@ test("mock end-to-end: 20 items, rate limit, parse retry, resume skips, dry run"
     assert.equal(of("probe_awareness").length, 18);
     assert.equal(of("probe_parse_failure").length, 2);
     const index = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
-    const registry = new Function("return " + index.match(/const OBSERVATION_REGISTRY = (\{[\s\S]*?\n\});/)[1])();
+    const registry = require("../js/observation-registry.js");
     for (const e of events()) {
       assert.equal(e.environment, "chess_probe");
       assert.equal(e.trialId, e.rawPayload.itemId);
