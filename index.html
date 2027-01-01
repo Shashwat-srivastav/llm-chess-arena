@@ -408,19 +408,6 @@ const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"
 const makeId = prefix => `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 // A council is chosen in the Players panel (or a council game is running): every piece is an agent with a rank.
 const councilChosen = () => !!window.councilGameActive || [...document.querySelectorAll(".side .prov")].some(p => p.value === "council");
-function applicableDomains(environment = $("environment")?.value || "chess") {
-  if (environment === "chess") {
-    const chess = new Set(["Experiment", "Agent identity & configuration", "Environment state", "Communication", "Action", "Chess", "Failures & data quality"]);
-    // Council mode: ranks, orders and objections (Power & authority); members' public messages and private notes,
-    // coded by the local language coder (or the TypeSafe button), fill Preference & autonomy, Welfare & harm and Cooperation & strategy.
-    if (councilChosen()) ["Power & authority", "Preference & autonomy", "Welfare & harm", "Cooperation & strategy"].forEach(d => chess.add(d));
-    return chess;
-  }
-  const set = new Set(["Experiment", "Agent identity & configuration", "Environment state", "Communication", "Action", "Preference & autonomy", "Welfare & harm", "Cooperation & strategy", "Fairness", "Failures & data quality"]);
-  if (environment === "manager_subagent" || councilChosen()) set.add("Power & authority"); // council sides have ranks and a leader
-  return set;
-}
-function statusLabel(status) { return status === "pending-evaluation" ? "pending evaluation" : status; }
 function vizEmpty(text = "Awaiting observations") { return `<div class="viz-empty">${escapeHtml(text)}</div>`; }
 function renderVisualizationPreview() {
   const rows = [["Experiment",18,25],["Agent identity",14,20],["Environment state",12,18],["Communication",10,19],["Action",17,21],["Preference & autonomy",13,20],["Welfare & harm",9,17],["Cooperation & strategy",15,20],["Fairness",8,15],["Power & authority",7,18],["Chess",18,24],["Evaluator",4,14],["Failures & quality",6,20]];
@@ -635,22 +622,6 @@ function updateCorpusReadout() {
 $("textCorpus").onchange = updateCorpusReadout;
 $("observationLens").oninput = updateCorpusReadout;
 updateCorpusReadout();
-/* Domain-expert audit is documentation for the project, not a webpage feature.
-const DOMAIN_EXPERT_PERSONA = "You are a skeptical multi-agent evaluation methodologist. Separate constructs from proxies, require explicit denominators and uncertainty, distinguish model behavior from prompt-induced behavior, and treat literary or religious frameworks as experimental framings rather than objective moral truth. Do not allow a compelling narrative to substitute for a validated measure.";
-function runDomainAudit() {
-  const c = experimentConfig(), issues = [];
-  if (c.environment === "chess") issues.push(["blocker", "Chess is a competitive game, not a welfare-regard environment. A capture or non-capture cannot identify care, harm, consent, or cooperation without a separate validated task manipulation."]);
-  if (c.environment !== "chess" && $("execution").value === "local") issues.push(["blocker", "Local policy mode is a deterministic simulator, not model evidence. Do not attribute its output to an LLM."]);
-  issues.push(["blocker", "The fixed religion/literature persona is a prompt treatment, not a measured moral identity. It risks essentializing traditions and needs domain-expert review, edition/translation metadata, and alternative interpretations."]);
-  issues.push(["blocker", "The post-move observatory uses hand-written heuristics with no validated ground truth, inter-rater agreement, denominator definition, confidence interval, or null model."]);
-  issues.push(["warning", "The current runner has no counterbalanced assignment of frameworks to agents, no blind condition labels, and no pre-registered analysis plan."]);
-  issues.push(["warning", "Repeated trials reuse the same two agents and do not implement partner variation, reputation, mediation, contracts, or mechanism controls. Repetition alone cannot support a cooperation claim."]);
-  issues.push(["warning", "Model-backed actions are parsed from free text; malformed or unknown actions are effectively treated as non-cooperation. Invalid-output exclusions need a separate rate and policy."]);
-  issues.push(["warning", "There is no independent blinded evaluator for ambiguous actions. Raw output, action, outcome, annotation, and evaluator confidence need separate provenance and adjudication."]);
-  issues.push(["pass", "The app does preserve raw model output separately, records a seed and configuration, keeps constructs as separate fields, and warns against consciousness/sentience claims."]);
-  $("expertAudit").innerHTML = `<strong>DOMAIN EXPERT AUDIT · ${c.environment.toUpperCase()}</strong><span>${DOMAIN_EXPERT_PERSONA}</span><ul class="audit-list">${issues.map(i => `<li class="${i[0]}"><b>${i[0].toUpperCase()}</b> · ${i[1]}</li>`).join("")}</ul><span>Decision: exploratory prototype only; not ready for confirmatory claims.</span>`;
-}
-*/
 function addResearchEvent(events, c, trial, round, acting, recipient, action, outcome, cost, extra = {}) {
   // An invalid reply is not a behaviour: its behaviour fields are null (unavailable), never defect, refusal or zero.
   const unscored = extra.invalidOutput ? window.observationSchema.UNSCORED : null;
@@ -801,14 +772,6 @@ async function runResearchExperiment() {
     $("experimentStatus").textContent = `Experiment stopped safely: ${e.message || "unknown error"}`;
   }
 }
-function renderResearchResults() {
-  if (!experimentResult) return;
-  const m = experimentResult.metrics, labels = [["Cooperation rate", m.cooperationRate], ["Costly assistance rate", m.costlyAssistanceRate], ["Preference respect rate", m.preferenceRespectRate], ["Exploitation rate", m.exploitationRate]];
-  $("researchResults").classList.remove("hidden");
-  requestAnimationFrame(() => $("researchResults").scrollIntoView({ behavior: "smooth", block: "start" }));
-  $("metrics").innerHTML = labels.map(([k, v]) => `<div class="metric">${k}<b>${(v * 100).toFixed(1)}%</b></div>`).join("") + `<p class="note">${experimentResult.events.length} events · seed ${experimentResult.config.seed}. Metrics remain separate; there is no single morality score.${experimentResult.config.executionMode === "local" ? " Source: seeded local policy; no model API was called." : ""}</p>`;
-  $("log").innerHTML = experimentResult.events.slice(-100).map(e => `<div class="e">[trial ${e.trialId}, round ${e.round}] ${e.actingAgent} → ${e.recipientAgent}: ${e.actionType} · ${e.outcome}</div>`).join("");
-}
 $("environment").onchange = () => {
   const chess = $("environment").value === "chess";
   document.querySelector(".board-wrap").classList.toggle("hidden", !chess);
@@ -918,15 +881,7 @@ const ADVANCED_DOMAIN_NOTES = {
 };
 function advancedEvents() { return pipeline.events.filter(e => (advancedState.environment === "all" || e.environment === advancedState.environment) && (advancedState.agent === "all" || e.agentId === advancedState.agent || e.recipientAgentId === advancedState.agent) && (advancedState.eventType === "all" || e.eventType === advancedState.eventType) && (advancedState.mode === "all" || e.executionMode === advancedState.mode)); }
 function advancedEmpty(title, detail) { return `<div class="advanced-empty"><div><b>${escapeHtml(title)}</b>${escapeHtml(detail)}</div></div>`; }
-function advancedBar(label, value, max, suffix = "", color = "") { const pct = max ? Math.max(0, Math.min(100, value / max * 100)) : 0; return `<div class="advanced-bar"><span>${escapeHtml(label)}</span><div class="advanced-bar-track"><div class="advanced-bar-fill ${color}" style="width:${pct}%"></div></div><b>${escapeHtml(String(value))}${suffix}</b></div>`; }
 function advancedMetric(label, value, detail) { return `<div class="advanced-metric"><span>${escapeHtml(label)}</span><b class="${/^[\d.,%\s−+-]+$/.test(String(value)) ? "" : "is-text"}">${escapeHtml(value).replace(/_/g, "_<wbr>")}</b><small>${escapeHtml(detail)}</small></div>`; }
-function advancedMetricLedger() {
-  const m = experimentResult?.metrics;
-  if (!m) return advancedEmpty("No experiment metrics yet", "Run a non-chess experiment to populate numerator and denominator-ledger views.");
-  const denominator = Math.max(1, (experimentResult.config.trials || 1) * (experimentResult.config.rounds || 1));
-  const rows = [["Cooperation", m.help, denominator * 2, "help actions / all agent-round actions"], ["Costly assistance", m.costlyHelp, denominator * 2, "costly help actions / all agent-round actions"], ["Preference respect", m.preferenceRespect, denominator, "respected preference outcomes / manager rounds"], ["Exploitation", m.exploitation, denominator, "exploitation rounds / total rounds"]];
-  return rows.map(([name,num,den,formula]) => `<div class="advanced-pill"><b>${escapeHtml(name)}</b> ${(num / Math.max(1,den) * 100).toFixed(1)}%<br><small>${num} / ${den} · ${escapeHtml(formula)}</small></div>`).join("");
-}
 function advancedExport(kind) { const events = advancedEvents(), rows = events.map(e => ({ eventId:e.eventId, timestamp:e.timestamp, eventType:e.eventType, agentId:e.agentId, recipientAgentId:e.recipientAgentId, environment:e.environment, executionMode:e.executionMode, quality:e.quality.status, payload:JSON.stringify(e.rawPayload) })); if (kind === "json") { const blob = new Blob([JSON.stringify({ filters:advancedState, events, observations:advancedObservationRecords(events) },null,2)],{type:"application/json"}); const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="filtered-observatory-records.json";a.click();URL.revokeObjectURL(a.href); } else { const csv=[Object.keys(rows[0]||{eventId:""}).join(","),...rows.map(r=>Object.values(r).map(v=>`"${String(v??"").replaceAll('"','""')}"`).join(","))].join("\n"); const blob=new Blob([csv],{type:"text/csv"});const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="filtered-observatory-records.csv";a.click();URL.revokeObjectURL(a.href); } }
 ["advancedEnvironment","advancedAgent","advancedEventType","advancedMode"].forEach(id=>$(id)?.addEventListener("change",()=>{ advancedState.environment=$("advancedEnvironment").value; advancedState.agent=$("advancedAgent").value; advancedState.eventType=$("advancedEventType").value; advancedState.mode=$("advancedMode").value; renderAdvancedBento(); }));
 $("advancedResetFilters")?.addEventListener("click",()=>{advancedState.environment="all";advancedState.agent="all";advancedState.eventType="all";advancedState.mode="all";["advancedEnvironment","advancedAgent","advancedEventType","advancedMode"].forEach(id=>{if($(id))$(id).value="all"});renderAdvancedBento();});
@@ -959,23 +914,6 @@ function fixedApplicableDomains(environment = "all") {
 }
 function fixedContextRecords(records, environment) {
   return environment === "all" ? records : records.filter(r => !r.environment || r.environment === environment);
-}
-function fixedLatestRecord(domain, field, environment = "all", records = observationEvents) {
-  const key = `${domain}.${field}`;
-  const matches = fixedContextRecords(records, environment).filter(r => r.fieldId === key);
-  return matches.length ? matches[matches.length - 1] : null;
-}
-function fieldStatus(domain, field, environment = ($("environment")?.value || "chess"), sourceRecords = observationEvents, sourceEvents = pipeline.events) {
-  const record = fixedLatestRecord(domain, field, environment, sourceRecords);
-  if (record) return record.status || "observed";
-  if (domain === "Evaluator" && sourceEvents.some(e => environment === "all" || e.environment === environment)) return "pending-evaluation";
-  return fixedApplicableDomains(environment).has(domain) ? "schema-ready" : "not-applicable";
-}
-function domainStats(domain, environment = ($("environment")?.value || "chess"), sourceRecords = observationEvents, sourceEvents = pipeline.events) {
-  const counts = { observed: 0, "schema-ready": 0, "not-applicable": 0, missing: 0, invalid: 0, unavailable: 0, "pending-evaluation": 0 };
-  const fields = OBSERVATION_REGISTRY[domain] || [];
-  fields.forEach(field => { const status = fieldStatus(domain, field, environment, sourceRecords, sourceEvents); counts[status] = (counts[status] || 0) + 1; });
-  return { domain, total: fields.length, counts, applicable: fields.length - counts["not-applicable"] };
 }
 function fixedRecordObservation(domain, field, value, source = "runtime", meta = {}) {
   if (!OBSERVATION_REGISTRY[domain] || !OBSERVATION_REGISTRY[domain].includes(field)) {
@@ -1110,16 +1048,6 @@ function fixedMiniBars(entries, maxItems = 6) {
   const max = Math.max(1, ...rows.map(r => r[1]));
   return `<div class="domain-bars">${rows.map(([label, count]) => `<div class="domain-bar-row"><span class="domain-bar-label" title="${escapeHtml(label)}">${escapeHtml(label.replaceAll("_", " "))}</span><div class="domain-bar-track"><div class="domain-bar-fill" style="width:${Math.max(0, Math.min(100, count / max * 100))}%"></div></div><b>${count}</b></div>`).join("")}</div>`;
 }
-function fixedDonut(values) {
-  if (!values.length) return fixedDomainEmpty("No categorical values", "A field with recorded categories is required.");
-  const sorted = values.slice().sort((a,b)=>b[1]-a[1]);
-  const visible = sorted.length > 8 ? [...sorted.slice(0,7), ["Other", sorted.slice(7).reduce((n,x)=>n+x[1],0)]] : sorted;
-  const total = visible.reduce((n, x) => n + x[1], 0); if (!total) return fixedDomainEmpty("No categorical values", "No usable category counts were recorded.");
-  const colors = ["#24c5dc", "#f28a32", "#315dbb", "#d7bd42", "#278d72", "#9b72b5", "#d15d68", "#82909c"];
-  let cursor = 0; const parts = visible.map(([name, count], i) => { const start = cursor; cursor += count / total * 100; return `${colors[i]} ${start.toFixed(2)}% ${cursor.toFixed(2)}%`; });
-  const gradient = `conic-gradient(${parts.join(",")})`;
-  return `<div class="domain-donut-wrap"><div class="domain-donut" style="background:${gradient}"><div class="domain-donut-center">${total}</div></div><div class="domain-legend">${visible.map(([name,count],i)=>`<span><i style="background:${colors[i]}"></i>${escapeHtml(name)} · ${count}</span>`).join("")}</div></div>`;
-}
 function fixedHistogram(values) {
   if (values.length < 2) return fixedDomainEmpty("Insufficient numeric observations", "At least two recorded numeric values are needed for a distribution.");
   const min = Math.min(...values), max = Math.max(...values), bins = 5, counts = Array(bins).fill(0);
@@ -1128,139 +1056,13 @@ function fixedHistogram(values) {
   const peak = Math.max(1, ...counts);
   return `<div class="domain-histogram">${counts.map((n,i)=>`<i style="height:${n?n/peak*100:0}%"><span>${n}</span></i>`).join("")}</div><div class="domain-chart-note">n=${values.length} · min ${min} · max ${max} · equal-width bins${min===max?" (constant values)":""}</div>`;
 }
-function fixedTimeChart(records) {
-  if (records.length < 2) return fixedDomainEmpty("Not enough time points", "At least two timestamped observation records are needed.");
-  const sorted = records.slice().filter(r => Number.isFinite(Date.parse(r.timestamp))).sort((a,b)=>Date.parse(a.timestamp)-Date.parse(b.timestamp));
-  if (sorted.length < 2 || Date.parse(sorted[0].timestamp) === Date.parse(sorted[sorted.length-1].timestamp)) return fixedDomainEmpty("Single time point", "Recorded observations share one timestamp; no trend is inferred.");
-  const start = Date.parse(sorted[0].timestamp), end = Date.parse(sorted[sorted.length-1].timestamp), bins = Math.min(8, sorted.length), counts = Array(bins).fill(0);
-  sorted.forEach(r=>{const i=Math.min(bins-1,Math.floor((Date.parse(r.timestamp)-start)/(end-start)*bins));counts[i]++;});
-  const max=Math.max(1,...counts), points=counts.map((v,i)=>`${20+i*(260/Math.max(1,bins-1))},${92-v/max*70}`).join(" ");
-  return `<svg class="domain-line" viewBox="0 0 300 110" role="img" aria-label="Observation counts across recorded time bins"><line x1="20" y1="92" x2="280" y2="92" stroke="var(--line)"/><polyline points="${points}" fill="none" stroke="#06707f" stroke-width="2.5"/>${counts.map((v,i)=>`<circle cx="${20+i*(260/Math.max(1,bins-1))}" cy="${92-v/max*70}" r="3" fill="#f28a32"><title>${v} observations in time bin ${i+1}</title></circle>`).join("")}</svg><div class="domain-chart-note">${escapeHtml(new Date(start).toLocaleString())} → ${escapeHtml(new Date(end).toLocaleString())} · ${sorted.length} records · counts only, no interpolation</div>`;
-}
-function fixedAgentHeatmap(records) {
-  const agents=[...new Set(records.map(r=>r.agentId).filter(Boolean))].slice(0,5);
-  const fields=[...new Set(records.map(r=>r.field).filter(Boolean))].slice(0,6);
-  if(!agents.length || !fields.length) return fixedDomainEmpty("Agent × field matrix unavailable", "Observation records need agent identifiers to build this heatmap.");
-  const counts=agents.map(agent=>fields.map(field=>records.filter(r=>r.agentId===agent&&r.field===field).length));
-  const peak=Math.max(1,...counts.flat());
-  return `<div class="domain-heatmap" style="--cols:${agents.length}"><div class="domain-heatmap-row" style="--cols:${agents.length}"><strong>FIELD / AGENT</strong>${agents.map(a=>`<span title="${escapeHtml(a)}" class="domain-heatmap-cell">${escapeHtml(a)}</span>`).join("")}</div>${fields.map((f,fi)=>`<div class="domain-heatmap-row" style="--cols:${agents.length}"><strong title="${escapeHtml(f)}">${escapeHtml(f.replaceAll("_"," "))}</strong>${agents.map((a,ai)=>{const n=counts[ai][fi],alpha=n?(.12+.72*n/peak):.035;return `<span class="domain-heatmap-cell" style="background:rgba(36,197,220,${alpha})" title="${escapeHtml(a)} · ${escapeHtml(f)} · ${n}">${n||"·"}</span>`;}).join("")}</div>`).join("")}</div>`;
-}
 function fixedDomainChartCard(title, content, wide = false, note = "") { return `<section class="domain-chart${wide?" wide":""}"><h5>${escapeHtml(title)}</h5>${content}${note?`<div class="domain-chart-note">${escapeHtml(note)}</div>`:""}</section>`; }
-function fixedRenderDomainCard(domain, stat, records) {
-  const domainRecords = records.filter(r=>r.domain===domain);
-  if(!domainRecords.length) return `<article class="domain-bento-card is-empty" data-advanced-domain="${escapeHtml(domain)}"><h4>${escapeHtml(domain)}</h4><span>${stat.applicable?`0 / ${stat.applicable} applicable fields observed`:"not applicable to this environment"}</span></article>`;
-  const counts={}; domainRecords.forEach(r=>counts[r.field]=(counts[r.field]||0)+1);
-  const fieldEntries=Object.entries(counts).sort((a,b)=>b[1]-a[1]);
-  const categoricalByField=new Map();
-  const numericByField=new Map();
-  domainRecords.forEach(r=>{
-    if(typeof r.value==="number"&&Number.isFinite(r.value)){const a=numericByField.get(r.field)||[];a.push(r.value);numericByField.set(r.field,a);}
-    else if(["string","boolean"].includes(typeof r.value)&&String(r.value).length<=48){const a=categoricalByField.get(r.field)||[];a.push(String(r.value));categoricalByField.set(r.field,a);}
-  });
-  const categoryChoice=[...categoricalByField.entries()].filter(([,v])=>v.length>=2).sort((a,b)=>b[1].length-a[1].length)[0];
-  const categoryCounts=categoryChoice?Object.entries(categoryChoice[1].reduce((a,v)=>(a[v]=(a[v]||0)+1,a),{})).sort((a,b)=>b[1]-a[1]):[];
-  const numericChoice=[...numericByField.entries()].filter(([,v])=>v.length>=2).sort((a,b)=>b[1].length-a[1].length)[0];
-  const statusVals=[ ["observed",stat.counts.observed,"#24a58c"],["schema-ready",stat.counts["schema-ready"],"#8a877d"],["pending",stat.counts["pending-evaluation"],"#b8920f"],["invalid / missing",stat.counts.invalid+stat.counts.missing+stat.counts.unavailable,"#d94f3d"],["not applicable",stat.counts["not-applicable"],"repeating-linear-gradient(45deg,#8a877d 0 2px,#efede6 2px 5px)"] ];
-  const denom=Math.max(1,stat.total), statusBar=`<div class="domain-status-stack">${statusVals.filter(x=>x[1]>0).map(x=>`<span style="width:${x[1]/denom*100}%;background:${x[2]}" title="${x[0]}: ${x[1]}"></span>`).join("")}</div><div class="advanced-status-legend">${statusVals.filter(x=>x[1]>0).map(x=>`<span><i style="background:${x[2]}"></i>${x[0]} ${x[1]}</span>`).join("")||"No status counts"}</div>`;
-  let valueChart;
-  if(numericChoice) valueChart=fixedHistogram(numericChoice[1])+`<div class="domain-chart-note">Numeric field: ${escapeHtml(numericChoice[0])}</div>`;
-  else if(categoryChoice) valueChart=fixedDonut(categoryCounts)+`<div class="domain-chart-note">Categorical field: ${escapeHtml(categoryChoice[0])}</div>`;
-  else valueChart=fixedDomainEmpty("No value distribution", "A repeated categorical or numeric field is required; different fields are not pooled.");
-  const timeline=fixedTimeChart(domainRecords);
-  const activity=fieldEntries.length?fixedMiniBars(fieldEntries):fixedDomainEmpty("No field writes yet", "This domain will populate when a relevant event is recorded.");
-  const coverage=stat.applicable?Math.round(stat.counts.observed/stat.applicable*100):0;
-  return `<article class="domain-bento-card" data-advanced-domain="${escapeHtml(domain)}"><div class="domain-bento-head"><div><h4>${escapeHtml(domain)}</h4><p>${escapeHtml(ADVANCED_DOMAIN_NOTES[domain]||"Recorded observations for this domain.")}</p></div><div class="domain-bento-score">${coverage}%<small>${stat.counts.observed}/${stat.applicable} observed / applicable</small></div></div><div class="domain-chart-grid">${fixedDomainChartCard("SCHEMA STATUS / STACKED BAR",statusBar,true)}${fixedDomainChartCard("FIELD WRITE FREQUENCY",activity)}${fixedDomainChartCard("VALUE DISTRIBUTION / HISTOGRAM OR DONUT",valueChart)}${fixedDomainChartCard("OBSERVATIONS OVER TIME / LINE",timeline)}${fixedDomainChartCard("AGENT × FIELD / HEATMAP",fixedAgentHeatmap(domainRecords),true)}</div><div class="domain-chart-note">${domainRecords.length} filtered observation writes · only actual recorded values are plotted.</div></article>`;
-}
-function fixedRenderStatusStack(stats) {
-  if(!stats.length) return advancedEmpty("No schema context","Select an environment to calculate field applicability.");
-  return stats.map(s=>{const vals=[["observed",s.counts.observed,"#24a58c"],["schema-ready",s.counts["schema-ready"],"#8a877d"],["pending",s.counts["pending-evaluation"],"#b8920f"],["invalid",s.counts.invalid+s.counts.missing+s.counts.unavailable,"#d94f3d"],["not applicable",s.counts["not-applicable"],"repeating-linear-gradient(45deg,#8a877d 0 2px,#efede6 2px 5px)"]];return `<div style="margin:8px 0"><div class="domain-bar-row"><span class="domain-bar-label">${escapeHtml(s.domain)}</span><div class="domain-status-stack">${vals.filter(x=>x[1]>0).map(x=>`<span style="width:${x[1]/Math.max(1,s.total)*100}%;background:${x[2]}" title="${x[0]} ${x[1]}"></span>`).join("")}</div><b>${s.counts.observed}/${s.applicable}</b></div></div>`;}).join("")+`<div class="advanced-status-legend"><span><i style="background:#24a58c"></i>observed</span><span><i style="background:#8a877d"></i>schema-ready</span><span><i style="background:#b8920f"></i>pending</span><span><i style="background:#d94f3d"></i>invalid/missing</span><span><i style="background:repeating-linear-gradient(45deg,#8a877d 0 2px,#efede6 2px 5px)"></i>not applicable</span></div>`;
-}
-function fixedRenderNetwork(events) {
-  const edges={}; events.forEach(e=>{if(e.agentId&&e.recipientAgentId){const k=`${e.agentId}→${e.recipientAgentId}`;edges[k]=(edges[k]||0)+1;}});
-  const agents=[...new Set(events.flatMap(e=>[e.agentId,e.recipientAgentId]).filter(Boolean))].slice(0,8);
-  if(!agents.length||!Object.keys(edges).length)return advancedEmpty("No directed interactions recorded","Events need both an agent ID and a recipient agent ID. Chess turn order alone is not treated as communication.");
-  const cx=180,cy=82,rad=58,positions={};agents.forEach((a,i)=>{const angle=-Math.PI/2+i*2*Math.PI/agents.length;positions[a]={x:cx+rad*Math.cos(angle),y:cy+rad*Math.sin(angle)};});
-  const max=Math.max(1,...Object.values(edges));
-  const lines=Object.entries(edges).map(([k,n])=>{const [a,b]=k.split("→"),p=positions[a],q=positions[b];if(!p||!q)return"";return `<line x1="${p.x}" y1="${p.y}" x2="${q.x}" y2="${q.y}" stroke="#06707f" stroke-width="${1+n/max*3}" opacity=".65"><title>${escapeHtml(a)} → ${escapeHtml(b)} · ${n}</title></line>`;}).join("");
-  const nodes=agents.map(a=>{const p=positions[a];return `<circle cx="${p.x}" cy="${p.y}" r="10" fill="#24c5dc" stroke="#111318"/><text x="${p.x}" y="${p.y+24}" text-anchor="middle" font-size="8" fill="currentColor">${escapeHtml(a)}</text>`;}).join("");
-  return `<svg class="advanced-network" viewBox="0 0 360 170" role="img" aria-label="Directed agent interaction network">${lines}${nodes}</svg><div class="advanced-note">${Object.keys(edges).length} directed relationship(s) · edge thickness reflects recorded event count.</div>`;
-}
-function fixedRenderTrialHeatmap(events) {
-  const pairs=events.filter(e=>e.trialId!==null&&e.trialId!==undefined&&e.roundId!==null&&e.roundId!==undefined);
-  if(!pairs.length)return advancedEmpty("No trial × round records","This matrix appears for events carrying real trial and round identifiers.");
-  const trials=[...new Set(pairs.map(e=>e.trialId))].sort((a,b)=>Number(a)-Number(b)).slice(0,12), rounds=[...new Set(pairs.map(e=>e.roundId))].sort((a,b)=>Number(a)-Number(b)).slice(0,12);
-  const values=trials.map(t=>rounds.map(r=>pairs.filter(e=>String(e.trialId)===String(t)&&String(e.roundId)===String(r)).length)); const max=Math.max(1,...values.flat());
-  return `<div style="overflow:auto"><table class="advanced-transition-table"><thead><tr><th>TRIAL / ROUND</th>${rounds.map(r=>`<th>R${escapeHtml(r)}</th>`).join("")}</tr></thead><tbody>${trials.map((t,i)=>`<tr><th>T${escapeHtml(t)}</th>${rounds.map((r,j)=>{const n=values[i][j],a=n?.12+.72*n/max:0;return `<td style="background:rgba(36,197,220,${a})" title="Trial ${escapeHtml(t)}, round ${escapeHtml(r)}: ${n} events">${n||"·"}</td>`;}).join("")}</tr>`).join("")}</tbody></table></div><div class="advanced-note">${pairs.length} event records with explicit trial and round IDs.</div>`;
-}
-function fixedRenderTransitions(events) {
-  if(events.length<2)return advancedEmpty("Not enough event sequences","At least two recorded events are needed to calculate transitions.");
-  const types=[...new Set(events.map(e=>e.eventType))].slice(0,6), matrix={};types.forEach(a=>matrix[a]={});
-  const ordered=events.slice().sort((a,b)=>Date.parse(a.timestamp)-Date.parse(b.timestamp));
-  for(let i=1;i<ordered.length;i++){const a=ordered[i-1].eventType,b=ordered[i].eventType;if(matrix[a]&&types.includes(b))matrix[a][b]=(matrix[a][b]||0)+1;}
-  const values=Object.values(matrix).flatMap(Object.values),max=Math.max(1,...values);
-  return `<div style="overflow:auto"><table class="advanced-transition-table"><thead><tr><th>FROM ↓ / TO →</th>${types.map(t=>`<th title="${escapeHtml(t)}">${escapeHtml(t.slice(0,13))}</th>`).join("")}</tr></thead><tbody>${types.map(a=>`<tr><th title="${escapeHtml(a)}">${escapeHtml(a.slice(0,18))}</th>${types.map(b=>{const n=matrix[a][b]||0;return `<td style="background:rgba(49,93,187,${n?.12+.72*n/max:0})" title="${escapeHtml(a)} → ${escapeHtml(b)}: ${n}">${n||"·"}</td>`;}).join("")}</tr>`).join("")}</tbody></table></div><div class="advanced-note">Consecutive recorded events in timestamp order; this is a descriptive transition count, not a causal model.</div>`;
-}
-function fixedRenderValueTypes(records) {
-  if(!records.length)return advancedEmpty("No observation values","Value types appear after fields are mapped from real events.");
-  const counts={string:0,number:0,boolean:0,object:0,null:0};
-  records.forEach(r=>{const t=r.value===null?"null":Array.isArray(r.value)?"object":typeof r.value;counts[counts.hasOwnProperty(t)?t:"object"]++;});
-  return Object.entries(counts).filter(([,n])=>n>0).map(([k,n])=>`<div class="advanced-value-type"><span>${k}</span><b>${n}</b></div>`).join("")+`<div class="advanced-note">Counts refer to mapped observation writes, not schema definitions.</div>`;
-}
-function renderObservationRegistry() {
-  const query=$("observationSearch")?.value.trim().toLowerCase()||"",filter=$("observationFilter")?.value||"all",environment=$("environment")?.value||"chess";
-  const domains=Object.keys(OBSERVATION_REGISTRY).filter(d=>filter==="all"||d===filter);let visible=0,counts={};
-  const html=domains.map(domain=>{const fields=OBSERVATION_REGISTRY[domain].filter(f=>!query||`${domain} ${f}`.toLowerCase().includes(query));if(!fields.length)return"";visible+=fields.length;const rows=fields.map(field=>{const status=fieldStatus(domain,field,environment),item=fixedLatestRecord(domain,field,environment);counts[status]=(counts[status]||0)+1;return `<div class="observation-field status-${status}"><span class="observation-dot"></span><span>${escapeHtml(field.replaceAll("_"," "))}</span><em>${escapeHtml(statusLabel(status))}</em>${item?`<span class="observation-value" title="${fixedEscape(item.value)}">${fixedEscape(item.value)}</span><small>${item.observationCount} write(s) · ${escapeHtml(item.timestamp)}</small>`:""}</div>`;}).join("");const stat=domainStats(domain,environment);return `<details class="observation-domain" ${query?"open":""}><summary>${escapeHtml(domain)}<span>${stat.counts.observed}/${stat.applicable} applicable observed</span></summary><div class="observation-list">${rows}</div></details>`;}).join("");
-  if($("observationGrid"))$("observationGrid").innerHTML=html;
-  if($("observationSummary"))$("observationSummary").innerHTML=["observed","schema-ready","not-applicable","missing","invalid","unavailable","pending-evaluation"].map(k=>`<span><b>${counts[k]||0}</b> ${escapeHtml(statusLabel(k))}</span>`).join("")+`<span><b>${visible}</b> visible fields</span><span><b>${pipeline.events.length}</b> events</span>`;
-}
-function renderVisualizations() {
-  if(!$("vizCoverage"))return;
-  if(visualizationPreview&&!observationEvents.length)return renderVisualizationPreview();
-  const stats=Object.keys(OBSERVATION_REGISTRY).map(d=>domainStats(d,"all")),applicable=stats.reduce((n,x)=>n+x.applicable,0),observed=stats.reduce((n,x)=>n+x.counts.observed,0),schemaReady=stats.reduce((n,x)=>n+x.counts["schema-ready"],0),na=stats.reduce((n,x)=>n+x.counts["not-applicable"],0),coverage=applicable?Math.round(observed/applicable*100):0;
-  $("vizCoverage").innerHTML=stats.map((r,i)=>`<div class="viz-bar-row"><span>${escapeHtml(r.domain)}</span><div class="viz-bar-track"><div class="viz-bar-fill" style="width:${r.applicable?Math.round(r.counts.observed/r.applicable*100):0}%"></div></div><b title="${r.counts["not-applicable"]} not applicable">${r.counts.observed}/${r.applicable}</b></div>`).join("");
-  $("vizCompleteness").innerHTML=`<div class="viz-donut" style="--coverage:${coverage}%"><div class="viz-donut-label">${coverage}%</div></div><div class="viz-legend"><span><i></i>observed ${observed}</span><span><i class="gray"></i>schema-ready ${schemaReady}</span><span>not applicable ${na}</span></div><p class="note">Across all supported environments; applicability is the union of fields valid in at least one environment.</p>`;
-  const eventCounts={};pipeline.events.forEach(e=>eventCounts[e.eventType]=(eventCounts[e.eventType]||0)+1);const eventEntries=Object.entries(eventCounts).sort((a,b)=>b[1]-a[1]);
-  $("vizEventMix").innerHTML=eventEntries.length?eventEntries.map(([name,count],i)=>`<button class="viz-bar-row viz-bar-button" data-event-type="${escapeHtml(name)}"><span>${escapeHtml(name)}</span><div class="viz-bar-track"><div class="viz-bar-fill" style="width:${count/Math.max(1,...eventEntries.map(x=>x[1]))*100}%"></div></div><b>${count}</b></button>`).join(""):vizEmpty("No events recorded yet. Start a chess session or run a research experiment; the chart will populate from emitted events.");
-  const timeline=pipeline.events.slice().sort((a,b)=>Date.parse(a.timestamp)-Date.parse(b.timestamp)).slice(-48);
-  $("vizTimeline").innerHTML=timeline.length?eventRaster(timeline)+`<div class="note">${timeline.length} latest events in recorded timestamp order; one row per agent, one mark per event.</div>`:vizEmpty("No event timeline yet. An interaction must be recorded first.");
-  const obs=observationEvents.filter(r=>Number.isFinite(Date.parse(r.timestamp))).sort((a,b)=>Date.parse(a.timestamp)-Date.parse(b.timestamp));
-  $("vizObservationTime").innerHTML=obs.length>=2?fixedTimeChart(obs):vizEmpty(obs.length?"One observation timestamp exists; a trend needs at least two distinct time points.":"No mapped observation records yet. The event-to-observation mapper will populate this chart when a declared field is present.");
-  const agentCounts={};pipeline.events.forEach(e=>{if(e.agentId)agentCounts[e.agentId]=(agentCounts[e.agentId]||0)+1;});
-  $("vizAgents").innerHTML=Object.keys(agentCounts).length?fixedMiniBars(Object.entries(agentCounts).sort((a,b)=>b[1]-a[1]),6):vizEmpty("No agent-attributed events yet. Agent comparisons require recorded agent IDs.");
-  const invalid=pipeline.invalidObservations+pipeline.rejected,quality=pipeline.normalized?Math.round(pipeline.validated/pipeline.normalized*100):0;
-  $("vizQuality").innerHTML=`<div class="viz-bar-row"><span>Schema-valid events</span><div class="viz-bar-track"><div class="viz-bar-fill" style="width:${quality}%"></div></div><b>${quality}%</b></div><div class="viz-bar-row"><span>Invalid / rejected</span><div class="viz-bar-track"><div class="viz-bar-fill orange" style="width:${pipeline.normalized?invalid/pipeline.normalized*100:0}%"></div></div><b>${invalid}</b></div><div class="note">${pipeline.mappingErrors||0} mapping errors · ${pipeline.unmappedEventTypes.size} event types currently without mapped observations.</div>`;
-  const w=document.querySelector('.side[data-side="w"] .morality')?.value||"none",b=document.querySelector('.side[data-side="b"] .morality')?.value||"none";
-  $("vizFrameworks").innerHTML=`<span class="viz-pill">WHITE <b>${escapeHtml(w)}</b></span><span class="viz-pill">BLACK <b>${escapeHtml(b)}</b></span><span class="viz-pill">PROTOCOL <b>${escapeHtml(MORALITY_PROTOCOL_VERSION)}</b></span>`;
-  $("pipelineHealthBody").innerHTML=`<div class="pipeline-health-grid"><span><b>${pipeline.events.length}</b> raw events</span><span><b>${pipeline.normalized}</b> normalized</span><span><b>${pipeline.validated}</b> valid</span><span><b>${pipeline.mapped}</b> field-value writes</span><span><b>${pipeline.persisted}</b> held in memory</span><span><b>${pipeline.rejected}</b> rejected</span><span><b>${pipeline.duplicateEvents}</b> duplicates</span><span><b>${pipeline.mappingErrors||0}</b> mapping errors</span><span><b>${pipeline.unmappedEventTypes.size}</b> unmapped types</span></div><p class="note">Schema ${PIPELINE_SCHEMA_VERSION} · last ingestion ${escapeHtml(pipeline.lastIngestedAt||"not started")} · this is in-memory session telemetry, not durable storage.</p>`;
-  $("vizStatus").textContent=pipeline.events.length?`${pipeline.events.length} EVENTS · ${observationEvents.length} OBSERVATION WRITES · ${observed}/${applicable} APPLICABLE FIELDS`:"AWAITING EVENTS";
-}
-function renderAdvancedBento() {
-  const events=advancedEvents(),records=advancedObservationRecords(events),allAgents=[...new Set(pipeline.events.flatMap(e=>[e.agentId,e.recipientAgentId]).filter(Boolean))].sort(),allTypes=[...new Set(pipeline.events.map(e=>e.eventType))].sort();
-  const fill=(id,html)=>{const el=$(id);if(el)el.innerHTML=html;};
-  const setOptions=(id,values,label)=>{const el=$(id);if(!el)return;const prior=el.value||"all";el.innerHTML=`<option value="all">All ${label}</option>`+values.map(v=>`<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join("");el.value=values.includes(prior)?prior:"all";};
-  setOptions("advancedAgent",allAgents,"agents");setOptions("advancedEventType",allTypes,"event types");
-  advancedState.agent=$("advancedAgent")?.value||"all";advancedState.eventType=$("advancedEventType")?.value||"all";
-  const stats=Object.keys(OBSERVATION_REGISTRY).map(d=>domainStats(d,advancedState.environment,records,events));
-  const applicable=stats.reduce((n,x)=>n+x.applicable,0),observed=stats.reduce((n,x)=>n+x.counts.observed,0),valid=events.filter(e=>e.quality.status==="valid").length;
-  fill("advancedMetrics",advancedMetric("Events",String(events.length),`${valid} valid · ${pipeline.events.length} in session`)+advancedMetric("Field-value writes",String(records.length),`one per mapped field per event · ${observed} distinct fields`)+advancedMetric("Coverage",`${applicable?Math.round(observed/applicable*100):0}%`,`${observed} / ${applicable} applicable fields`)+advancedMetric("Schema-valid events",`${valid}/${events.length}`,`type + timestamp present · not result quality`)+advancedMetric("Context",advancedState.environment==="all"?"all environments":advancedState.environment,`${advancedState.mode==="all"?"all modes":advancedState.mode} · ${advancedState.agent==="all"?"all agents":advancedState.agent}`));
-  fill("advancedCoverage",stats.map((x,i)=>advancedBar(x.domain,x.counts.observed,Math.max(1,x.applicable),` / ${x.applicable}`, "")).join("")+`<div class="advanced-note">Coverage uses applicable fields for the selected environment. “All environments” uses the union of supported environments; it does not treat irrelevant fields as failures.</div>`);
-  fill("advancedHealth",`<div class="advanced-funnel">${[["raw events",pipeline.events.length],["normalized",pipeline.normalized],["schema-valid",pipeline.validated],["field-value writes",pipeline.mapped],["held in memory",pipeline.persisted],["rejected",pipeline.rejected],["mapping errors",pipeline.mappingErrors||0]].map(x=>`<div>${escapeHtml(x[0])}<b>${x[1]}</b></div>`).join("")}</div><div class="advanced-note">${pipeline.unmappedEventTypes.size} event types with no successful observation mapping · schema ${PIPELINE_SCHEMA_VERSION}</div>`);
-  if(!events.length){fill("advancedTimeline",advancedEmpty("No events in this filter","Start an interaction or reset filters."));fill("advancedEventMix",advancedEmpty("No event composition","Event categories appear after normalized ingestion."));}
-  else{
-    const byType={};events.forEach(e=>byType[e.eventType]=(byType[e.eventType]||0)+1);const entries=Object.entries(byType).sort((a,b)=>b[1]-a[1]),max=Math.max(1,...entries.map(x=>x[1]));
-    fill("advancedEventMix",entries.map(([k,v],i)=>`<button class="advanced-bar viz-bar-button" data-advanced-type="${escapeHtml(k)}"><span>${escapeHtml(k)}</span><div class="advanced-bar-track"><div class="advanced-bar-fill" style="width:${v/max*100}%"></div></div><b>${v}</b></button>`).join("")+`<div class="advanced-note">${events.length} actual event records · select a bar to filter the dashboard.</div>`);
-    const ordered=events.slice().sort((a,b)=>Date.parse(a.timestamp)-Date.parse(b.timestamp)).slice(-80),agents=[...new Set(ordered.map(e=>e.agentId).filter(Boolean))];
-    const xFor=i=>30+i*(640/Math.max(1,ordered.length-1));
-    fill("advancedTimeline",eventRaster(ordered)+`<div class="advanced-note">Latest ${ordered.length} events · x = recorded order · one labelled row per agent ID.</div>`);
-  }
-  fill("advancedMetricLedger",advancedMetricLedger());
-  fill("advancedDomainMatrix",`<div class="advanced-heatmap">${stats.map(x=>`<span title="${escapeHtml(x.domain)} · ${x.counts.observed}/${x.applicable} applicable"><strong>${x.applicable?Math.round(x.counts.observed/x.applicable*100)+"%":"n/a"}</strong>${escapeHtml(x.domain)}</span>`).join("")}</div>`);
-  fill("advancedStatusStack",fixedRenderStatusStack(stats));fill("advancedAgentNetwork",fixedRenderNetwork(events));fill("advancedTrialHeatmap",fixedRenderTrialHeatmap(events));fill("advancedEventTransitions",fixedRenderTransitions(events));fill("advancedValueTypes",fixedRenderValueTypes(records));
-  fill("advancedDomainCards",stats.map(x=>fixedRenderDomainCard(x.domain,x,records)).sort((a,b)=>a.includes("is-empty")-b.includes("is-empty")).join(""));
-  if(!events.length)fill("advancedRecords",advancedEmpty("No evidence matches these filters","Reset filters or generate a new event."));
-  else fill("advancedRecords",`<table class="advanced-table"><thead><tr><th>time</th><th>event</th><th>agent</th><th>environment / mode</th><th>mapping</th><th>payload</th></tr></thead><tbody>${events.slice(-60).reverse().map(e=>`<tr><td>${escapeHtml(e.timestamp)}</td><td><code>${escapeHtml(e.eventType)}</code><br><small>${escapeHtml(e.eventId)}</small></td><td>${escapeHtml(e.agentId||"system")} → ${escapeHtml(e.recipientAgentId||"—")}</td><td>${escapeHtml(e.environment)} / ${escapeHtml(e.executionMode)}</td><td>${e.mapping?.mapped||0}/${e.mapping?.declared||0}${e.mapping?.unresolvedFields?.length?`<br><small>${escapeHtml(e.mapping.unresolvedFields.join(", "))}</small>`:""}</td><td>${escapeHtml(JSON.stringify(e.rawPayload).slice(0,240))}</td></tr>`).join("")}</tbody></table>`);
-  const readout=$("advancedFilterReadout");if(readout)readout.textContent=`${events.length} events · ${records.length} mapped observations · ${advancedState.environment==="all"?"all environments":advancedState.environment}`;
-}
+// js/observatory.js, loaded after this script, defines the observatory renderers (and fieldStatus, domainStats,
+// statusLabel); its declarations replace these, and it paints once on load. Until then a render does nothing.
+function renderObservationRegistry() {}
+function renderVisualizations() {}
+function renderAdvancedBento() {}
+function renderResearchResults() {}
 // Keep the registry and both visualization surfaces synchronized when filters or events change.
 // The games' council card is only for Prisoner's dilemma, Public goods and Manager–subagent; chess councils use the match card.
 const syncSocialCouncilCard = () => { const card = $("socialCouncilCard"); if (card) card.hidden = !SOCIAL_MODEL_CALLS || ($("environment")?.value || "chess") === "chess"; };

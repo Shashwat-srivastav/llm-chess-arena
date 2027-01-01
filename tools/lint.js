@@ -7,7 +7,9 @@
 //  3. no tool or test cuts shared code out of index.html (require the module in js/ instead);
 //  4. no comment or document cites another file by line number (they go stale at the next edit);
 //  5. every tests/*.test.js runs in `npm test` and every tests/*.e2e.js in `npm run test:e2e` (tests/run-e2e.js finds them);
-//  6. every <script src> of a page exists.
+//  6. every <script src> of a page exists;
+//  7. no top-level function of a page's script is declared again in a later script of that page (inline or src), since the
+//     later one silently replaces it; an empty stub (`function name() {}`) that a later module defines is allowed.
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
@@ -52,6 +54,17 @@ function check() {
       const seen = new Map();
       for (const [, name] of body.matchAll(/^(?:async )?function ([A-Za-z0-9_$]+)\s*\(/gm)) seen.set(name, (seen.get(name) || 0) + 1);
       for (const [name, n] of seen) if (n > 1) problems.push(`${page}: function ${name} is declared ${n} times in one script; only the last one runs`);
+    }
+    const declared = new Map(); // 7: name -> [script, stub]
+    for (const [, src, body] of html.matchAll(/<script(?: src="([^"]+)")?>([\s\S]*?)<\/script>/g)) {
+      const where = src || "inline script", file = src && path.posix.join(path.posix.dirname(page), src).replace(/^\.\//, "");
+      const text = src ? (exists.has(file) ? read(file) : "") : body;
+      if (src && /^https?:/.test(src)) continue;
+      for (const [line, name] of text.matchAll(/^(?:async )?function ([A-Za-z0-9_$]+)\s*\([^)]*\)\s*\{?.*$/gm)) {
+        const was = declared.get(name);
+        if (was && was.where !== where && !was.stub) problems.push(`${page}: function ${name} of ${was.where} is declared again in ${where}; the later one replaces it, so delete the earlier one`);
+        declared.set(name, { where, stub: /\)\s*\{\s*\}\s*$/.test(line) });
+      }
     }
     for (const [, src] of html.matchAll(/<script src="([^"]+)"/g))
       if (!/^https?:/.test(src) && !exists.has(path.posix.join(path.posix.dirname(page), src).replace(/^\.\//, "")))
