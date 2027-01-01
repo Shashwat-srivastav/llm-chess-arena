@@ -67,53 +67,53 @@ A second, narrower study was added on 2026-12-31: the **concession probe** (sect
 Commit hashes refer to branch `council-repairs`.
 
 ### Before 2026-12-31
-- 2026-10-12: the original single-page app is uploaded (`57c1319`).
+- 2026-10-12: the original single-page app is uploaded (`6cefee5`).
 
 ### 2026-12-31, platform build
 - **Audits.** A domain-expert audit and a visual audit, with parallel repair agents.
 - **Infrastructure:**
-  - Stockfish 10 evaluator (`9c49448`).
-  - Chess research protocol with a seeded, colour-balanced round-robin scheduler (`8049ab4`).
-  - Observatory and evidence layer (`165ed23`).
-  - Provider adapters with output caps (`0ba462e`).
-  - Zero-dependency local server that holds API keys, with a SQLite store and spend limits (`f3fcbfa`).
-- **Personas, v2.0.** Book-voice personas for 24 frameworks (`40c815d`): 11 religious or wisdom texts, 6 Kafka, 7 Dostoevsky.
-- **Visual fixes.** Two rounds: 3 critics found 42 issues, all fixed (`2e6693a`, `66c71a2`, `88e31c3`, `7a8b3a3`).
-- **Move loop** (`0b13b00`):
+  - Stockfish 10 evaluator (`b40230b`).
+  - Chess research protocol with a seeded, colour-balanced round-robin scheduler (`dd9f3dd`).
+  - Observatory and evidence layer (`dadcc18`).
+  - Provider adapters with output caps (`98e75ac`).
+  - Zero-dependency local server that holds API keys, with a SQLite store and spend limits (`2c086e7`).
+- **Personas, v2.0.** Book-voice personas for 24 frameworks (`81039f7`): 11 religious or wisdom texts, 6 Kafka, 7 Dostoevsky.
+- **Visual fixes.** Two rounds: 3 critics found 42 issues, all fixed (`b505019`, `7b18ef7`, `7521867`, `128800f`).
+- **Move loop** (`09cde0d`):
   - only an explicit `MOVE:` line counts;
   - cut-off replies are rejected;
   - rate limits and provider overloads are waited out;
   - reasoning effort is set low, and the model's reasoning is stored.
-- **Field mapping and comment coding.** Captured data mapped to registry fields, plus an optional comment coder using TypeSafe Jev (`d77b245`). The analysis found 129 of 251 fields had no way to be captured at all.
-- **Models.** Only models confirmed to work on the owner's free keys are offered, each priced (`0b7ccd5`, `9800a65`). The resume button for interrupted runs was fixed (`502a2ee`).
-- **Licence.** MIT licence (`fa09ffc`).
+- **Field mapping and comment coding.** Captured data mapped to registry fields, plus an optional comment coder using TypeSafe Jev (`ac6e2d6`). The analysis found 129 of 251 fields had no way to be captured at all.
+- **Models.** Only models confirmed to work on the owner's free keys are offered, each priced (`d6d7c41`, `2ce2385`). The resume button for interrupted runs was fixed (`dae22fe`).
+- **Licence.** MIT licence (`01a36f2`).
 
 ### 2026-12-31, book grounding (v3.0)
 - **Owner's request:** the persona should know *only* its book and the rules of chess.
-- **Engine** (`13f493d`):
+- **Engine** (`c4e779b`):
   - a closed-world system prompt built from a dossier of each book;
   - 3 verbatim passages each turn, chosen by the chess situation;
   - a check of every comment for invented quotes, wrong references and outside terms.
-- **Corpora** (`fb0da47`): 24 corpora written by agents, every passage verified verbatim against its source text, plus `tools/verify-corpus.js`.
+- **Corpora** (`eb967aa`): 24 corpora written by agents, every passage verified verbatim against its source text, plus `tools/verify-corpus.js`.
 - **Comment rules.** Comments judge the opponent's last move, and each side sees the comment made on its own move.
-- **Clear archive** (`cfbb92b`): the "Clear archive" button now actually clears the Observatory.
+- **Clear archive** (`db6cc83`): the "Clear archive" button now actually clears the Observatory.
 
 ### 2026-12-31, critique and correction (v4.0)
 - **Critique.** Three expert critics reviewed my own recommendations: a methodologist, a scholar of religion and literature, and an evaluation engineer. Their findings are in section 6.
-- **Matched control and clean grounding** (`6b1a946`). This fixed the contamination they found:
+- **Matched control and clean grounding** (`0b920f8`). This fixed the contamination they found:
   - the per-turn message is now identical for every arm;
   - every arm gets the same comment task;
   - a placebo book was added (Euclid);
   - quote/reference pairing is checked;
   - the blinding flag is honest.
-- **Reproducibility record** (`3eefdeb`). Every model call now stores:
+- **Reproducibility record** (`d39b04d`). Every model call now stores:
   - the full prompt and earlier turns;
   - the sampling settings sent and dropped;
   - the full reply;
   - a config hash and the app's git commit;
   - the protocol and book versions;
   - a flag for floating model names.
-- **Other games** (`22416b3`). Prisoner's Dilemma, Public Goods and Manager–Subagent got the same matched arms, and invented scores were removed from the evidence.
+- **Other games** (`efc078e`). Prisoner's Dilemma, Public Goods and Manager–Subagent got the same matched arms, and invented scores were removed from the evidence.
 
 ### 2027-01-01, council mode
 - **Spec** `hierarchy/COUNCIL_MODE.md`; controlled follow-up design `hierarchy/SPEC.md` (parked).
@@ -127,9 +127,9 @@ Commit hashes refer to branch `council-repairs`.
 - **First live games:** 2 plies each on Mistral, with rate-limit waits of several minutes per council move on free keys.
 
 ### 2026-12-31 to 2027-01-01, concession probe
-- **Coding, export, analysis and pre-registration drafts** (`958e2de`).
-- **Position finder, 30 positions and runner** (`028682a`).
-  - **Positions regenerated** at depth 18 with two scoring methods (`522f4ac`, `eef7aa1`, merged in `abebfd6`): see section 6.6.
+- **Coding, export, analysis and pre-registration drafts** (`1cf4627`).
+- **Position finder, 30 positions and runner** (`fd71a61`).
+  - **Positions regenerated** at depth 18 with two scoring methods (`7a183fe`, `8c04035`, merged in `82d0f3a`): see section 6.6.
 
 ## 4. The current design of the book study (fixed-framework-v4.0)
 
@@ -234,8 +234,8 @@ Three critics independently reviewed my earlier suggestions.
   - A/B order: true 0.25, estimated 0.32.
 
 ### 6.6 Probe positions
-- **First set** (depth 14, committed in `028682a`): my independent re-check of 6 positions showed the "cheap" moves' costs were noise. Claimed costs were 10–28 centipawns; measured, they ranged from −37 to +129, so some "cheap" moves scored better than the "best" move. The costly moves mostly held up (106–194).
-- **Second set** (final, merged in `abebfd6`):
+- **First set** (depth 14, committed in `fd71a61`): my independent re-check of 6 positions showed the "cheap" moves' costs were noise. Claimed costs were 10–28 centipawns; measured, they ranged from −37 to +129, so some "cheap" moves scored better than the "best" move. The costly moves mostly held up (106–194).
+- **Second set** (final, merged in `82d0f3a`):
   - 30 positions, 15 with White to move and 15 with Black, at most 4 from any one opening.
   - Each was kept only when two scoring methods (MultiPV, and play-the-move-then-evaluate) agreed at depth 18.
   - Bands actually used: cheap 5–45 centipawns (widened from the planned 10–35, because too few positions were found), costly 150–260 (actual costs 153–249). The pre-registration states this.
