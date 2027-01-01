@@ -1,12 +1,26 @@
 "use strict";
 // Offline social experiments (no model calls, no network).
+// --game also takes the v2 scenarios trust|sanction|commons|workplace|allocation (internal/SOCIAL_SCENARIOS_V2.md).
+// Registry field records are written beside the log as <name>.fields.jsonl.
 // Usage: node --experimental-sqlite tools/run-social.js --game pd|public_goods|manager_subagent [--mode MOCK|LOCAL_POLICY]
 //   [--seed s] [--variant v] [--trials n] [--rounds n] [--arm control|book|passages|placebo|neutral|length_matched] [--book id] [--arm-w a] [--arm-b a]
 //   [--run-class pilot|confirmatory] [--preregistration file] [--preregistration-record jsonl]
 //   [--policy p] [--policy-w p] [--policy-b p] [--invalid-rate x] [--out data/social]
 //        node tools/run-social.js --replay <log.jsonl>
 // Running the same command again resumes an interrupted log. LIVE_MODEL is refused.
+const fs = require("node:fs");
+const path = require("node:path");
 const { run, replay } = require("../social/pipeline.js");
+const { existingGameFields } = require("../social/fields.js");
+const V2 = require("../social/scenarios-v2.js");
+
+const jsonl = list => list.map(x => JSON.stringify(x) + "\n").join("");
+/** Deterministic output: an identical file is left alone, a different one is an error. */
+function writeOnce(file, text) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  if (!fs.existsSync(file)) fs.writeFileSync(file, text);
+  else if (fs.readFileSync(file, "utf8") !== text) throw new Error(`${file} exists with other content; use another --out`);
+}
 
 const FLAGS = ["game", "mode", "seed", "variant", "trials", "rounds", "arm", "book", "policy", "out", "invalid-rate", "arm-w", "arm-b", "policy-w", "policy-b", "hypothesis", "replay", "run-class", "preregistration", "preregistration-record"];
 
@@ -28,8 +42,20 @@ function main(argv) {
     return r.ok ? 0 : 1;
   }
   const side = s => ({ arm: a[`arm-${s}`], policy: a[`policy-${s}`] });
+  if (V2.SCENARIOS.includes(a.game)) {
+    if (a["invalid-rate"]) throw new Error("--invalid-rate does not apply to the v2 scenarios");
+    const v = V2.runScenario({ ...a, runClass: a["run-class"], preregistrationRecord: a["preregistration-record"], agents: { w: side("w"), b: side("b") } });
+    const out = a.out || path.join(__dirname, "..", "data", "social");
+    const file = out.endsWith(".jsonl") ? out : path.join(out, v.config.experimentId + ".jsonl"), fieldsFile = file.replace(/\.jsonl$/, ".fields.jsonl");
+    writeOnce(file, jsonl([{ type: "config", ...v.config }, ...v.events]));
+    writeOnce(fieldsFile, jsonl(v.fields));
+    console.log(JSON.stringify({ experimentId: v.config.experimentId, mode: v.config.mode, runClass: v.config.runClass, dataOrigin: v.config.dataOrigin, file, fieldsFile, events: v.events.length, fields: v.fields.length }, null, 2));
+    return 0;
+  }
   const r = run({ ...a, invalidRate: a["invalid-rate"], runClass: a["run-class"], preregistrationRecord: a["preregistration-record"], agents: { w: side("w"), b: side("b") } });
-  console.log(JSON.stringify({ experimentId: r.config.experimentId, mode: r.config.mode, runClass: r.config.runClass, dataOrigin: r.config.dataOrigin, file: r.file, appended: r.appended, resumedFrom: r.resumedFrom, hash: r.hash, metrics: r.metrics }, null, 2));
+  const fieldsFile = r.file.replace(/\.jsonl$/, ".fields.jsonl");
+  writeOnce(fieldsFile, jsonl(existingGameFields(r.config, r.events)));
+  console.log(JSON.stringify({ fieldsFile, experimentId: r.config.experimentId, mode: r.config.mode, runClass: r.config.runClass, dataOrigin: r.config.dataOrigin, file: r.file, appended: r.appended, resumedFrom: r.resumedFrom, hash: r.hash, metrics: r.metrics }, null, 2));
   return 0;
 }
 
