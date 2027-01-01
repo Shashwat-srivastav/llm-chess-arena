@@ -47,7 +47,7 @@ Installing and starting the arena are in the [User guide](docs/GUIDE.md#3-instal
 | `ARENA_MAX_OUTPUT_TOKENS` (1024, hard cap 4096) | Output cap per call |
 | `ARENA_REASONING_EFFORT` (`low`) | `low`, `medium`, `high` or `off` for reasoning models (gpt-oss, OpenAI reasoning models, Gemini 3) |
 | `TYPESAFE_API_KEY` | Optional. Enables the "Code with TypeSafe (API call)" button |
-| `ARENA_HOST`, `ARENA_PORT` (8787), `ARENA_DB_FILE` | Binding and database location. Non-loopback hosts are refused unless `ARENA_ALLOW_REMOTE=1` |
+| `ARENA_HOST`, `ARENA_PORT` (8787), `ARENA_DB_FILE` | Binding and database location. Non-loopback hosts are refused unless `ARENA_ALLOW_REMOTE=1` and `ARENA_ACCESS_KEY` (24+ characters) are set; remote visitors open the page once with `?access=<key>` |
 
 ### Models
 

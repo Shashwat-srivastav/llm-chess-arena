@@ -87,6 +87,9 @@ A key is not necessary for these functions:
 
 - **WARNING:** Put API keys only in the `.env` file. Do not type a key into a file that other persons can read. A leaked key lets other persons use your account.
 - **WARNING:** Do not set `ARENA_ALLOW_REMOTE=1` unless you know the risk. Other computers can then use your keys.
+  - It also needs `ARENA_ACCESS_KEY`, a secret of at least 24 characters. The server does not start without it.
+  - On another computer, open the page once as `http://<host>:<port>/?access=<your key>`. The browser keeps a cookie, and the key is removed from the address.
+  - Without that cookie, another computer gets no API access, and no session token.
 - **CAUTION:** Model calls can cost money. Providers also have rate limits. Set the spend limits before you start.
 - **CAUTION:** Nobody verified the prices in `server/pricing.json`. The cost on the page is approximate. Examine the prices of your provider.
 - **NOTE:** In server mode, your keys stay on the local server. The page never receives them.

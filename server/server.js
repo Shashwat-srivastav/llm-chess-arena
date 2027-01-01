@@ -38,6 +38,8 @@ function loadConfig(env) {
   return {
     host, port: Math.floor(num(env.ARENA_PORT ?? env.PORT, 8787)),
     allowRemote: env.ARENA_ALLOW_REMOTE === "1",
+    // Needed with ARENA_ALLOW_REMOTE=1: a visitor from another machine opens the page once with ?access=<key>.
+    accessKey: env.ARENA_ACCESS_KEY || "",
     allowedHosts: (env.ARENA_ALLOWED_HOSTS || "").split(",").map(s => s.trim().toLowerCase()).filter(Boolean),
     dbFile: env.ARENA_DB_FILE ? path.resolve(env.ARENA_DB_FILE) : path.join(ROOT, "data", "arena.sqlite"),
     pricingFile: env.ARENA_PRICING_FILE ? path.resolve(env.ARENA_PRICING_FILE) : path.join(__dirname, "pricing.json"),
@@ -114,6 +116,17 @@ function createServer(options = {}) {
   }
 
   // ---------- request guards ----------
+  // Remote access (ARENA_ALLOW_REMOTE=1). /api/session hands out the session token, so from another machine every /api
+  // route also needs the access cookie, which opening the page with ?access=<ARENA_ACCESS_KEY> sets (HttpOnly, SameSite
+  // Strict). Requests from this machine are unchanged. options.isLoopback replaces the address check in tests.
+  const ACCESS_COOKIE = "arena_access";
+  const isLoopback = options.isLoopback || (req => /^(127\.|::1$|::ffff:127\.)/.test(String(req.socket?.remoteAddress || "")));
+  const sameSecret = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
+  const accessCookie = req => (String(req.headers.cookie || "").split(/;\s*/).find(c => c.startsWith(ACCESS_COOKIE + "=")) || "").slice(ACCESS_COOKIE.length + 1);
+  function accessGranted(req) {
+    if (isLoopback(req)) return true;
+    return !!cfg.accessKey && sameSecret(decodeURIComponent(accessCookie(req)), cfg.accessKey);
+  }
   function hostAllowed(req) {
     const h = String(req.headers.host || "").toLowerCase();
     const name = h.startsWith("[") ? h.slice(0, h.indexOf("]") + 1) : h.split(":")[0];
@@ -403,8 +416,15 @@ function createServer(options = {}) {
     res.on("finish", () => log(req.method, url.pathname, res.statusCode, (Date.now() - started) + "ms"));
     try {
       if (!hostAllowed(req)) throw new HttpError(421, "HostError", "Host header not allowed");
+      if (!isLoopback(req) && url.searchParams.has("access")) {
+        if (!cfg.accessKey || !sameSecret(url.searchParams.get("access"), cfg.accessKey)) throw new HttpError(403, "AccessError", "Wrong access key");
+        url.searchParams.delete("access");
+        res.writeHead(303, { location: url.pathname + url.search, "set-cookie": `${ACCESS_COOKIE}=${encodeURIComponent(cfg.accessKey)}; HttpOnly; SameSite=Strict; Path=/`, "cache-control": "no-store" });
+        return res.end();
+      }
       if (url.pathname === "/api" || url.pathname.startsWith("/api/")) {
         if (req.method === "OPTIONS") throw new HttpError(403, "OriginError", "CORS is not supported");
+        if (!accessGranted(req)) throw new HttpError(403, "AccessError", "Remote access needs the access key: open the page once with ?access=<ARENA_ACCESS_KEY>");
         return await api(req, res, url);
       }
       return serveStatic(req, res, url);
@@ -424,6 +444,7 @@ function createServer(options = {}) {
       return new Promise((resolve, reject) => {
         const loopback = ["127.0.0.1", "localhost", "::1"].includes(cfg.host);
         if (!loopback && !cfg.allowRemote) return reject(new Error(`Refusing to bind ${cfg.host}: set ARENA_ALLOW_REMOTE=1 to expose the key-holding proxy beyond this machine`));
+        if (cfg.allowRemote && cfg.accessKey.length < 24) return reject(new Error("ARENA_ALLOW_REMOTE=1 needs ARENA_ACCESS_KEY, a secret of at least 24 characters that remote visitors give once as ?access=<key>"));
         server.once("error", reject);
         server.listen(cfg.port, cfg.host, () => { server.off("error", reject); resolve(server.address()); });
       });

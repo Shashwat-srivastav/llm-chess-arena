@@ -227,12 +227,30 @@ test("missing provider key gives a clear 412 and binding beyond loopback is refu
   assert.equal(r.status, 412); assert.match((await r.json()).error.message, /MISTRAL_API_KEY/);
   await b.app.close();
   await assert.rejects(createServer({ env: makeEnv(path.join(tmp, "c.sqlite"), { ARENA_HOST: "0.0.0.0" }) }).listen(), /ARENA_ALLOW_REMOTE/);
+  await assert.rejects(createServer({ env: makeEnv(path.join(tmp, "d.sqlite"), { ARENA_HOST: "0.0.0.0", ARENA_ALLOW_REMOTE: "1" }) }).listen(), /ARENA_ACCESS_KEY/);
 });
 
 // ---------- history, params and the reproducibility record ----------
 const HISTORY = [{ role: "user", content: "first question" }, { role: "assistant", content: "first answer" }];
 const sha = s => crypto.createHash("sha256").update(s).digest("hex");
 const record = async id => (await call("GET", "/api/model-calls/" + id)).json();
+
+test("remote access: without the access cookie no /api route answers, /api/session included; ?access=<key> sets it", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "arena-remote-")), KEY = "k".repeat(30);
+  const a = createServer({ env: makeEnv(path.join(dir, "r.sqlite"), { ARENA_ACCESS_KEY: KEY }), isLoopback: () => false });
+  const addr = await a.listen(), b = `http://127.0.0.1:${addr.port}`;
+  try {
+    assert.equal((await fetch(b + "/api/session")).status, 403, "no token for a remote visitor without the key");
+    assert.equal((await fetch(b + "/?access=wrong", { redirect: "manual" })).status, 403);
+    const r = await fetch(b + "/?access=" + KEY + "&x=1", { redirect: "manual" });
+    assert.equal(r.status, 303); assert.equal(r.headers.get("location"), "/?x=1", "the key is stripped from the address");
+    const cookie = r.headers.get("set-cookie");
+    assert.match(cookie, /HttpOnly/); assert.match(cookie, /SameSite=Strict/);
+    const s = await fetch(b + "/api/session", { headers: { cookie: cookie.split(";")[0] } });
+    assert.equal(s.status, 200); assert.ok((await s.json()).token);
+    assert.equal((await fetch(b + "/api/session", { headers: { cookie: "arena_access=" + "x".repeat(30) } })).status, 403);
+  } finally { await a.close(); try { fs.rmSync(dir, { recursive: true, force: true }); } catch {} }
+});
 
 test("history turns reach each provider in its own format and count in the prompt hash", async () => {
   for (const provider of Object.keys(DEFAULT_MODELS)) {

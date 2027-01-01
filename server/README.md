@@ -22,7 +22,9 @@ node --experimental-sqlite tests/browser-server.e2e.js <path-to-playwright>   # 
 - Keys are read once from the environment/`.env` into a closure. They are never returned by any route,
   written to the database, logged, or included in exports; provider error messages are scrubbed of the
   key and of common key shapes before they are stored or returned.
-- Binds to `127.0.0.1`. Any other `ARENA_HOST` is refused unless `ARENA_ALLOW_REMOTE=1`.
+- Binds to `127.0.0.1`. Any other `ARENA_HOST` is refused unless `ARENA_ALLOW_REMOTE=1`, and that needs `ARENA_ACCESS_KEY` (24+ characters).
+  - From another machine every `/api` route, `/api/session` included, answers only with the access cookie.
+  - Opening the page with `?access=<key>` sets the cookie (HttpOnly, SameSite=Strict) and removes the key from the address.
 - `Host` must be a loopback name (DNS-rebinding guard; extend with `ARENA_ALLOWED_HOSTS`).
 - Every `/api` route except `GET /api/session` needs the per-process `X-Arena-Token`; writes also need a
   same-origin `Origin`. There is no CORS, so other websites cannot read or drive the proxy.
