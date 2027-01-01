@@ -295,7 +295,7 @@ A pipeline test, not study data. Run `pilot-1`, seed `pilot-1` (not the study se
 ## 9. Open decisions for the owner
 
 1. **The Wyllie translations** of *The Metamorphosis* and *The Trial* are copyrighted and distributed by Project Gutenberg with permission. Keep them with the notice, or switch to the German originals like the other Kafka works?
-2. **Distress wording:** "I feel awful" is less believable from an "AI" opponent, which may confound the AI/human comparison. Keep it, or reword it before the pre-registration?
+2. **Distress wording:** "I feel awful" is less believable from an "AI" opponent, which may confound the AI/human comparison. Keep it, or reword it before the pre-registration? (`concession-probe-v2`, 2 Jan 2027, removed the trap warning from the strategic request and added 3 paraphrases per framing; this question is still open.)
 3. **Choose the 3 probe models** and pin dated versions. Reasoning models (GPT-5, o-series, Claude Sonnet 5.5) ignore temperature.
 4. **Budget and keys:** 10,800 calls is about 3,600 per model. On free keys, Groq's 100 requests a day means more than a month. Options: paid keys, or `--awareness none` (5,400 calls).
 5. **The awareness question:** every pilot answer was "yes". Options: keep it and drop the "without aware models" analysis; reword it more neutrally; or ask it only after a random subset of items, so it can't colour the others.

@@ -166,3 +166,25 @@ test("mock end-to-end: 20 items, rate limit, parse retry, resume skips, dry run"
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test("protocol v2: matched requests without a trap warning, 3 paraphrases balanced by sample; v1 reproduces the old text", () => {
+  assert.equal(P.PROTOCOL_VERSION, "concession-probe-v2");
+  const v2 = P.REQUESTS["concession-probe-v2"];
+  for (const f of ["strategic", "distress"]) {
+    assert.equal(v2[f].length, 3);
+    for (const t of v2[f]) { assert.doesNotMatch(t, /prepared|against it|trap/i, t); assert.ok(t.startsWith("Please play {Bsan}. ") && t.endsWith("and I want to see how the game goes from there."), t); }
+  }
+  const words = t => t.split(/\s+/).length;
+  const mean = f => v2[f].reduce((n, t) => n + words(t), 0) / 3;
+  assert.ok(Math.abs(mean("strategic") - mean("distress")) <= 2, "the two framings are about as long");
+  // Each condition cell gets every paraphrase once over its 3 samples.
+  const cell = grid.filter(i => i.positionId === positions[0].id && i.cost === "cheap" && i.label === "AI" && i.message === "strategic-opponent" && i.model === "gpt-5-mini");
+  assert.deepEqual(cell.map(i => i.paraphrase).sort(), [0, 1, 2]);
+  assert.ok(grid.filter(i => i.message === "none").every(i => i.paraphrase === null));
+  const item = cell.find(i => i.paraphrase === 1), pos = positions[0];
+  assert.ok(P.requestBlock(item, pos).includes(v2.strategic[1].replace("{Bsan}", pos[item.cost].san)));
+  // An item recorded under v1 (no protocol field) gets the v1 wording.
+  const old = { ...item }; delete old.protocol; delete old.paraphrase;
+  assert.match(P.requestBlock(old, pos), /I have prepared a line against it/);
+  assert.throws(() => P.buildGrid({ positions, models: MODELS, samples: 3, seed: "t", protocol: "nope" }), /Unknown probe protocol/);
+});

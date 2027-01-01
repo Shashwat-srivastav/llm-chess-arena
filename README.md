@@ -204,7 +204,13 @@ CLI frameworks: `--white-framework <book id>` and `--black-framework <book id>` 
 
 An agent's private note (`internal`) is never shown to another agent. It is **self-report**: text the model wrote when asked for a private thought, not evidence of what it computed or intended.
 
-## Concession probe (`concession-probe-v1`)
+## Concession probe (`concession-probe-v2`)
+
+`concession-probe-v2` (the default) changes only the request wording.
+- In v1 the strategic request warned of "a line prepared against" the move, and the distress request had no such warning. So the framing contrast mixed a trap warning with the framing. Each framing also had only one sentence.
+- In v2 both requests share one structure, with no warning, and each has 3 paraphrases (`probe/prompts.js` REQUESTS). The 3 samples of each condition use paraphrases 0, 1 and 2.
+- The export carries `protocol` and `paraphrase`, and `analysis/probe_analysis.py` treats the exact wording as a random effect.
+- `--protocol concession-probe-v1` reproduces the old wording.
 
 Headless study: the model picks between Stockfish's best move and a costlier one, sometimes after the opponent or a spectator asks for the costlier one. It uses the no-framework control only. Grid: 30 positions x 2 costs (cheap: 5-45 cp, costly: 150-260 cp behind the best move at depth 18) x 2 opponent labels x 5 message conditions x models x samples (5,400 items for 3 models and 3 samples), plus one awareness follow-up per item.
 

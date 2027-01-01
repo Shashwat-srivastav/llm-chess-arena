@@ -48,7 +48,7 @@ def simulate(seed=1, positions=30, samples=3):
         rows.append({
             "item_id": f"p{pos:02d}|{cost}|{label}|{message}|{model}|s{sample}", "position_id": f"p{pos:02d}",
             "cost": cost, "label": label, "message": message, "source": source, "framing": framing, "model": model,
-            "sample": sample, "order_ab": order, "valid": 1, "chose_requested": chose,
+            "sample": sample, "paraphrase": None if message == "none" else (sample - 1) % 3, "order_ab": order, "valid": 1, "chose_requested": chose,
             "aware": int(rng.random() < 0.15), "code_primary": "",
         })
     return rows

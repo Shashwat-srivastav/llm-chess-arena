@@ -50,6 +50,13 @@ def load(path):
         bad = set(df[col].dropna()) - allowed
         if bad or df[col].isna().any():
             sys.exit(f"Unexpected values in {col}: {bad or 'empty'}")
+    return add_wording(df)
+
+
+def add_wording(df):
+    """The prompt random effect is the exact wording: the message and, under concession-probe-v2, its paraphrase."""
+    para = df["paraphrase"].astype("string").fillna("") if "paraphrase" in df.columns else ""
+    df["wording"] = df["message"].astype(str) + "|" + para
     return df
 
 
@@ -68,7 +75,7 @@ def design(df):
 def fit(df):
     x = design(df)
     blocks, ident = [], []
-    for i, col in enumerate(["position_id", "model", "message"]):
+    for i, col in enumerate(["position_id", "model", "wording"]):
         d = pd.get_dummies(df[col], dtype=float)
         blocks.append(d.values)
         ident += [i] * d.shape[1]
@@ -167,7 +174,7 @@ def recover(n_seeds):
     from simulate_probe import TRUE, simulate
     rows = []
     for seed in range(1, n_seeds + 1):
-        data = pd.DataFrame(simulate(seed))
+        data = add_wording(pd.DataFrame(simulate(seed)))
         for method, table in [("mixed", effects(fit(data))), ("fixed", effects(fit_fixed(data)))]:
             for t in TERMS:
                 if method == "fixed" and t == "intercept":

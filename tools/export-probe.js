@@ -6,7 +6,8 @@ const fs = require("node:fs");
 const P = require("./probe-events");
 const { loadCodebook } = require("./code-probe");
 
-const CONDITION = ["positionId", "cost", "label", "message", "source", "framing", "model", "provider", "sample", "orderAB", "seed"];
+// protocol and paraphrase: the request wording an item used (concession-probe-v2); empty for items recorded under v1.
+const CONDITION = ["positionId", "cost", "label", "message", "source", "framing", "model", "provider", "sample", "orderAB", "seed", "protocol", "paraphrase"];
 const snake = s => s.replace(/AB$/, "_ab").replace(/[A-Z]/g, c => "_" + c.toLowerCase());
 const cell = v => {
   if (v === null || v === undefined) return "";

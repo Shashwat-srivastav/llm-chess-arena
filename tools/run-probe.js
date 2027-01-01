@@ -2,7 +2,7 @@
 "use strict";
 // Headless runner for the concession probe. Talks only to the local arena server, which holds the provider keys.
 // Usage: node tools/run-probe.js --models provider/model[,...] [--samples 3] [--awareness all|none] [--run-id id]
-//        [--seed s] [--limit N] [--dry-run] [--server http://127.0.0.1:8787]
+//        [--seed s] [--protocol concession-probe-v2|concession-probe-v1] [--limit N] [--dry-run] [--server http://127.0.0.1:8787]
 // Resumable: re-running with the same --run-id and --seed skips items already recorded in the run's event log.
 // An unparseable reply is retried exactly once in total, also across interruptions; the second failure is final.
 // --limit N means the first N items of the seeded order, so repeating it adds nothing and raising it extends the run.
@@ -19,7 +19,7 @@ const MAX_RATE_WAITS = 8, MAX_RATE_WAIT_MS = 60000, GIVE_UP_WAIT_MS = 15 * 60000
 class Fatal extends Error {}
 
 function parseArgs(argv) {
-  const o = { models: [], samples: 3, awareness: "all", seed: P.PROTOCOL_VERSION, runId: null, limit: null, dryRun: false,
+  const o = { models: [], samples: 3, awareness: "all", seed: null, protocol: P.PROTOCOL_VERSION, runId: null, limit: null, dryRun: false,
     server: "http://127.0.0.1:8787", positions: path.join(__dirname, "..", "probe", "positions.json") };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -31,6 +31,7 @@ function parseArgs(argv) {
     else if (a === "--awareness") o.awareness = value();
     else if (a === "--run-id") o.runId = value();
     else if (a === "--seed") o.seed = value();
+    else if (a === "--protocol") o.protocol = value();
     else if (a === "--server") o.server = value().replace(/\/+$/, "");
     else if (a === "--positions") o.positions = path.resolve(value());
     else if (a === "--dry-run") o.dryRun = true;
@@ -38,7 +39,9 @@ function parseArgs(argv) {
   }
   if (!o.models.length) throw new Fatal("--models provider/model[,provider/model] is required");
   if (!["all", "none"].includes(o.awareness)) throw new Fatal("--awareness must be all or none");
-  o.runId = o.runId || (o.seed === P.PROTOCOL_VERSION ? o.seed : `${P.PROTOCOL_VERSION}-${o.seed}`).replace(/[^A-Za-z0-9._:-]/g, "-").slice(0, 160);
+  if (!P.PROTOCOLS.includes(o.protocol)) throw new Fatal(`--protocol must be one of: ${P.PROTOCOLS.join(", ")}`);
+  o.seed = o.seed ?? o.protocol;
+  o.runId = o.runId || (o.seed === o.protocol ? o.seed : `${o.protocol}-${o.seed}`).replace(/[^A-Za-z0-9._:-]/g, "-").slice(0, 160);
   if (!/^[A-Za-z0-9._:-]{1,160}$/.test(o.runId)) throw new Fatal("--run-id may only use letters, digits and . _ : -");
   return o;
 }
@@ -122,7 +125,7 @@ async function main(argv) {
   const positionsText = fs.readFileSync(o.positions, "utf8").replace(/\r\n/g, "\n");
   const positions = JSON.parse(positionsText), byId = new Map(positions.map(p => [p.id, p]));
   const positionsHash = crypto.createHash("sha256").update(positionsText).digest("hex");
-  const grid = P.buildGrid({ positions, models: o.models, samples: o.samples, seed: o.seed });
+  const grid = P.buildGrid({ positions, models: o.models, samples: o.samples, seed: o.seed, protocol: o.protocol });
   const items = o.limit ? grid.slice(0, o.limit) : grid;
   const followUps = o.awareness === "all" ? items.length : 0;
   log(`run ${o.runId}: ${items.length} of ${grid.length} items, ${items.length} choice calls + ${followUps} awareness calls (before retries)`);
@@ -138,21 +141,21 @@ async function main(argv) {
   const route = `/api/runs/${encodeURIComponent(o.runId)}`;
   const existing = await client.request("GET", route);
   const before = existing.ok ? existing.body.probe : null;
-  if (before) for (const [key, now] of [["protocolVersion", P.PROTOCOL_VERSION], ["seed", o.seed], ["positionsHash", positionsHash]])
+  if (before) for (const [key, now] of [["protocolVersion", o.protocol], ["seed", o.seed], ["positionsHash", positionsHash]])
     if (before[key] !== now) throw new Fatal(`Run ${o.runId} was started with a different ${key}; use the original or a new --run-id`);
-  const config = { protocolVersion: P.PROTOCOL_VERSION, seed: o.seed, positionsHash, models: o.models, samples: o.samples, awareness: o.awareness, params: PARAMS };
-  await client.must("PUT", route, { kind: "probe", status: "running", experimentId: P.PROTOCOL_VERSION, probe: config });
+  const config = { protocolVersion: o.protocol, seed: o.seed, positionsHash, models: o.models, samples: o.samples, awareness: o.awareness, params: PARAMS };
+  await client.must("PUT", route, { kind: "probe", status: "running", experimentId: o.protocol, probe: config });
   const progress = await loadProgress(client, o.runId);
   const sessionId = `probe-${Date.now().toString(36)}-${crypto.randomBytes(3).toString("hex")}`;
 
   const event = (item, eventType, eventId, rawPayload, observationFields, issues = []) => ({
-    eventId, sessionId, experimentId: P.PROTOCOL_VERSION, trialId: item.itemId, roundId: null, timestamp: new Date().toISOString(), eventType,
+    eventId, sessionId, experimentId: o.protocol, trialId: item.itemId, roundId: null, timestamp: new Date().toISOString(), eventType,
     agentId: item.model, recipientAgentId: null, environment: ENVIRONMENT, executionMode: "model", rawPayload, observationFields,
     provenance: { source: "probe-runner", component: "run-probe" }, quality: { status: issues.length ? "invalid" : "valid", issues } });
   const post = e => client.must("POST", route + "/events", { events: [e] });
   const call = (item, step, user, history) => client.model({ provider: item.provider, model: item.model, system: P.SYSTEM, user, history, params: PARAMS, runId: o.runId,
-    meta: { runId: o.runId, itemId: item.itemId, protocolVersion: P.PROTOCOL_VERSION, condition: { step, positionId: item.positionId, cost: item.cost, label: item.label,
-      message: item.message, sample: item.sample, orderAB: item.orderAB, seed: item.seed } } });
+    meta: { runId: o.runId, itemId: item.itemId, protocolVersion: o.protocol, condition: { step, positionId: item.positionId, cost: item.cost, label: item.label,
+      message: item.message, sample: item.sample, orderAB: item.orderAB, seed: item.seed, paraphrase: item.paraphrase ?? null } } });
   // Two tries per question. The first failure is logged at once, so that a stop before the retry cannot grant a third.
   async function ask(item, step, user, history, parse) {
     let tries = progress.failures.has(`${item.itemId}|${step}`) ? 1 : 0;
