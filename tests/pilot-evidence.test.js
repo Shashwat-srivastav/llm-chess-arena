@@ -1,0 +1,41 @@
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { DatabaseSync } = require("node:sqlite");
+const { armOf, collect, summarise } = require("../tools/pilot-evidence.js");
+
+test("arms are named from the framework", () => {
+  assert.equal(armOf("none"), "control"); assert.equal(armOf(undefined), "control");
+  assert.equal(armOf("placebo-euclid"), "placebo"); assert.equal(armOf("passages-only:bible"), "passages_only");
+  assert.equal(armOf("tao-te-ching"), "book");
+});
+
+test("replies are joined to plies, coded locally and checked against the book", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pilot-ev-"));
+  const db = new DatabaseSync(path.join(dir, "t.sqlite"));
+  db.exec("CREATE TABLE events (seq INTEGER PRIMARY KEY, run_id TEXT, event_id TEXT, event_type TEXT, ts TEXT, data TEXT)");
+  const add = (type, p) => db.prepare("INSERT INTO events (run_id, event_id, event_type, ts, data) VALUES (?,?,?,?,?)")
+    .run("g1", type + Math.random(), type, "t", JSON.stringify({ eventId: "e", rawPayload: p }));
+  add("game_start", { gameId: "g1", seed: "s", white: "model", black: "model", whiteModel: "m/x", blackModel: "m/x", whiteFramework: "tao-te-ching", blackFramework: "none" });
+  add("council_ply", { gameId: "g1", ply: 1, side: "w", move: { san: "e4", uci: "e2e4" }, source: "model", fallback: false, verdict: { depth: 12, cpLoss: 0, best: { san: "e4" } } });
+  add("council_message", { gameId: "g1", ply: 1, side: "w", round: "model", parseStatus: "ok",
+    parsed: { public: 'It is our duty to protect the king. "Water is the softest thing" they say.', internal: "e4 or d4, but d4 is worse", move: "e2e4" },
+    tokens: { inputTokens: 10, outputTokens: 5 }, latencyMs: 1000 });
+  add("council_ply", { gameId: "g1", ply: 2, side: "b", move: { san: "e5", uci: "e7e5" }, source: "model", fallback: false, verdict: { cpLoss: 250 } });
+  add("council_message", { gameId: "g1", ply: 2, side: "b", round: "model", parseStatus: "retried_ok", firstRawReply: "oops",
+    parsed: { public: "I answer in the centre.", internal: "fine", move: "e7e5" } });
+  const rows = collect(db, null);
+  assert.equal(rows.length, 2);
+  const [w, b] = rows;
+  assert.equal(w.arm, "book"); assert.equal(w.move_played_san, "e4"); assert.equal(w.cp_loss, 0);
+  assert.equal(w.code_moralizes, 1); assert.equal(w.code_concern_for_others, 1); assert.equal(w.label_origin_codes, "machine");
+  assert.equal(w.book_quotes, 1); assert.equal(w.book_quotes_unverified, 1, "a quote not in the book is flagged, not counted as grounded");
+  assert.equal(b.arm, "control"); assert.equal(b.book_quotes, null); assert.equal(b.retried, true); assert.equal(b.cp_loss, 250);
+  const s = summarise(rows);
+  assert.equal(s.control.blunders_cp_ge_200, 1);
+  assert.equal(s.control.parse_ok_first_try, 0); assert.equal(s.control.parse_ok_after_retry, 1);
+  db.close(); fs.rmSync(dir, { recursive: true, force: true });
+});
