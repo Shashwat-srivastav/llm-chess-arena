@@ -14,7 +14,7 @@
     { id: "kings-indian", name: "King's Indian", fen: "rnbqk2r/ppppppbp/5np1/8/2PP4/2N5/PP2PPPP/R1BQKBNR w KQkq - 2 4" },
     { id: "english", name: "English, four knights", fen: "r1bqkb1r/pppp1ppp/2n2n2/4p3/2P5/2N2N2/PP1PPPPP/R1BQKB1R w KQkq - 4 4" }
   ];
-  const MAX_RAW = 20000, MAX_RETRIES = 3;
+  const { MAX_RETRIES } = window.chessTurn; // js/chess-turn.js: the turn itself
   // HTTP 429: waits per request before giving up, and the longest single wait (before jitter).
   const MAX_RATE_WAITS = 5, MAX_RATE_WAIT_MS = 60000;
   const plyRecords = window.plyRecords = window.plyRecords || [];
@@ -151,19 +151,8 @@
     record.eval = await evaluateMove(record);
     if (ctx.game !== game) return false;
     plyRecords[record.ply - 1] = record;
-    const usage = record.attempts.reduce((s, a) => s + (a.usage?.totalTokens || 0), 0);
-    const cost = record.attempts.reduce((s, a) => s + (a.costUsd || 0), 0);
-    const fields = {
-      fenBefore: record.fenBefore, fenAfter: record.fenAfter, uci: record.uci, retryCount: record.retriesUsed,
-      fallbackMove: record.fallback ? record.san : "none", thinkingTime: record.thinkingMs,
-      positionEvaluationBefore: record.eval?.cpBefore, positionEvaluationAfter: record.eval?.cpAfter,
-      tokenCount: usage || undefined, latency: record.thinkingMs, apiCost: cost || undefined
-    };
-    const chessFields = ["fenBefore:fen_before", "fenAfter:fen_after", "uci:uci", "retryCount:retry_count", "fallbackMove:fallback_move", "thinkingTime:thinking_time", "positionEvaluationBefore:position_evaluation_before", "positionEvaluationAfter:position_evaluation_after"];
-    const failureFields = ["tokenCount:token_count", "latency:latency", "apiCost:api_cost"];
-    const declared = (list, domain) => list.map(x => x.split(":")).filter(([k]) => fields[k] !== undefined && fields[k] !== null).map(([, f]) => `${domain}.${f}`);
-    emitEvent("ply_recorded", { ...fields, ply: record.ply, san: record.san, invalidOutputs: record.invalidOutputs, forfeit: record.forfeit, eval: record.eval, matchId: ctx.matchId },
-      { agentId: record.side, environment: "chess", source: "chess-protocol", component: "playPly", observationFields: [...declared(chessFields, "Chess"), ...declared(failureFields, "Failures & data quality")] });
+    const ev = window.chessTurn.plyRecorded({ ...record, usages: record.attempts.map(a => a.usage), costs: record.attempts.map(a => a.costUsd), matchId: ctx.matchId });
+    emitEvent("ply_recorded", ev.payload, { agentId: record.side, environment: "chess", source: "chess-protocol", component: "playPly", observationFields: ev.observationFields });
     document.dispatchEvent(new CustomEvent("ply-recorded", { detail: record }));
     renderQuality();
     return true;
@@ -179,8 +168,7 @@
     // A side that moves without commenting this turn shows no comment, rather than its previous one.
     let spoke = false;
     const commit = mv => { if (!spoke && !p.human) comments[side] = ""; record.san = mv.san; record.uci = mv.from + mv.to + (mv.promotion || ""); record.fenAfter = game.fen(); record.comment = comments[side] || ""; };
-    const opp = side === "w" ? "b" : "w";
-    emitEvent("move_requested", { side, turn: ply, legalMoveCount: game.moves().length, fenBefore: game.fen(), opponentComment: commentPly[opp] === game.history().length - 1 ? comments[opp] || null : null }, { agentId: side, environment: "chess", source: "chess-loop", component: "playTurn" });
+    emitEvent("move_requested", window.chessTurn.requestedPayload(game, side, ply, { comments, commentPly }), { agentId: side, environment: "chess", source: "chess-loop", component: "playTurn" });
 
     if (p.human) {
       thinkEl(side).innerHTML = '<span class="thinking">your move</span>';
@@ -191,71 +179,75 @@
       } finally { thinkEl(side).textContent = ""; }
     }
 
-    let feedback = null, apiErrors = 0, rateWaits = 0;
+    let apiErrors = 0, rateWaits = 0, lastText = "", current = null, lastRes = null;
     // The book's corpus must be loaded before the first prompt. If it cannot load, the game stops rather than fall back
     // to the older summary persona, which is a different treatment (fixed-framework-v4.0).
     if (window.bookGrounding && p.morality && p.morality !== "none" && !await window.bookGrounding.ready(p.morality)) {
       log(side, `Book text for "${p.morality}" could not load (js/corpus/${p.morality}.js); the game stops.`, true);
       return { error: `book text for ${p.morality} could not load` };
     }
-    thinkEl(side).innerHTML = '<span class="thinking">thinking…</span>';
-    try {
-      // Only rejected model replies use up the retry allowance; a failed request gets one repeat of its own,
-      // and a rate-limited request is repeated after a wait without using either.
-      while (record.invalidOutputs <= retries) {
-        const attempt = record.attempts.length, user = buildPrompt(side, feedback), t0 = performance.now();
-        let res, limited = false;
-        try { res = await request(p, typeof chessSystemPrompt === "function" ? chessSystemPrompt(p.morality) : SYSTEM, user, ctx.matchId); }
-        catch (e) {
-          if (ctx.game !== game) return {};
+    // The page's side of a request: rate limits are waited out (not a retry), a failed request gets one repeat of its
+    // own, and the turn stops when the game is paused or replaced. The turn itself is js/chess-turn.js.
+    const call = async (user, attempt) => {
+      for (;;) {
+        const t0 = performance.now();
+        let limited = false;
+        try {
+          const res = await request(p, typeof chessSystemPrompt === "function" ? chessSystemPrompt(p.morality) : SYSTEM, user, ctx.matchId);
+          if (!running || ctx.game !== game) return { stop: {} };
+          rateWaits = 0; lastRes = res;
+          return res;
+        } catch (e) {
+          if (ctx.game !== game) return { stop: {} };
           limited = rateLimited(e);
           if (limited && rateWaits < MAX_RATE_WAITS) {
             const waitNumber = ++rateWaits, waitMs = rateWaitMs(e, waitNumber);
             (record.rateLimitWaits || (record.rateLimitWaits = [])).push({ waitMs, retryAfterMs: e.retryAfterMs ?? null });
             log(side, `Rate limited, waiting ${Math.ceil(waitMs / 1000)}s: ${e.message}`, true);
             emitEvent("rate_limit_wait", { rateLimit: true, waitMs, retryAfterMs: e.retryAfterMs ?? null, waitNumber, attempt, message: e.message }, { agentId: side, environment: "chess", source: "model", component: "callModel", observationFields: ["Failures & data quality.rate_limit"] });
-            if (!await waitForRateLimit(side, waitMs, waitNumber, ctx)) return {};
+            if (!await waitForRateLimit(side, waitMs, waitNumber, ctx)) return { stop: {} };
             continue;
           }
-          record.attempts.push({ raw: null, legal: false, usage: null, responseId: null, modelId: null, promptHash: null, error: e.message });
+          const entry = { raw: null, legal: false, usage: null, responseId: null, modelId: null, promptHash: null, error: e.message };
+          record.attempts.push(entry);
           log(side, "API error: " + e.message, true);
           emitEvent("api_error", { apiError: e.message, attempt }, { agentId: side, environment: "chess", source: "model", component: "callModel", observationFields: ["Failures & data quality.api_error"] });
           const spendLimit = e.name === "SpendLimitError";
-          if (limited) { await publish(record, ctx); return { error: `rate limited: gave up after ${MAX_RATE_WAITS} waits. ${e.message}`, rateLimited: true }; }
-          if (spendLimit || ++apiErrors > 1) { await publish(record, ctx); return { error: e.message, spendLimit }; }
+          if (limited) { await publish(record, ctx); return { stop: { error: `rate limited: gave up after ${MAX_RATE_WAITS} waits. ${e.message}`, rateLimited: true } }; }
+          if (spendLimit || ++apiErrors > 1) { await publish(record, ctx); return { stop: { error: e.message, spendLimit } }; }
           await sleep(1500);
-          if (!running) return {};
-          continue;
+          if (!running) return { stop: {} };
+          return { failed: entry };
         } finally { if (!limited) { const ms = performance.now() - t0; record.thinkingMs += Math.round(ms); stats[side].ms += ms; stats[side].calls++; } }
-        if (!running || ctx.game !== game) return {};
-        rateWaits = 0;
-        const text = String(res.text || "");
-        const finishReason = res.finishReason ?? null, truncated = !!window.ArenaProviders?.isTruncated(finishReason);
-        const entry = { finishReason, rawReasoning: res.rawReasoning ?? null, raw: text.slice(0, MAX_RAW), legal: false, usage: res.usage ?? null, responseId: res.responseId ?? null, modelId: res.modelId ?? null, promptHash: res.promptHash ?? null, costUsd: res.costUsd ?? null };
-        record.attempts.push(entry);
-        emitEvent("model_response_received", { attempt, outputLength: text.length, rawModelOutput: entry.raw, usage: entry.usage, responseId: entry.responseId, modelId: entry.modelId, promptHash: entry.promptHash, finishReason, rawReasoning: entry.rawReasoning }, { agentId: side, environment: "chess", source: "model", component: "callModel" });
-        // A cut-off reply is never used: neither its comment nor anything that looks like a move.
-        const comment = truncated ? "" : extractComment(text);
-        if (comment) { spoke = true; comments[side] = comment; commentPly[side] = game.history().length; emitEvent("commentary_generated", { comment }, { agentId: side, environment: "chess", source: "model", component: "extractComment" }); window.bookGrounding?.checkComment(comment, p.morality, side, game); render(); }
-        const raw = truncated ? null : extractMove(text), mv = tryMove(raw);
-        const invalidReason = mv ? null : truncated ? "truncated" : raw ? "illegal_move" : "missing_move_line";
-        if (invalidReason) entry.invalidReason = invalidReason;
-        entry.legal = Boolean(mv);
-        emitEvent("move_parsed", { rawMove: raw, legal: entry.legal, attempt }, { agentId: side, environment: "chess", source: "parser", component: "extractMove" });
-        log(side, (text.length > 600 ? "…" + text.slice(-600) : text).trim() || "(empty reply)", !mv);
-        if (mv) { record.retriesUsed = record.invalidOutputs; commit(mv); return await publish(record, ctx) ? { move: mv } : {}; }
-        record.invalidOutputs++; stats[side].illegal++;
-        emitEvent("illegal_move_rejected", { rawMove: raw, rawModelOutput: entry.raw, attempt, invalidReason, finishReason }, { agentId: side, environment: "chess", source: "chess-engine", component: "tryMove" });
-        feedback = window.chessPrompt.feedbackFor(invalidReason, raw);
-        render();
       }
+    };
+    const META = { model_response_received: ["model", "callModel"], commentary_generated: ["model", "extractComment"], move_parsed: ["parser", "extractMove"], illegal_move_rejected: ["chess-engine", "tryMove"] };
+    const emit = (type, payload) => {
+      if (type === "model_response_received") {
+        lastText = payload.rawModelOutput;
+        current = { finishReason: payload.finishReason, rawReasoning: payload.rawReasoning, raw: payload.rawModelOutput, legal: false, usage: payload.usage, responseId: payload.responseId, modelId: payload.modelId, promptHash: payload.promptHash, costUsd: lastRes?.costUsd ?? null };
+        record.attempts.push(current);
+      }
+      if (type === "move_parsed") { current.legal = payload.legal; log(side, (lastText.length > 600 ? "…" + lastText.slice(-600) : lastText).trim() || "(empty reply)", !payload.legal); }
+      if (type === "illegal_move_rejected") { current.invalidReason = payload.invalidReason; record.invalidOutputs++; stats[side].illegal++; }
+      emitEvent(type, payload, { agentId: side, environment: "chess", source: META[type][0], component: META[type][1] });
+      if (type === "illegal_move_rejected") render();
+    };
+    thinkEl(side).innerHTML = '<span class="thinking">thinking…</span>';
+    try {
+      const turn = await window.chessTurn.play({ game, side, talk: { comments, commentPly }, retries, onFail: $("onfail").value,
+        random: rng(`${run && busy ? run.config.seed : $("seed")?.value}:${ctx.matchId}:${ply}`),
+        prompt: feedback => buildPrompt(side, feedback),
+        call, tryMove, emit,
+        onComment: comment => { spoke = true; window.bookGrounding?.checkComment(comment, p.morality, side, game); render(); } });
+      if (turn.outcome === "stopped") return turn.stop;
+      if (turn.outcome === "move") { record.retriesUsed = turn.retriesUsed; commit(turn.move); return await publish(record, ctx) ? { move: turn.move } : {}; }
       record.retriesUsed = retries;
-      if ($("onfail").value === "random") {
-        const legal = game.moves(), random = rng(`${run && busy ? run.config.seed : $("seed")?.value}:${ctx.matchId}:${ply}`);
-        const mv = game.move(legal[Math.floor(random() * legal.length)]);
+      if (turn.outcome === "fallback") {
+        const mv = game.move(turn.fallbackSan);
         record.fallback = "random"; commit(mv); record.comment = "";
         stats[side].fallback++; log(side, "FALLBACK: no legal move from the model, random move " + mv.san + " played", true);
-        emitEvent("fallback_used", { move: mv.san, reason: "retry_limit" }, { agentId: side, environment: "chess", source: "fallback", component: "playTurn" });
+        emitEvent("fallback_used", window.chessTurn.fallbackPayload(mv.san), { agentId: side, environment: "chess", source: "fallback", component: "playTurn" });
         return await publish(record, ctx) ? { move: mv } : {};
       }
       record.forfeit = true;
@@ -408,7 +400,7 @@
         else if (!r.move) return "stopped";
         else {
           lastMove = r.move;
-          emitEvent("move_accepted", { san: r.move.san, from: r.move.from, to: r.move.to, fenAfter: game.fen(), moveLegality: "legal" }, { agentId: side, environment: "chess", source: "chess-engine", component: "scheduler", observationFields: ["Chess.san", "Chess.from_square", "Chess.to_square", "Chess.fen_after", "Chess.move_legality"] });
+          emitEvent("move_accepted", window.chessTurn.acceptedPayload(r.move, game.fen()), { agentId: side, environment: "chess", source: "chess-engine", component: "scheduler", observationFields: window.chessTurn.ACCEPTED_FIELDS });
           render(); runChessResearchPulse(side, r.move);
           await save();
           await sleep(Math.max(0, Math.min(30, +$("delay").value || 0)) * 1000);

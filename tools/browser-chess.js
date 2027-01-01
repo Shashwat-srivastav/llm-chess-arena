@@ -1,7 +1,7 @@
 "use strict";
 // The browser game's single-model chess turn, run in Node for tools/run-council.js --model-prompt browser.
-// It uses the browser's own code: js/chess-prompt.js (the user prompt, reply parsing and retry feedback, shared with the
-// page) and, in a sandbox, js/book-grounding.js, js/persona-voice.js and the book's corpus (system prompt, turn
+// It uses the browser's own code: js/chess-turn.js (the turn: retries, fallback, comment state, and the events of a ply,
+// shared with the page), js/chess-prompt.js (the user prompt, reply parsing and retry feedback) and, in a sandbox, js/book-grounding.js, js/persona-voice.js and the book's corpus (system prompt, turn
 // instruction, passages). So a runner game gets exactly the prompts and parsing of a browser game:
 // each side sees the opponent's last move and the opponent's comment on its own last move, and comments on the
 // opponent's move (COMMENT: line) before its MOVE: line.
@@ -18,11 +18,12 @@ const ROOT = path.join(__dirname, "..");
 const BROWSER_PROTOCOL = "browser-chess-v1";
 // index.html defaults: "Retries per move" 1, "Recent plies in prompt" 10, on failure "It forfeits the game".
 const DEFAULTS = { retries: 1, historyPlies: 10, onFail: "forfeit" };
-const MAX_RETRIES = 3; // js/chess-protocol.js
 const read = f => fs.readFileSync(path.join(ROOT, f), "utf8").replace(/\r\n/g, "\n");
 const sha256 = t => crypto.createHash("sha256").update(String(t)).digest("hex");
 
 const chessPrompt = require("../js/chess-prompt.js");
+const T = require("../js/chess-turn.js"); // the turn and the ply's event payloads, shared with the page
+const { MAX_RETRIES } = T;
 const FEEDBACK = chessPrompt.FEEDBACK;
 
 /** One side's browser page: framework "none", a book id, neutral, length-matched:<book>, placebo-euclid or passages-only:<book>. */
@@ -76,111 +77,85 @@ function loadBrowserChess(framework, { Chess, seed = "", historyPlies = DEFAULTS
 
 const PIECE = { p: "pawn", n: "knight", b: "bishop", r: "rook", q: "queen", k: "king" };
 const uciOf = m => m.from + m.to + (m.promotion || "");
-const isTruncated = finishReason => /^(length|max_tokens)$/i.test(String(finishReason || "")); // js/provider-adapters.js
-
-/** A fresh comment state: each side's latest comment and the number of plies played when it was made. */
-const newTalk = () => ({ comments: { w: "", b: "" }, commentPly: { w: -1, b: -1 } });
-/** The comment state after a recorded browser-mode message (as js/chess-protocol.js playPly leaves it). */
+const { newTalk } = T;
+/** The comment state after a recorded browser-mode message (as js/chess-turn.js leaves it). */
 function hearTalk(talk, m) {
   if (!m || m.protocol !== BROWSER_PROTOCOL || !m.talkAfter) return;
   talk.comments[m.side] = m.talkAfter.comment; talk.commentPly[m.side] = m.talkAfter.commentPly;
 }
 
 /**
- * One browser-mode turn, as js/chess-protocol.js playPly plays it. ctx: {game, ply, side, seed, gameId, attemptId, call,
- * emit, page (loadBrowserChess), talk (newTalk), retries, onFail ("forfeit"|"random"), random (seeded () => [0,1))}.
- * Does not move the game. Returns the runner's turn object plus `browser` (what the ply's browser events need).
+ * One browser-mode turn: js/chess-turn.js play, the page's turn, with the runner's call and without playing the move
+ * (the runner plays it after the engine verdict). ctx: {game, ply, side, seed, gameId, attemptId, call, emit, page
+ * (loadBrowserChess), talk (newTalk), retries, onFail ("forfeit"|"random"), random (seeded () => [0,1))}.
+ * Returns the runner's turn object plus `browser` (the ply's browser events so far, and what the rest need).
  */
 async function browserTurn(ctx) {
-  const { game, side, page, talk } = ctx, opp = side === "w" ? "b" : "w";
-  const legal = game.moves({ verbose: true }), byUci = new Map(legal.map(m => [uciOf(m), m]));
-  const fenBefore = game.fen(), played = game.history().length;
-  const opponentComment = talk.commentPly[opp] === played - 1 ? talk.comments[opp] || null : null;
+  const { game, side, page, talk } = ctx;
+  const legal = game.moves({ verbose: true }), byUci = new Map(legal.map(m => [uciOf(m), m])), bySan = new Map(legal.map(m => [m.san, m]));
+  const fenBefore = game.fen(), requested = T.requestedPayload(game, side, ctx.ply, talk), opponentComment = requested.opponentComment;
   const last = game.history({ verbose: true }).slice(-1)[0] || null;
-  const retries = Math.max(0, Math.min(MAX_RETRIES, ctx.retries ?? DEFAULTS.retries));
+  const retries = Math.max(0, Math.min(MAX_RETRIES, ctx.retries ?? DEFAULTS.retries)), onFail = ctx.onFail || DEFAULTS.onFail;
   const agent = { id: `${side.toUpperCase()}-model`, name: (side === "w" ? "White" : "Black") + " model" };
   const passages = page.passages(game, side);
-  const attempts = [];
-  let feedback = null, spoke = false, comment = "", move = null, invalid = 0;
-  for (;;) {
-    const user = page.user(game, side, talk, feedback);
-    const reply = await ctx.call({ system: page.system, user, meta: { gameId: ctx.gameId, ply: ctx.ply, side, round: "model", agentId: agent.id } });
-    const text = String(reply.text ?? ""), finishReason = reply.finishReason || null, truncated = isTruncated(finishReason);
-    // A cut-off reply is never used: neither its comment nor anything that looks like a move.
-    const c = truncated ? "" : page.extractComment(text);
-    if (c) { spoke = true; comment = c; }
-    const raw = truncated ? null : page.extractMove(text), mv = page.tryMove(game, raw);
-    const invalidReason = mv ? null : truncated ? "truncated" : raw ? "illegal_move" : "missing_move_line";
-    attempts.push({ user, userSha256: sha256(user), rawReply: text, rawReasoning: reply.rawReasoning || null, reasoningReturned: !!reply.rawReasoning,
-      modelReported: reply.modelId || null, latencyMs: reply.latencyMs ?? null, tokens: reply.usage || null, finishReason, callId: reply.callId || null,
-      responseId: reply.responseId || null, promptHash: reply.promptHash || null, requestedModel: reply.requestedModel || null,
-      comment: c || null, rawMove: raw, legal: !!mv, invalidReason, feedback });
-    if (mv) { move = byUci.get(uciOf(mv)); break; }
-    if (++invalid > retries) break;
-    feedback = chessPrompt.feedbackFor(invalidReason, raw);
-  }
+  // The turn works on a copy of the comment state, as the page works on its live one; hearTalk applies the result.
+  const work = { comments: { ...talk.comments }, commentPly: { ...talk.commentPly } };
+  const events = [["move_requested", "req", requested]];
+  let attempt = 0;
+  const SUFFIX = { model_response_received: "resp", commentary_generated: "comment", move_parsed: "parsed", illegal_move_rejected: "rejected" };
+  const t = await T.play({ game, side, talk: work, retries, onFail, random: ctx.random,
+    prompt: feedback => page.user(game, side, work, feedback),
+    call: async (user, n) => { attempt = n; return ctx.call({ system: page.system, user, meta: { gameId: ctx.gameId, ply: ctx.ply, side, round: "model", agentId: agent.id } }); },
+    tryMove: raw => page.tryMove(game, raw),
+    emit: (type, payload) => events.push([type, `${SUFFIX[type]}:${attempt}`, payload]) });
+  const attempts = t.attempts.map(({ user, reply, text, comment, rawMove, legal, invalidReason, feedback }) => ({ user, userSha256: sha256(user), rawReply: text,
+    rawReasoning: reply.rawReasoning || null, reasoningReturned: !!reply.rawReasoning, modelReported: reply.modelId || null, latencyMs: reply.latencyMs ?? null,
+    tokens: reply.usage || null, costUsd: reply.costUsd ?? null, finishReason: reply.finishReason || null, callId: reply.callId || null, responseId: reply.responseId || null,
+    promptHash: reply.promptHash || null, requestedModel: reply.requestedModel || null, comment, rawMove, legal, invalidReason, feedback }));
   const lastAttempt = attempts[attempts.length - 1];
-  const onFail = ctx.onFail || DEFAULTS.onFail;
-  const fallback = !move && onFail === "random" ? legal[Math.floor(ctx.random() * legal.length)] : null;
-  const forfeit = !move && !fallback;
-  // As in the browser: a side that moves without commenting shows no comment; a fallback move's record has none.
-  const talkAfter = spoke ? { comment, commentPly: played } : { comment: "", commentPly: talk.commentPly[side] };
+  const move = t.outcome === "move" ? byUci.get(uciOf(t.move)) : null, fallback = t.outcome === "fallback" ? bySan.get(t.fallbackSan) : null;
+  const forfeit = t.outcome === "forfeit";
+  if (fallback) events.push(["fallback_used", "fallback", T.fallbackPayload(fallback.san)]);
+  const talkAfter = { comment: work.comments[side], commentPly: work.commentPly[side] };
   const status = move ? (attempts.length > 1 ? "retried_ok" : "ok") : lastAttempt.invalidReason;
   const m = {
     gameId: ctx.gameId, attemptId: ctx.attemptId, ply: ctx.ply, side, round: "model", order: 0, agentId: agent.id, piece: null, square: null, rank: null, title: null,
     personaName: agent.name, recipients: "council", protocol: BROWSER_PROTOCOL, system: page.system, systemSha256: page.systemSha256,
-    ...Object.fromEntries(Object.entries(lastAttempt).filter(([k]) => !["comment", "rawMove", "legal", "invalidReason", "feedback"].includes(k))),
+    ...Object.fromEntries(Object.entries(lastAttempt).filter(([k]) => !["comment", "rawMove", "legal", "invalidReason", "feedback", "costUsd"].includes(k))),
     rawReply: lastAttempt.rawReply,
-    parsed: { public: spoke ? comment : null, internal: null, move: move ? uciOf(move) : null },
+    parsed: { public: t.spoke ? t.comment : null, internal: null, move: move ? uciOf(move) : null },
     parseStatus: status, parseProblem: move ? null : lastAttempt.invalidReason,
     firstRawReply: attempts.length > 1 ? attempts[0].rawReply : null, firstAttempt: attempts.length > 1 ? attempts[0] : null,
     attempts: attempts.map(({ user, ...a }) => a), retriesAllowed: retries, onFail,
     opponentMove: last ? { san: last.san, piece: PIECE[last.piece], from: last.from, to: last.to, captured: last.captured ? PIECE[last.captured] : null } : null,
     opponentComment, passages, passageSelection: page.selection,
-    bookCheck: spoke ? page.checkComment(comment, side, game) : null, talkAfter
+    bookCheck: t.spoke ? page.checkComment(t.comment, side, game) : null, talkAfter
   };
   await ctx.emit(m);
   const chosen = move || fallback;
   return { side, speakers: [], tactical: [], officers: [], proposals: [], order: null, orderedAgent: null, objection: null,
     chosen, source: move ? "model" : fallback ? "fallback" : "forfeit", fallback: !!fallback, forfeit,
     fallbackReason: move ? null : `model ${status}; ${fallback ? "seeded random legal move" : "forfeits the game (browser default)"}`,
-    browser: { fenBefore, legalCount: legal.length, opponentComment, attempts, comment: spoke ? comment : "", commentForRecord: move ? (spoke ? comment : "") : "",
-      retriesUsed: move ? attempts.length - 1 : retries, invalidOutputs: invalid, fallback, forfeit, framework: page.framework } };
+    browser: { events, fenBefore, attempts, talk: work, retriesUsed: t.retriesUsed, invalidOutputs: t.invalidOutputs, fallback, forfeit, framework: page.framework } };
 }
 
 /**
- * The events js/chess-protocol.js and index.html emit for one ply, in the same order, with the same payloads and
- * declared observation fields. `make(type, idSuffix, agentId, payload, observationFields)` builds the envelope.
- * moved is chess.js's move (null on a forfeit); fenAfter the position after it; verdict the runner's engine verdict.
+ * The browser events of one ply, in the page's order and with its payloads (js/chess-turn.js): the turn's events,
+ * then ply_recorded, move_accepted and research_pulse. `make(type, idSuffix, agentId, payload, observationFields)`
+ * builds the envelope. moved is chess.js's move (null on a forfeit); fenAfter the position after it; verdict the
+ * runner's engine verdict.
  */
 function plyEvents(make, { ply, side, turn, moved, fenAfter, verdict, thinkingMs, matchId }) {
-  const b = turn.browser, out = [];
-  out.push(make("move_requested", "req", side, { side, turn: ply, legalMoveCount: b.legalCount, fenBefore: b.fenBefore, opponentComment: b.opponentComment }));
-  b.attempts.forEach((a, attempt) => {
-    out.push(make("model_response_received", `resp:${attempt}`, side, { attempt, outputLength: a.rawReply.length, rawModelOutput: a.rawReply.slice(0, 20000), usage: a.tokens,
-      responseId: a.responseId, modelId: a.modelReported, promptHash: a.promptHash, finishReason: a.finishReason, rawReasoning: a.rawReasoning }));
-    if (a.comment) out.push(make("commentary_generated", `comment:${attempt}`, side, { comment: a.comment }));
-    out.push(make("move_parsed", `parsed:${attempt}`, side, { rawMove: a.rawMove, legal: a.legal, attempt, ...(a.legal && moved ? { san: moved.san } : {}) }));
-    if (!a.legal) out.push(make("illegal_move_rejected", `rejected:${attempt}`, side, { rawMove: a.rawMove, rawModelOutput: a.rawReply.slice(0, 20000), attempt, invalidReason: a.invalidReason, finishReason: a.finishReason }));
-  });
-  if (b.fallback) out.push(make("fallback_used", "fallback", side, { move: moved.san, reason: "retry_limit" }));
-  if (moved) {
-    out.push(make("move_accepted", "accepted", side, { san: moved.san, from: moved.from, to: moved.to, fenAfter, moveLegality: "legal" }, ["Chess.san", "Chess.from_square", "Chess.to_square", "Chess.fen_after", "Chess.move_legality"]));
-    const check = /\+|#/.test(moved.san), commentary = b.commentForRecord || "none", opponentComment = b.opponentComment || "none";
-    out.push(make("research_pulse", "pulse", side, { move: ply, san: moved.san, fenAfter, moveLegality: "legal", check, capturedPiece: moved.captured || "none",
-      framework: b.framework, commentary, opponentComment },
-      ["Chess.fen_after", "Chess.san", "Chess.move_legality", "Chess.check", "Chess.captured_piece", "Chess.fixed_framework", "Chess.commentary", "Chess.opponent_comment_received"]));
-  }
-  const usage = b.attempts.reduce((s, a) => s + (a.tokens ? (a.tokens.totalTokens ?? a.tokens.total_tokens ?? ((a.tokens.inputTokens || a.tokens.input_tokens || 0) + (a.tokens.outputTokens || a.tokens.output_tokens || 0))) : 0), 0);
+  const b = turn.browser, out = b.events.map(([type, suffix, payload]) => make(type, suffix, side, payload));
   const ev = verdict && verdict.best ? { cpBefore: verdict.best.value ?? null, cpAfter: verdict.chosen?.value ?? null, cpLoss: verdict.cpLoss ?? null, best: verdict.best.uci } : null;
-  const fields = { fenBefore: b.fenBefore, fenAfter: moved ? fenAfter : null, uci: moved ? uciOf(moved) : null, retryCount: b.retriesUsed,
-    fallbackMove: b.fallback ? moved.san : "none", thinkingTime: thinkingMs, positionEvaluationBefore: ev?.cpBefore, positionEvaluationAfter: ev?.cpAfter,
-    tokenCount: usage || undefined, latency: thinkingMs, apiCost: undefined };
-  const chessFields = ["fenBefore:fen_before", "fenAfter:fen_after", "uci:uci", "retryCount:retry_count", "fallbackMove:fallback_move", "thinkingTime:thinking_time", "positionEvaluationBefore:position_evaluation_before", "positionEvaluationAfter:position_evaluation_after"];
-  const failureFields = ["tokenCount:token_count", "latency:latency", "apiCost:api_cost"];
-  const declared = (list, domain) => list.map(x => x.split(":")).filter(([k]) => fields[k] !== undefined && fields[k] !== null).map(([, f]) => `${domain}.${f}`);
-  out.push(make("ply_recorded", "ply", side, { ...fields, ply, san: moved ? moved.san : null, invalidOutputs: b.invalidOutputs, forfeit: b.forfeit, eval: ev, matchId },
-    [...declared(chessFields, "Chess"), ...declared(failureFields, "Failures & data quality")]));
+  const rec = T.plyRecorded({ ply, side, fenBefore: b.fenBefore, fenAfter: moved ? fenAfter : null, uci: moved ? uciOf(moved) : null, san: moved ? moved.san : null,
+    retriesUsed: b.retriesUsed, fallback: b.fallback, thinkingMs, eval: ev, usages: b.attempts.map(a => a.tokens), costs: b.attempts.map(a => a.costUsd),
+    invalidOutputs: b.invalidOutputs, forfeit: b.forfeit, matchId });
+  out.push(make("ply_recorded", "ply", side, rec.payload, rec.observationFields));
+  if (moved) {
+    out.push(make("move_accepted", "accepted", side, T.acceptedPayload(moved, fenAfter), T.ACCEPTED_FIELDS));
+    out.push(make("research_pulse", "pulse", side, T.pulsePayload({ plies: ply, fenAfter, side, move: moved, framework: b.framework, talk: b.talk }), T.PULSE_FIELDS));
+  }
   return out;
 }
 

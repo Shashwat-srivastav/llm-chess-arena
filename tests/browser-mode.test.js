@@ -61,7 +61,7 @@ test("each side is shown the opponent's last move and comment, and comments on t
   assert.equal(msgs[0].passages, null);
   // The browser's own events, in the browser's order, environment "chess".
   const ply2 = all(db).filter(e => e.environment === "chess" && e.roundId === 2).map(e => e.eventType);
-  assert.deepEqual(ply2, ["move_requested", "model_response_received", "commentary_generated", "move_parsed", "move_accepted", "research_pulse", "ply_recorded"]);
+  assert.deepEqual(ply2, ["move_requested", "model_response_received", "commentary_generated", "move_parsed", "ply_recorded", "move_accepted", "research_pulse"]);
   assert.equal(of(db, "move_requested")[1].rawPayload.opponentComment, "reply 1.");
   const pulse = of(db, "research_pulse")[1];
   assert.equal(pulse.rawPayload.opponentComment, "reply 1.");
@@ -93,13 +93,13 @@ test("a bad reply is retried with the browser's feedback; then the side forfeits
   assert.equal(of(db, "game_end").length, 1);
 });
 
-test("--on-fail random plays a seeded legal move instead, with no comment on record", async () => {
+test("--on-fail random plays a seeded legal move; the ply keeps no comment, the move summary shows what was said (as the page)", async () => {
   const db = openDatabase(":memory:");
   const client = fakeClient(db, ({ user }, n) => (user.startsWith("You are Black") && n === 2 ? "COMMENT: lost.\nnothing" : talker({ user }, n)));
   assert.equal(await main(argv("--plies", "4", "--retries", "0", "--on-fail", "random"), deps(client)), 0);
   assert.equal(of(db, "fallback_used").length, 1);
   assert.equal(of(db, "council_ply")[1].rawPayload.fallback, true);
-  assert.equal(of(db, "research_pulse")[1].rawPayload.commentary, "none");
+  assert.equal(of(db, "research_pulse")[1].rawPayload.commentary, "lost."); // index.html runChessResearchPulse reads the comment state
   assert.equal(of(db, "council_ply").length, 4);
 });
 
@@ -124,9 +124,10 @@ test("without --model-prompt the runner records no browser events and rejects br
   await assert.rejects(main([...plain, "--retries", "1"], deps(client)), /only with --model-prompt browser/);
 });
 
-test("the browser and the runner share one prompt module; every arm builds its prompts", () => {
+test("the browser and the runner share one turn and one prompt module; every arm builds its prompts", () => {
   const read = f => fs.readFileSync(path.join(__dirname, "..", f), "utf8");
-  assert.match(read("js/chess-protocol.js"), /window\.chessPrompt\.feedbackFor\(invalidReason, raw\)/);
+  assert.match(read("js/chess-protocol.js"), /window\.chessTurn\.play\(/);
+  assert.match(read("tools/browser-chess.js"), /T\.play\(/);
   assert.match(read("index.html"), /window\.chessPrompt\.buildUserPrompt\(/);
   assert.equal(B.FEEDBACK, require("../js/chess-prompt.js").FEEDBACK);
   // Every arm builds its system prompt; a book arm's user prompt carries passages.

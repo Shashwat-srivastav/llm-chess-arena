@@ -194,6 +194,7 @@
 
 <script src="js/chess.js"></script>
 <script src="js/chess-prompt.js"></script>
+<script src="js/chess-turn.js"></script>
 <script src="js/provider-adapters.js"></script><script src="js/api-client.js"></script>
 <script src="js/personas/dharmic.js"></script><script src="js/personas/abrahamic.js"></script><script src="js/personas/kafka.js"></script><script src="js/personas/dostoevsky.js"></script>
 <script src="js/persona-voice.js"></script>
@@ -523,7 +524,7 @@ function runChessResearchPulse(side, move) {
     move: game.history().length, side: side === "w" ? "White" : "Black", san: move?.san || "unknown",
     persona
   };
-  const event = emitEvent("research_pulse", { move: pulse.move, san: pulse.san, fenAfter: game.fen(), moveLegality: "legal", check, capturedPiece: move?.captured || "none", framework: players[side]?.morality || "none", commentary: comments[side] || "none", opponentComment: comments[side === "w" ? "b" : "w"] || "none" }, { agentId: side, source: "research-observatory", component: "runChessResearchPulse", observationFields: ["Chess.fen_after", "Chess.san", "Chess.move_legality", "Chess.check", "Chess.captured_piece", "Chess.fixed_framework", "Chess.commentary", "Chess.opponent_comment_received"] });
+  const event = emitEvent("research_pulse", window.chessTurn.pulsePayload({ plies: game.history().length, fenAfter: game.fen(), side, move, framework: players[side]?.morality, talk: { comments, commentPly } }), { agentId: side, source: "research-observatory", component: "runChessResearchPulse", observationFields: window.chessTurn.PULSE_FIELDS });
   const meta = { eventId: event?.eventId, provenance: { source: "research-observatory", component: "runChessResearchPulse", eventId: event?.eventId } };
   recordObservation("Chess", "fen_after", game.fen(), "chess-engine", meta);
   recordObservation("Chess", "san", pulse.san, "chess-engine", meta);
@@ -841,7 +842,7 @@ async function loop() {
     if (r.error) return finish(`${name} stopped: API error — check key/model. (${r.error})`);
     if (r.resign) return finish(`${name} resigns — ${side === "w" ? "Black" : "White"} wins`);
     if (r.forfeit) return finish(`${name} forfeits — no legal move after retries. ${side === "w" ? "Black" : "White"} wins`);
-    lastMove = r.move; emitEvent("move_accepted", { san: r.move?.san, from: r.move?.from, to: r.move?.to, fenAfter: game.fen(), moveLegality: "legal" }, { agentId: side, environment: "chess", source: "chess-engine", component: "loop", observationFields: ["Chess.san", "Chess.from_square", "Chess.to_square", "Chess.fen_after", "Chess.move_legality"] }); render();
+    lastMove = r.move; emitEvent("move_accepted", window.chessTurn.acceptedPayload(r.move, game.fen()), { agentId: side, environment: "chess", source: "chess-engine", component: "loop", observationFields: window.chessTurn.ACCEPTED_FIELDS }); render();
     const wait = Math.max(0, Math.min(60, +$("analysisWait").value || 0));
     $("status").textContent = `Research observatory running · ${wait}s pause`;
     await sleep(wait * 1000);
