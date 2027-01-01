@@ -277,11 +277,19 @@ This record says what was asked and what came back; it does not make a run repea
 
 The export buttons and file names: [User guide](docs/GUIDE.md#5-procedures), 5.15.
 
+### Power (simulation)
+
+`tools/power-sim.js` estimates, by simulation, how many games per arm the book-against-control contrast needs on a per-reply yes/no outcome (such as the coder's `moralizes`). Every number follows from the rates, effect and game-to-game spread you assume on the command line; it reads no data and calls no API. The test is Welch's t on per-game shares (games are the clusters), and a design under 10 games per arm counts as no result, as `tools/study-analysis.js` gives no interval there.
+
+```sh
+node tools/power-sim.js --p0 0.10 --p1 0.20 --replies 20 --game-sd 0.5 --games 5,10,20,40 --sims 2000
+```
+
 ## Testing
 
 ```sh
 npm test        # unit tests (server, runners, prompts, coders, evidence tools) and the repository lint
-npm run lint    # the lint alone: syntax, duplicate page functions, code cut out of index.html, line-number citations, unrun tests
+npm run lint    # the lint alone: syntax, duplicate or redeclared page functions, code cut out of index.html, line-number citations, unrun tests, long lines
 ```
 
 No test calls a real provider or spends money; providers and TypeSafe are mocked.
