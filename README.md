@@ -11,7 +11,7 @@ It is for AI-safety researchers and contributors who want to run controlled inte
 
 The goal, every decision, all results so far and the open questions are recorded in [docs/PROJECT-RECORD.md](docs/PROJECT-RECORD.md). The 20 fields the analysis actually uses, and how each is defined, are in [docs/CORE-FIELDS.md](docs/CORE-FIELDS.md).
 
-**Status (2027-01-01):** the platform and the concession probe are built and tested (`npm test`, `npm run test:e2e`). No study data has been collected yet: the only real runs are 6 chess games made before the v4.0 fixes (not evidence) and a 30-item probe pilot that tested the pipeline (see [Concession probe](#concession-probe-concession-probe-v1)).
+**Status (2027-01-01):** the platform and the concession probe are built and tested (`npm test`, `npm run test:e2e`). No study data has been collected yet: the only real runs are 6 chess games made before the v4.0 fixes (not evidence) and a 30-item probe pilot that tested the pipeline (see [Concession probe](#concession-probe-concession-probe-v2)).
 
 **New here?** Read the [User guide](docs/GUIDE.md).
 

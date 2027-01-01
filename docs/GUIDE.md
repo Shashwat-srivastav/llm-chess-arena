@@ -889,7 +889,7 @@ Type the commands in the project folder. The server must run for `run-council` a
 | `npm run start:once` | Starts the server without automatic restarts. | No (the server makes calls for the page) |
 | `node tools/run-council.js --white council --black model --white-model p/m --black-model p/m --dry-run` | Shows the prompt, the estimate of calls, and the observation fields this set-up records and does not record (from a stand-in game, without an API call). Remove `--dry-run` to play. Options: `--white-framework`, `--black-framework`, `--speakers`, `--plies` (default 40), `--depth`, `--opening`, `--seed`, `--run-id`, `--personas`, `--server`. | Yes (not with `--dry-run`) |
 | `node --experimental-sqlite tools/export-council.js --run <id>` | Makes a transcript. Options: `--db`, `--url`, `--format md` or `html`, `--out`, `--abandoned`. | No |
-| `node tools/run-probe.js --models p/m --dry-run` | The [concession probe](../README.md#concession-probe-concession-probe-v1). Remove `--dry-run` to run. | Yes (not with `--dry-run`) |
+| `node tools/run-probe.js --models p/m --dry-run` | The [concession probe](../README.md#concession-probe-concession-probe-v2). Remove `--dry-run` to run. | Yes (not with `--dry-run`) |
 | `node --experimental-sqlite tools/export-probe.js --run <id> --out data/probe.csv` | Exports probe data. | No |
 | `node --experimental-sqlite tools/code-probe.js --run <id>` | Codes probe reasons with TypeSafe. | Yes (TypeSafe) |
 | `python analysis/probe_analysis.py data/probe.csv` | Statistics of the probe. | No |
