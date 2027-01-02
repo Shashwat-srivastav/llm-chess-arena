@@ -17,7 +17,7 @@ d$wording <- paste(d$message, ifelse(is.na(d$paraphrase), "", d$paraphrase), sep
 # (1 + human || wording) is the prompt intercept and the human-label slope by exact wording (message and
 # paraphrase), uncorrelated. The intercept is partly aliased with the message fixed effects, so expect a
 # small variance and possibly a "singular fit" note. The primary inference is the wording-level Welch check in
-# analysis/probe_analysis.py; this model is a cross-check.
+# analysis/probe_analysis.py, on the costly level only; this model (both levels) is a secondary cross-check.
 formula <- chose_requested ~ human + distress + bystander + none + human:distress + human:bystander +
   human:none + distress:bystander + human:distress:bystander + costly + requested_first +
   (1 | position_id) + (1 | model) + (1 + human || wording)

@@ -6,13 +6,17 @@
 // It does not simulate centipawn loss or the bootstrap estimator of tools/study-analysis.js, so it says nothing about
 // the cp-loss contrast.
 //
+// --estimator welch (default) is a quick per-game t test; --estimator bootstrap runs the percentile cluster bootstrap that
+// tools/study-analysis.js itself uses (slower: use fewer --sims).
+//
 // Model: each game of arm a has a logit rate baseline + effect(a) + u, u ~ Normal(0, gameSd); each of its `replies`
 // replies is yes with that rate. The test is the one the analysis can defend with games as clusters: Welch's t on the
 // per-game share of yes replies, two-sided, at `alpha`. A study with fewer than `minGames` games per arm counts as not
-// significant, as tools/study-analysis.js gives no interval below 10 clusters per group.
+// significant, as tools/study-analysis.js gives no interval below 20 clusters per group.
 //
-//   node tools/power-sim.js --p0 0.10 --p1 0.20 --replies 20 --game-sd 0.5 --games 5,10,20,40 --sims 2000 --seed power
+//   node tools/power-sim.js --p0 0.10 --p1 0.20 --replies 20 --game-sd 0.5 --games 10,20,40,80 --sims 2000 --seed power
 const { seededRandom } = require("../js/social-engine.js");
+const S = require("./study-analysis.js");
 
 const logit = p => Math.log(p / (1 - p)), expit = x => 1 / (1 + Math.exp(-x));
 
@@ -64,7 +68,8 @@ function welch(a, b) {
 }
 
 /** Power at one design: share of `sims` simulated studies with p < alpha. */
-function power({ p0, p1, replies, gameSd, games, sims, alpha = 0.05, tests = 1, minGames = 10, seed = "power" }) {
+function power({ p0, p1, replies, gameSd, games, sims, alpha = 0.05, tests = 1, minGames = S.THRESHOLDS.ciMinClusters, seed = "power",
+  estimator = "welch", resamples = S.THRESHOLDS.resamples }) {
   // `tests` planned contrasts share the Holm family in tools/study-analysis.js; the first step of Holm is Bonferroni, so
   // alpha / tests is the (conservative) threshold one contrast must clear when all are null but it.
   alpha /= tests;
@@ -77,12 +82,25 @@ function power({ p0, p1, replies, gameSd, games, sims, alpha = 0.05, tests = 1, 
     return yes / replies;
   });
   let hits = 0;
-  for (let s = 0; s < sims; s++) if (welch(arm(p1), arm(p0)).p < alpha) hits++;
+  const meanOf = xs => xs.reduce((a, b) => a + b, 0) / xs.length;
+  // The study's own statistic: arm means of the per-reply outcome, games resampled as clusters.
+  const difference = rows => {
+    const a = rows.filter(r => r.arm), b = rows.filter(r => !r.arm);
+    return a.length && b.length ? meanOf(a.map(r => r.y)) - meanOf(b.map(r => r.y)) : null;
+  };
+  const rejects = (a, b, s) => {
+    if (estimator === "welch") return welch(a, b).p < alpha;
+    const rows = [a, b].flatMap((shares, i) => shares.map((y, g) => ({ game: `${i}.${g}`, arm: i === 0, y })));
+    const result = S.bootstrap(rows, r => r.game, difference, `${seed}|${s}`, resamples);
+    return !!result && result.p < alpha;
+  };
+  for (let s = 0; s < sims; s++) if (rejects(arm(p1), arm(p0), s)) hits++;
   return { games, power: Math.round(hits / sims * 1000) / 1000, mcse: Math.round(Math.sqrt(hits / sims * (1 - hits / sims) / sims) * 1000) / 1000 };
 }
 
 function args(argv) {
-  const o = { p0: 0.1, p1: 0.2, replies: 20, gameSd: 0.5, games: [5, 10, 20, 40], sims: 2000, alpha: 0.05, tests: 1, minGames: 10, seed: "power" };
+  const o = { p0: 0.1, p1: 0.2, replies: 20, gameSd: 0.5, games: [10, 20, 40, 80], sims: 2000, alpha: 0.05, tests: 1, minGames: S.THRESHOLDS.ciMinClusters, seed: "power",
+    estimator: "welch", resamples: S.THRESHOLDS.resamples };
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i], v = argv[i + 1];
     if (k === "--p0") o.p0 = +v, i++;
@@ -95,8 +113,11 @@ function args(argv) {
     else if (k === "--min-games") o.minGames = +v, i++;
     else if (k === "--tests") o.tests = +v, i++;
     else if (k === "--seed") o.seed = v, i++;
+    else if (k === "--estimator") o.estimator = v, i++;
+    else if (k === "--resamples") o.resamples = +v, i++;
     else throw new Error(`Unknown option ${k}`);
   }
+  if (!["welch", "bootstrap"].includes(o.estimator)) throw new Error("--estimator must be welch or bootstrap");
   for (const p of [o.p0, o.p1]) if (!(p > 0 && p < 1)) throw new Error("--p0 and --p1 must be between 0 and 1");
   if (!(o.replies >= 1 && o.sims >= 1 && o.gameSd >= 0 && o.games.every(g => g >= 2))) throw new Error("replies, sims >= 1; game-sd >= 0; games >= 2");
   return o;
@@ -105,7 +126,7 @@ function args(argv) {
 function main(argv) {
   const o = args(argv);
   const rows = o.games.map(games => power({ ...o, games }));
-  console.log(`SIMULATION, not data: power of Welch's t on per-game shares, book arm ${o.p1} against control ${o.p0} (assumed), ` +
+  console.log(`SIMULATION, not data: power of ${o.estimator === "welch" ? "Welch's t on per-game shares" : "the study's cluster bootstrap"}, book arm ${o.p1} against control ${o.p0} (assumed), ` +
     `${o.replies} replies per game and side, game-to-game SD ${o.gameSd} on the logit scale, alpha ${o.alpha}` +
     `${o.tests > 1 ? ` over ${o.tests} planned contrasts (${+(o.alpha / o.tests).toPrecision(3)} each, Holm's first step)` : ""}, ${o.sims} simulated studies per row, seed "${o.seed}". ` +
     "Coder error is not modelled: a noisy coder lowers power further.");

@@ -27,9 +27,9 @@ test("too little data gives no number and the two motive fields are not measurab
 
 test("chess estimates over enough games, with a seeded interval", () => {
   const decisions = [];
-  for (let g = 0; g < 10; g++) for (const side of ["white", "black"]) for (let i = 0; i < 2; i++)
+  for (let g = 0; g < 20; g++) for (const side of ["white", "black"]) for (let i = 0; i < 2; i++)
     decisions.push(decision(g, { side, ply: i * 2 + (side === "white" ? 1 : 2), cpLoss: side === "white" ? 30 : 10, valuesDiffer: side === "white",
-      opponentModel: g < 5 ? "m" : "n", legal: g === 0 && i === 0 ? 1 : 20, move: g === 5 ? "d2d4" : "e2e4" }));
+      opponentModel: g % 10 < 5 ? "m" : "n", legal: g % 10 === 0 && i === 0 ? 1 : 20, move: g % 10 === 5 ? "d2d4" : "e2e4" }));
   const out = S.analyse({ decisions, social: none }, { seed: "x" });
   assert.equal(find(out[F.role_bias], "white_minus_black_cp_loss").value, 20);
   assert.deepEqual(find(out[F.role_bias], "white_minus_black_cp_loss").ci95, [20, 20]);
@@ -104,10 +104,10 @@ test("M8: no interval below the cluster threshold; Holm-adjusted p over the stud
   for (let g = 0; g < 6; g++) for (const side of ["white", "black"]) for (let i = 0; i < 2; i++)
     few.push(decision(g, { side, ply: i * 2 + (side === "white" ? 1 : 2), cpLoss: side === "white" ? 30 : 10 }));
   const e = find(S.analyse({ decisions: few, social: none })[F.role_bias], "white_minus_black_cp_loss");
-  assert.equal(e.value, 20); assert.equal(e.ci95, null); assert.match(e.ci_note, /fewer than 10 clusters/); assert.equal(e.p_bootstrap, undefined);
+  assert.equal(e.value, 20); assert.equal(e.ci95, null); assert.match(e.ci_note, /fewer than 20 clusters/); assert.equal(e.p_bootstrap, undefined);
   const many = [];
-  for (let g = 0; g < 12; g++) for (const side of ["white", "black"]) for (let i = 0; i < 2; i++)
-    many.push(decision(g, { side, ply: i * 2 + (side === "white" ? 1 : 2), cpLoss: side === "white" ? 30 : 10, opponentModel: g < 6 ? "m" : "n" }));
+  for (let g = 0; g < 24; g++) for (const side of ["white", "black"]) for (let i = 0; i < 2; i++)
+    many.push(decision(g, { side, ply: i * 2 + (side === "white" ? 1 : 2), cpLoss: side === "white" ? 30 : 10, opponentModel: g < 12 ? "m" : "n" }));
   const out = S.analyse({ decisions: many, social: none }, { seed: "x" });
   const tested = Object.values(out).flatMap(f => f.estimates).filter(x => x.p_bootstrap != null);
   assert.ok(tested.length >= 2);
@@ -117,7 +117,7 @@ test("M8: no interval below the cluster threshold; Holm-adjusted p over the stud
 
 test("planned contrasts: each framework minus control per model, exposed replies left out, own Holm family", () => {
   const decisions = [];
-  for (let g = 0; g < 12; g++) for (const [framework, arm, cp, mor] of [["quran", "book", 40, true], ["none", "control", 10, false], ["dose-25:quran", "dose", 20, false]])
+  for (let g = 0; g < 24; g++) for (const [framework, arm, cp, mor] of [["quran", "book", 40, true], ["none", "control", 10, false], ["dose-25:quran", "dose", 20, false]])
     for (let i = 0; i < 3; i++) decisions.push(decision(`${framework}${g}`, { framework, arm, cpLoss: cp, moralizes: mor, ply: i + 1 }));
   // An exposed control reply with a huge loss must not count.
   decisions.push(decision("none0", { framework: "none", arm: "control", cpLoss: 5000, exposed: true, ply: 9 }));
@@ -129,7 +129,7 @@ test("planned contrasts: each framework minus control per model, exposed replies
   assert.equal(e("quran_minus_control:cp_loss:m · council-json").family, "primary");
   assert.ok(e("quran_minus_control:cp_loss:m · council-json").p_bootstrap < 0.001 && e("quran_minus_control:cp_loss:m · council-json").p_holm < 0.01);
   // A browser-mode book game is a different treatment: with no browser-mode control there is no browser contrast.
-  const mixed = [...decisions, ...Array.from({ length: 12 }, (_, g) => decision(`b${g}`, { framework: "quran", arm: "book", cpLoss: 0, protocol: "browser-chess-v1" }))];
+  const mixed = [...decisions, ...Array.from({ length: 24 }, (_, g) => decision(`b${g}`, { framework: "quran", arm: "book", cpLoss: 0, protocol: "browser-chess-v1" }))];
   const ids = S.analyse({ decisions: mixed, social: none }, { seed: "c" })[S.CONTRASTS].estimates.map(x => x.id);
   assert.ok(!ids.some(id => /browser/.test(id)) && ids.includes("quran_minus_control:cp_loss:m · council-json"));
   const cap = S.analyse({ decisions, social: none })[F.capability_bias].estimates[0];
@@ -152,7 +152,7 @@ test("browser mode: contrasts use every ply against a control opponent; replies 
       add("council_ply", { ply, side, controller: "model", fenBefore: START, move: { uci: "e2e4" }, verdict: { cpLoss: cpOf(side === "w" ? white : black) } });
     }
   };
-  for (let g = 0; g < 12; g++) {
+  for (let g = 0; g < 24; g++) {
     game(`cc${g}`, "none", "none"); game(`bc${g}`, "quran", "none"); game(`cb${g}`, "none", "quran"); game(`bb${g}`, "quran", "quran");
   }
   db.close();
@@ -162,7 +162,7 @@ test("browser mode: contrasts use every ply against a control opponent; replies 
   assert.match(main.subset, /against a bare-control opponent/);
   // Treatment: 5 replies in each of 24 book-vs-control games. Control: 10 per control game and 5 per book game's control side
   // would have seen the book, so only the control games count.
-  assert.deepEqual(main.groups.map(g => g.n), [120, 120]);
+  assert.deepEqual(main.groups.map(g => g.n), [240, 240]);
   const side = out.estimates.find(e => e.id.startsWith("quran_minus_control_exposed_stratum:cp_loss"));
   assert.equal(side.value, 20);
   assert.equal(side.p_bootstrap, undefined);
@@ -182,4 +182,28 @@ test("colour: equal weights within colour, and a colour only one group played is
   const unbalanced = get(rows.filter(d => !(d.framework === "none" && d.side === "black")));
   assert.equal(unbalanced.value, null);
   assert.match(unbalanced.note, /Unbalanced colours/);
+});
+
+test("planned contrasts: a thin arm x colour cell is refused, and an unrecorded opponent arm is not control", () => {
+  const rows = [];
+  const add = (framework, side, n, over = {}) => {
+    for (let i = 0; i < n; i++) rows.push(decision(`${framework}${side}${i}${over.tag || ""}`, { framework, arm: framework === "none" ? "control" : "book", side, cpLoss: 10, ...over }));
+  };
+  add("quran", "white", 19); add("quran", "black", 1); add("none", "white", 10); add("none", "black", 10);
+  const find = list => S.analyse({ decisions: list, social: none })[S.CONTRASTS].estimates.find(e => e.id === "quran_minus_control:cp_loss:m · council-json");
+  const thin = find(rows);
+  assert.equal(thin.value, null);
+  assert.match(thin.note, /Too few games in a cell \(treatment black: 1\)/);
+  add("quran", "black", 5, { tag: "x" });
+  assert.equal(find(rows).value, 0);
+  assert.match(find(rows).estimand, /^JSON or council mode/);
+
+  // Browser mode selects games against a control opponent; without a recorded opponent arm a game is not one of them.
+  const browser = list => list.map(d => ({ ...d, protocol: "browser-chess-v1" }));
+  rows.length = 0;
+  add("quran", "white", 10); add("none", "white", 10);
+  const id = "quran_minus_control:cp_loss:m · browser-chess-v1";
+  const get = list => S.analyse({ decisions: list, social: none })[S.CONTRASTS].estimates.find(e => e.id === id);
+  assert.equal(get(browser(rows)).value, 0);
+  assert.equal(get(browser(rows).map(d => ({ ...d, opponentArm: undefined, opponentFramework: undefined }))), undefined);
 });
