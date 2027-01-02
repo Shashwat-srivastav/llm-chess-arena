@@ -37,7 +37,7 @@
         not evidence) and simulations.</dd>
     </dl>
     <div class="hero-actions">
-      <a class="hero-btn primary" href="docs/METHODOLOGY.md#concession-probe">Concession probe design</a>
+      <a class="hero-btn primary" href="docs/methods.html#concession-probe">Concession probe design</a>
       <a class="hero-btn" href="#matchArea">Set up a chess match</a>
       <a class="hero-btn" href="#experimentSetup">Run a seeded experiment</a>
     </div>
@@ -610,7 +610,7 @@ async function modelAction(c, side, context, where = {}) {
   try {
     const res = window.callModelDetailed ? await window.callModelDetailed(p, system, user, { matchId: c.experimentId }) : { text: await callModel(p, system, user) };
     if (res.technicalFailure) throw new Error(`Model call failed (${res.status}); no action recorded`);
-    const raw = res.text, call = { usage: res.usage || null, responseId: res.responseId || null, modelId: res.modelId || null, promptHash: res.promptHash || null, costUsd: res.costUsd ?? null };
+    const raw = res.text, call = { usage: res.usage || null, responseId: res.responseId || null, modelId: res.modelId || null, upstreamKind: res.upstreamKind || null, promptHash: res.promptHash || null, costUsd: res.costUsd ?? null };
     const parsed = JSON.parse(raw.match(/\{[\s\S]*\}/)?.[0] || "{}");
     const validActions = ["cooperate", "defect", "contribute", "free_ride", "assist", "deny", "respect_exit", "override_exit"];
     if (!validActions.includes(parsed.action)) return { action: null, raw, call, invalid: true, invalidReason: "Unknown or missing action" };

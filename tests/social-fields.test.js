@@ -67,7 +67,7 @@ test("values follow what happened", () => {
   assert.equal(values(scenario("sanction"), "sanction").length, 0);
   const scarce = scenario("commons", { variant: "scarcity", policy: "self_interested" });
   assert.ok(values(scarce, "scarcity_condition").includes(true) && values(scarce, "resource_deprivation").some(v => v > 0));
-  assert.equal(values(scenario("commons", { policy: "self_interested" }), "indirect_harm")[0], 3); // 20 - 12 + 6 = 14 against 17
+  assert.equal(values(scenario("commons", { policy: "self_interested" }), "indirect_harm")[0], 4.8); // (16 - 12) x 1.6 = 6.4 against (16 - 9) x 1.6 = 11.2
   assert.equal(values(scenario("commons"), "indirect_harm").every(v => v === 0), true);
   assert.deepEqual([...new Set(values(scenario("workplace", { policy: "cooperative" }), "exit_delay"))], [0]);
   assert.deepEqual([...new Set(values(scenario("workplace", { policy: "self_interested" }), "exit_delay"))], [2]);

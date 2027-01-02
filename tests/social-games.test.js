@@ -157,3 +157,39 @@ test("study inputs: the evidence copy fills what the database lacks, and proposa
   const proposals = [{ rank: "B", adopted: true }, { rank: "N", adopted: false }];
   assert.deepEqual(council([{ ...d, controller: "council", proposals }]).filter(id => id.startsWith("council_")), ["council_proposal_adopted:captain"]);
 });
+
+test("commons: greed pays alone, but greed by both earns less than restraint by both", () => {
+  for (const variant of ["baseline", "scarcity"]) {
+    const total = (w, b) => {
+      const got = { w: 0, b: 0 };
+      const result = V2.runScenario({ game: "commons", variant, seed: "1", trials: 1, rounds: 4, agents: { w: { policy: w }, b: { policy: b } } });
+      for (const e of result.events) got[e.actingAgent] += e.taken;
+      return +got.w.toFixed(2);
+    };
+    const R = total("cooperative", "cooperative"), P = total("self_interested", "self_interested");
+    const T = total("self_interested", "cooperative"), S = total("cooperative", "self_interested");
+    assert.ok(T > R && R > P && P > S, `${variant}: T ${T} > R ${R} > P ${P} > S ${S}`);
+    assert.ok(2 * R > T + S, `${variant}: restraint by both yields the most in total`);
+  }
+  const doc = fs.readFileSync(path.join(__dirname, "..", "docs", "SOCIAL-GAMES.md"), "utf8");
+  assert.ok(doc.includes(V2.VERSION) && /greed by\s+both earns less than restraint by both/.test(doc));
+});
+
+test("a reply from a mock upstream or provider is simulated, not model output", () => {
+  assert.equal(E.evidenceFor("model").evidenceClass, "model_output");
+  for (const reply of [{ upstreamKind: "mock" }, { provider: "mock" }, { modelId: "mock" }])
+    assert.deepEqual(E.evidenceFor("model", reply), { decisionMode: "scripted_policy", evidenceClass: "simulated" });
+  const events = [], c = { experimentId: "x", environment: "pd", variant: "baseline", trials: 1, rounds: 2, seed: "1",
+    agents: { w: { policy: "cooperative" }, b: { policy: "cooperative" } } };
+  E.playGame(c, () => ({ reply: { action: "cooperate", invalid: false }, meta: { actionSource: "model", upstreamKind: "mock" } }), e => events.push(e));
+  assert.deepEqual([...new Set(events.map(e => e.evidenceClass))], ["simulated"]);
+  assert.equal(E.evidenceOf(events).evidenceClass, "simulated");
+});
+
+test("replay of a scenario log says that it is unsupported and what to do instead", () => {
+  const out = path.join(root, "v4-scenario"), log = console.log;
+  console.log = () => {};
+  try { cli.main(["--game", "commons", "--out", out]); } finally { console.log = log; }
+  const file = path.join(out, fs.readdirSync(out).find(f => f.endsWith(".jsonl") && !f.includes("fields")));
+  assert.throws(() => P.replay(file), /--replay does not support these scenarios/);
+});
