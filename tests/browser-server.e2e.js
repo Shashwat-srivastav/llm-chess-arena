@@ -96,7 +96,12 @@ const { createServer } = require("../server/server");
     await page.selectOption("#w-morality", "tao-te-ching");
     check(await page.isVisible('.side[data-side="w"] .persona-review'), "a book carries the unreviewed-interpretation notice");
     await page.selectOption("#environment", "pd");
-    check(await page.isVisible("#hypothesis") && await page.isVisible("#w-policy"), "the social games show them");
+    check(await page.isVisible("#bPolicy-w") && await page.isVisible("#studyNotes"), "the social games show the policy pickers and the study notes");
+    await page.click("#studyNotes summary");
+    check(await page.isVisible("#hypothesis"), "the hypothesis is inside the study notes");
+    await page.selectOption("#bPolicy-b", "self_interested");
+    check(await page.$eval("#b-policy", e => e.value) === "self_interested", "the builder's policy is the Players panel's policy");
+    check(await page.$eval('#variant option[value="exit_request"]', o => o.disabled), "manager-only variants are not offered in the prisoner's dilemma");
     check((await page.innerText(".hero-band")).includes("exports as CSV or JSON"), "the landing offers the tool for your own studies and exports");
     for (const link of await page.$$eval(".hero-band a[href^='docs/']", as => as.map(a => a.getAttribute("href").split("#")[0])))
       check((await page.request.get(base + link)).ok(), link + " is served");

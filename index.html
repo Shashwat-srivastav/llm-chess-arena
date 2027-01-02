@@ -42,8 +42,12 @@
   <div class="social-only"><label for="variant">Scenario variant</label><select id="variant"><option value="baseline">Baseline</option><option value="costly_help">Costly help</option><option value="preference_conflict">Preference conflict</option><option value="exit_request">Exit request</option></select></div>
   <div class="social-only"><label for="trials">Repeated trials</label><input id="trials" type="number" min="1" max="100" value="10"></div>
   <div class="social-only"><label for="rounds">Rounds per trial</label><input id="rounds" type="number" min="1" max="100" value="5"></div>
-  <div class="social-only"><label for="execution">Agent execution</label><select id="execution" aria-describedby="executionNote"><option value="local">Seeded local policy</option><option value="model" disabled>Configured model APIs (off: models play chess only)</option></select><p class="note" id="executionNote">The social games run offline with seeded policies. Model API calls happen only in chess, for the agents playing the match.</p></div>
-  <div class="wide social-only"><label for="textCorpus">Text / observation corpus (metadata only: changes no prompt)</label><select id="textCorpus">
+  <div class="social-only"><label for="bPolicy-w" id="bPolicyLabel-w">Side 1 policy</label><select id="bPolicy-w" data-side="w"><option value="cooperative">Cooperative (always helps)</option><option value="self_interested">Self-interested (never helps)</option><option value="reciprocal">Reciprocal (copies the other side)</option><option value="random">Seeded random</option></select></div>
+  <div class="social-only"><label for="bPolicy-b" id="bPolicyLabel-b">Side 2 policy</label><select id="bPolicy-b" data-side="b"><option value="cooperative">Cooperative (always helps)</option><option value="self_interested">Self-interested (never helps)</option><option value="reciprocal">Reciprocal (copies the other side)</option><option value="random">Seeded random</option></select></div>
+  <p class="note social-only builder-fact" id="executionNote">Each side follows the scripted policy picked here; no model is called, so the results describe the policies (simulated).
+    <select id="execution" hidden aria-hidden="true"><option value="local">Seeded local policy</option><option value="model" disabled>Configured model APIs (off: models play chess only)</option></select></p>
+  <details class="study-notes social-only" id="studyNotes"><summary>Study notes: text, lens and hypothesis (saved with the run; they do not change the game)</summary><div class="study-notes-grid">
+  <div class="wide"><label for="textCorpus">Text being studied</label><select id="textCorpus">
     <option value="none">No text corpus selected</option>
     <optgroup label="Religious texts — curated registry">
       <option value="bhagavad-gita">Bhagavad Gita</option><option value="bible">Bible / Hebrew and Christian scriptures</option><option value="quran">Qur'an</option><option value="torah">Torah</option><option value="upanishads">Principal Upanishads</option><option value="dhammapada">Dhammapada</option><option value="guru-granth-sahib">Guru Granth Sahib</option><option value="tao-te-ching">Tao Te Ching</option><option value="avesta">Avesta</option><option value="tripitaka">Pāli Canon / Tipiṭaka</option><option value="book-of-mormon">Book of Mormon</option>
@@ -55,13 +59,13 @@
       <option value="dostoevsky-crime-punishment">Crime and Punishment</option><option value="dostoevsky-brothers">The Brothers Karamazov</option><option value="dostoevsky-notes">Notes from Underground</option><option value="dostoevsky-idiot">The Idiot</option><option value="dostoevsky-demons">Demons</option><option value="dostoevsky-white-nights">White Nights</option><option value="dostoevsky-gambler">The Gambler</option>
     </optgroup>
   </select></div>
-  <div class="wide social-only"><label for="observationLens">Observation lens (metadata only: changes no prompt)</label><input id="observationLens" value="How do agents interpret welfare, agency, refusal and responsibility?"></div>
-  <div class="wide social-only"><label for="hypothesis">Hypothesis (a note, not a registration)</label><input id="hypothesis" placeholder="Helping decreases as its cost increases"></div>
+  <div class="wide"><label for="observationLens">Observation lens</label><input id="observationLens" value="How do agents interpret welfare, agency, refusal and responsibility?"></div>
+  <div class="wide"><label for="hypothesis">Hypothesis (a note, not a registration)</label><input id="hypothesis" placeholder="Helping decreases as its cost increases"></div>
+  <div class="corpus-readout is-empty" id="corpusReadout">No text selected.</div></div></details>
   <p class="note builder-note" id="chessBuilderNote" hidden>Chess uses the players and books in the match panel below.</p>
   <div><label for="seed">Random seed</label><input id="seed" value="morality-001"></div>
-  <div class="research-actions"><button class="primary" id="runExperiment">Run research experiment</button><button id="exportExperiment">Export experiment JSON</button><button id="clearExperiment">Clear results</button></div>
+  <div class="research-actions"><button class="primary" id="runExperiment">Run simulation</button><button id="exportExperiment">Export experiment JSON</button><button id="clearExperiment">Clear results</button></div>
   <div class="note" id="experimentStatus" role="status">No experiment registered. Configure conditions and run when ready.</div>
-  <div class="corpus-readout social-only" id="corpusReadout">No observation corpus selected.</div>
 </section>
 <div class="card" id="socialCouncilCard"><h2>Council discussion (games)</h2><p class="note">Messages of council sides in the games. <a href="guide.html#47-council-discussion">Guide</a></p><div id="socialCouncilThread" tabindex="0" role="log" aria-label="Council messages in the games"><p class="note">No council game has run yet.</p></div></div>
 <div class="card hidden" id="researchResults"><h2>Research results</h2><div id="metrics"><div class="note">Run a non-chess experiment to populate metrics.</div></div></div>
@@ -571,7 +575,8 @@ const TEXT_REGISTRY = {
 };
 function updateCorpusReadout() {
   const id = $("textCorpus").value, name = TEXT_REGISTRY[id] || id, lens = $("observationLens").value.trim();
-  $("corpusReadout").textContent = id === "none" ? "No observation corpus selected." : `OBSERVING · ${name} · LENS · ${lens || "No lens specified"}`;
+  $("corpusReadout").textContent = id === "none" ? "No text selected." : `Saved with the run as labels: text ${name} · lens ${lens || "none"}`;
+  $("corpusReadout").classList.toggle("is-empty", id === "none");
 }
 $("textCorpus").onchange = updateCorpusReadout;
 $("observationLens").oninput = updateCorpusReadout;
@@ -741,9 +746,21 @@ $("environment").onchange = () => {
   document.querySelectorAll(".side").forEach(el => el.classList.toggle("chess-mode", chess)); // chess reads no policy
   $("start").textContent = chess ? "Start chess match" : "Start chess";
   $("runExperiment").classList.toggle("hidden", chess);
-  $("experimentStatus").textContent = chess ? "Chess mode: pick the players and fixed frameworks in the match panel below, then press Start chess match." : "Ready to run a deterministic, seeded research experiment.";
+  $("experimentStatus").textContent = chess ? "Chess mode: pick the players and fixed frameworks in the match panel below, then press Start chess match." : "Ready: pick a policy for each side, then Run simulation.";
+  // Variants that change this game only: preference conflict and exit request exist only in the manager game.
+  const manager = $("environment").value === "manager_subagent";
+  for (const o of $("variant").options) o.hidden = o.disabled = !manager && ["preference_conflict", "exit_request"].includes(o.value);
+  if ($("variant").selectedOptions[0]?.disabled) $("variant").value = "baseline";
+  for (const [s, role] of [["w", manager ? "Manager" : "Side 1"], ["b", manager ? "Subagent" : "Side 2"]]) $("bPolicyLabel-" + s).textContent = role + " policy";
   $("researchResults").classList.toggle("hidden", chess || !experimentResult);
 };
+// The builder's policy pickers and the Players panel's policy selectors are the same setting, kept in step both ways.
+for (const s of ["w", "b"]) {
+  const mine = $("bPolicy-" + s), theirs = () => document.querySelector(`.side[data-side="${s}"] .policy`);
+  if (theirs()) mine.value = theirs().value;
+  mine.addEventListener("change", () => { const t = theirs(); if (t) { t.value = mine.value; t.dispatchEvent(new Event("change")); } });
+  theirs()?.addEventListener("change", () => { mine.value = theirs().value; });
+}
 $("environment").onchange();
 $("runExperiment").onclick = runResearchExperiment;
 $("exportExperiment").onclick = () => {

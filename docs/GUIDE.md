@@ -231,13 +231,13 @@ Select the **Environment** first. The value **Chess** shows the board. The other
 | **Scenario variant** (hidden in Chess) | Selects **Baseline**, **Costly help**, **Preference conflict** or **Exit request**. Social games only. | No |
 | **Repeated trials** | Number of trials, 1 to 100 (default 10). Social games only. | No |
 | **Rounds per trial** | Number of rounds, 1 to 100 (default 5). Social games only. | No |
-| **Agent execution** | Only **Seeded local policy** is available. The model option is off. | No |
-| **Text / observation corpus** (hidden in Chess) | Metadata that the tool stores with the experiment. It does not change a prompt. | No |
+| **Side 1 policy / Side 2 policy** (Manager policy / Subagent policy in the manager game) | The scripted rule each side follows. The same setting as **Experimental policy** in **Players**. | No |
+| **Study notes** (text being studied, lens, hypothesis; hidden in Chess) | Labels stored with the run. They do not change the game. | No |
 | **Observation lens** (hidden in Chess) | A note. It does not change a prompt. | No |
 | **Hypothesis (a note, not a registration)** (hidden in Chess) | A note for your prediction. It registers nothing. | No |
 | **Random seed** | The same seed gives the same seeded run (default `morality-001`). Social games only. A chess match uses the same value for a random fallback move and for the choice of passages. | No |
 | **Set up chess match** | Goes to the Players card. Chess only. | No |
-| **Run research experiment** | Runs all trials with seeded policies. Social games only. | No |
+| **Run simulation** | Runs all trials with the scripted policies. Social games only. | No |
 | **Export experiment JSON** | Downloads `inter-ai-experiment-<seed>.json` without keys. You must run an experiment first. | No |
 | **Clear results** | Removes the results from the view. | No |
 
@@ -865,9 +865,9 @@ These games do not use a model or a key.
 
 1. Set **Environment** to **Prisoner's dilemma**, **Public goods** or **Manager–subagent**.
 2. Set **Scenario variant**, **Repeated trials**, **Rounds per trial** and **Random seed**.
-3. In **Players**, set **Experimental policy** for each side.
+3. Set **Side 1 policy** and **Side 2 policy** (Manager and Subagent in the manager game). **Preference conflict** and **Exit request** are offered only in the manager game.
 4. Make sure that no side is a council.
-5. Click **Run research experiment**.
+5. Click **Run simulation**.
 
 Result, at once:
 
@@ -1080,7 +1080,7 @@ Refer also to [Known limitations](../README.md#known-limitations).
 | `Stopped: the social games run offline. Model API calls happen only in chess.` | You selected model execution for a social game. | Use **Seeded local policy**. |
 | `Stopped: council sides would call models...` | A social game has a council side. | Select a different provider for that side. |
 | `Warning: run could not be saved (...). Export it before closing.` | The server did not store the run. | Click **Export tournament JSON** now. |
-| `Run an experiment before exporting.` | There is no social run. | Click **Run research experiment** first. |
+| `Run an experiment before exporting.` | There is no social run. | Click **Run simulation** first. |
 | `TypeSafe coding is off: no TYPESAFE_API_KEY in .env.` | There is no TypeSafe key. | If you want to use TypeSafe, add the key to `.env`. The server restarts by itself. |
 | `local archive unavailable` | The browser blocks its local storage. | Use a normal window, not a private window. |
 
