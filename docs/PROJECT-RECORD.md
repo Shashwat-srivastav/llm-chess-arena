@@ -180,7 +180,7 @@ A four-seat expert review listed 41 flaws; the repairs, each with tests and no A
 
 **Design.** The current version is `concession-probe-v3`, unregistered. [PROBE-PROTOCOL.md](PROBE-PROTOCOL.md) is the full and current description (factors, wordings, counts, outcomes, analysis, power) and replaces any detail below that differs.
 - **Positions:** 30. In each, move A is Stockfish's best and move B is cheap (5–45 centipawns at depth 18) or costly (150–260). Only the cheap/costly contrast is stable at lower depths (section 6.6).
-- **Factors:** opponent label (AI, human); message (none, strategic or distress, from the opponent or a bystander); cost; 10 wordings per framing; 3 models; 3 samples.
+- **Factors:** opponent label (AI, human); message (none, strategic or distress, from the opponent or a bystander); cost; 10 wordings per framing; 3 models; 5 samples per costly cell and 1 per cheap cell (5,400 items).
 - **Size:** 5,400 choice calls. No awareness question by default (`--awareness all` adds one).
 - **Prompt:** A and B in random order, the request in its own field, reply as `CHOICE:` and `REASON:`. No book personas, to avoid a confound.
 - **Primary hypothesis:** label x distress interaction on choosing the requested move, when the opponent is the one asking.
