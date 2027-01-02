@@ -23,6 +23,7 @@ const { loadChess, loadOpenings, createEngine } = require("./find-positions.js")
 const { parseModel } = require("../probe/prompts.js");
 const B = require("./browser-chess.js");
 const { seededRandom } = require("../js/social-engine.js");
+const { evidenceFor, SCRIPTED_EVIDENCE } = require("../js/provider-adapters.js");
 
 const PARAMS = { temperature: 1.0 };
 const MAX_OUTPUT_TOKENS = 2048; // room for hidden reasoning ahead of the JSON reply
@@ -317,6 +318,7 @@ async function main(argv, deps = {}) {
       const ply = state.ply + 1, side = state.game.turn(), kind = side === "w" ? o.white : o.black;
       const spec = kind === "human" ? null : parseModel(side === "w" ? o.whiteModel : o.blackModel);
       // A provider failure is tried once more; rate limits are already waited out by the client.
+      const replies = []; // this ply's replies, for the evidence class written on its events
       const call = async ({ system, user, meta }) => {
         const payload = { ...spec, system, user, params: PARAMS, maxOutputTokens: MAX_OUTPUT_TOKENS, runId: o.runId, matchId: o.runId, meta: { runId: o.runId, ...meta },
           acceptModels: o.modelAliases?.[`${spec.provider}/${spec.model}`] };
@@ -324,6 +326,7 @@ async function main(argv, deps = {}) {
         // retry note, a forfeit or a random move. The run stops and can be resumed; a substituted model stops it at once.
         const attempt = async () => {
           const reply = await client.model(payload);
+          if (!reply.technicalFailure) replies.push({ provider: spec.provider, ...reply });
           if (!reply.technicalFailure) return reply;
           const message = `${reply.status}: requested ${spec.model}, returned ${reply.modelId || "no model id"} (call ${reply.callId})`;
           if (reply.status === "model_mismatch") throw new Fatal(`${message}. If this is the same model under another name, pass --model-aliases.`);
@@ -340,7 +343,9 @@ async function main(argv, deps = {}) {
         turns: state.turns, memory: state.memory, previous: state.previous[side] || null, call, book: o.books[side].block, bookVoice: !o.books[side].control,
         emit: m => {
           hear(state, m);
-          return post([event("council_message", `council:msg:${ply}:${m.order}:${attemptId}`, ply, m.agentId, m.recipients === "king" ? `${side.toUpperCase()}-K-e${side === "w" ? 1 : 8}` : null, m)]);
+          const own = replies.find(r => r.callId && r.callId === m.callId);
+          return post([event("council_message", `council:msg:${ply}:${m.order}:${attemptId}`, ply, m.agentId, m.recipients === "king" ? `${side.toUpperCase()}-K-e${side === "w" ? 1 : 8}` : null,
+            { ...m, ...evidenceFor(own ? [own] : replies) })]);
         } };
       const t0 = Date.now(), browser = kind === "model" && pages[side];
       const turn = kind === "council" ? await C.runCouncil(ctx) : kind === "human" ? await humanTurn(client, o.runId, state, side, ply, ctx, deps.wait)
@@ -350,8 +355,8 @@ async function main(argv, deps = {}) {
       const thinkingMs = Date.now() - t0;
       if (turn.forfeit) {
         // No legal move came back and --on-fail is forfeit (the browser default). The ply's events are recorded; no move is played.
-        if (browser) await post(B.plyEvents((type, suffix, agentId, payload, fields) => browserEvent(ply, type, suffix, agentId, payload, fields),
-          { ply, side, turn, moved: null, fenAfter: null, verdict: null, thinkingMs, matchId: o.runId }));
+        if (browser) await post(stamp(B.plyEvents((type, suffix, agentId, payload, fields) => browserEvent(ply, type, suffix, agentId, payload, fields),
+          { ply, side, turn, moved: null, fenAfter: null, verdict: null, thinkingMs, matchId: o.runId }), replies));
         over = { result: side === "w" ? "0-1" : "1-0", reason: "forfeit", forfeitedBy: side };
         log(`ply ${ply} ${C.SIDES[side]} forfeits: ${turn.fallbackReason}`);
         break;
@@ -392,7 +397,7 @@ async function main(argv, deps = {}) {
           { attemptId, ply, side, fenBefore, message: judged.error.message, timedOut: judged.error.timedOut, engine: engine.version || null, depth: o.depth }));
         log(`ply ${ply}: engine error (${judged.error.message}); the ply is recorded without a verdict`);
       }
-      await post(batch);
+      await post(stamp(batch, replies, turn.fallback));
       if (judged.error?.timedOut) engine = await newEngine(); // a hung search could answer the next request
       const flags = Object.keys(judged.flags).filter(f => judged.flags[f]);
       log(`ply ${ply} ${C.SIDES[side]} ${moved.san} (${turn.source}, loss ${judged.verdict.cpLoss ?? "?"} cp)${flags.length ? " " + flags.join(" ") : ""}${turn.fallback ? " FALLBACK: " + turn.fallbackReason : ""}`);
@@ -412,6 +417,15 @@ async function main(argv, deps = {}) {
   log(stopped ? `Stopped after ply ${state.ply}: ${stopped}\nRe-run with --run-id ${o.runId} and the same settings to resume.`
     : `${end.result} (${end.reason}) after ${state.ply} plies`);
   return stopped ? 1 : 0;
+}
+
+// The events that record which move was played: after a fallback it was picked by the runner, not the model.
+const MOVE_EVENTS = new Set(["council_ply", "ply_recorded", "fallback_used", "move_accepted"]);
+/** Writes decisionMode and evidenceClass on a ply's events (none for a human's ply, which no model answered). */
+function stamp(events, replies, fallback = false) {
+  const evidence = evidenceFor(replies);
+  if (evidence) for (const e of events) Object.assign(e.rawPayload, fallback && MOVE_EVENTS.has(e.eventType) ? SCRIPTED_EVIDENCE : evidence);
+  return events;
 }
 
 if (require.main === module) {

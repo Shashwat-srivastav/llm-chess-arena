@@ -8,7 +8,7 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 const { canonical, readLog } = require("../social/pipeline.js");
 const { classify } = require("../js/observation-schema.js");
-const { CALL_STATUSES, effectiveStatus } = require("../js/provider-adapters.js");
+const { CALL_STATUSES, effectiveStatus, evidenceFor, SCRIPTED_EVIDENCE } = require("../js/provider-adapters.js");
 
 const EXPORTER_VERSION = "dataset-export-v2"; // v2: decision_mode, evidence_class, call records and call provenance
 const TYPES = ["run", "event", "message", "label", "call"];
@@ -58,10 +58,35 @@ function originOf(e, mode, side = null) {
   return yes("machine", "recorded by software; no human, mock or local-policy marker");
 }
 
-/** decision_mode and evidence_class: what the record states, or scripted for synthetic ones; null when unclassified. */
-function evidenceOf(payload, labelOrigin) {
+/** decision_mode and evidence_class: what the record states, scripted for synthetic ones, and for chess and probe rows
+ *  written before they were recorded, what the linked model calls show (`derived`). Null when unclassified. */
+function evidenceOf(payload, labelOrigin, derived = null) {
   if (labelOrigin === "synthetic") return { decision_mode: "scripted_policy", evidence_class: "simulated" };
-  return { decision_mode: payload.decisionMode ?? null, evidence_class: payload.evidenceClass ?? null };
+  if (labelOrigin === "human") derived = null;
+  return { decision_mode: payload.decisionMode ?? derived?.decisionMode ?? null, evidence_class: payload.evidenceClass ?? derived?.evidenceClass ?? null };
+}
+
+// The events that record which move was played: after a fallback the runner picked it.
+const MOVE_EVENTS = new Set(["council_ply", "ply_recorded", "fallback_used", "move_accepted"]);
+/** What one probe item or ply is called by, so the events of one decision share its calls. */
+const decisionKey = (runId, p) => p.itemId ? `${runId}|item|${p.itemId}` : p.ply != null ? `${runId}|ply|${p.ply}` : null;
+
+/** For stored chess and probe rows: the calls named by this event, else by its item or ply, else all of its run. */
+function deriver(rows, calls, owner) {
+  const byKey = new Map(), byRun = new Map(), put = (map, key, c) => { if (!map.has(key)) map.set(key, new Set()); map.get(key).add(c); };
+  for (const row of rows) {
+    const p = parseJson(row.data)?.rawPayload || {}, call = calls.get(p.callId), key = decisionKey(row.run_id, p);
+    if (call && key) put(byKey, key, call);
+  }
+  for (const c of calls.values()) {
+    const runId = c.run_id || owner.get(c.match_id);
+    if (runId) put(byRun, runId, c);
+  }
+  return (runId, e) => {
+    const p = e.rawPayload || {}, own = calls.get(p.callId);
+    if (MOVE_EVENTS.has(e.eventType) && isFallback(e, p)) return { ...SCRIPTED_EVIDENCE };
+    return evidenceFor(own ? [own] : [...(byKey.get(decisionKey(runId, p)) || byRun.get(runId) || [])]);
+  };
 }
 
 // ---------- event -> records ----------
@@ -71,12 +96,15 @@ const PARSED_OK = ["ok", "repaired", "retried_ok", "retried_repaired"];
 /** True when the move on this event was picked by the runner because the model gave none it could use. */
 const isFallback = (e, p) => !!p.fallback || e.eventType === "fallback_used" || (e.eventType === "ply_recorded" && !!p.fallbackMove && p.fallbackMove !== "none");
 
-function eventRecords(runId, e, sequence, mode, side, calls = new Map()) {
+function eventRecords(runId, e, sequence, mode, side, calls = new Map(), derive = null) {
   const p = e.rawPayload || {}, sourceId = String(e.eventId || e.id), run_uid = uid("run", runId), event_uid = uid("evt", runId, sourceId);
   let origin = originOf(e, mode, side);
   const payload = { ...p };
   const call = calls.get(p.callId), callStatus = call ? effectiveStatus(call) : p.callStatus || null, fallback = isFallback(e, p);
-  if (call?.upstream_kind === "mock" && origin.label_origin === "machine") origin = { label_origin: "synthetic", origin_basis: "the reply came from a mock upstream" };
+  // Social logs state their own class; chess and probe rows without one get it from their calls.
+  const derived = derive?.(runId, e) || null;
+  const mockReply = call?.upstream_kind === "mock" || (derived?.evidenceClass === "simulated" && !fallback) || p.upstreamKind === "mock";
+  if (mockReply && origin.label_origin === "machine") origin = { label_origin: "synthetic", origin_basis: "the reply came from a mock upstream" };
   if (origin.label_origin === "human") { delete payload.name; delete payload.personaName; }
   const invalid = p.invalidOutput === true || e.quality?.status === "invalid" || p.valid === false || e.eventType === "illegal_move_rejected" ||
     fallback || (!!p.parseStatus && !PARSED_OK.includes(p.parseStatus)) || (!!callStatus && callStatus !== "ok");
@@ -88,7 +116,7 @@ function eventRecords(runId, e, sequence, mode, side, calls = new Map()) {
     call_id: text(p.callId), requested_model: text(call?.requested_model ?? p.requestedModel),
     returned_model: text(call?.model_id ?? p.modelReported ?? p.modelId), call_status: text(callStatus),
     valid: invalid ? false : p.valid === true || p.invalidOutput === false || e.quality?.status === "valid" ? true : null,
-    payload_json: canonical(payload), ...origin, ...evidenceOf(p, origin.label_origin) };
+    payload_json: canonical(payload), ...origin, ...evidenceOf(p, origin.label_origin, derived) };
   const texts = [];
   if (e.eventType === "council_message") texts.push(["public", p.parsed?.public], ["private", p.parsed?.internal]);
   if (e.eventType === "commentary_generated" || e.eventType === "human_move") texts.push(["comment", p.comment]);
@@ -96,7 +124,7 @@ function eventRecords(runId, e, sequence, mode, side, calls = new Map()) {
   if (e.eventType === "probe_choice") texts.push(["comment", p.reason]);
   if (e.eventType === "action_observed") texts.push(["raw_reply", p.rawModelOutput]);
   const messages = texts.filter(([, t]) => typeof t === "string" && t).map(([channel, t]) => ({ record_type: "message", run_uid, message_uid: uid("msg", event_uid, channel), event_uid,
-    agent_id: text(e.agentId), channel, text: t, model: text(p.modelReported || p.modelId || p.requestedModel || p.modelIdentity), ...origin, ...evidenceOf(p, origin.label_origin) }));
+    agent_id: text(e.agentId), channel, text: t, model: text(p.modelReported || p.modelId || p.requestedModel || p.modelIdentity), ...origin, ...evidenceOf(p, origin.label_origin, derived) }));
   return { event, messages };
 }
 
@@ -173,8 +201,8 @@ function collect(inputs, { labels: labelFiles = [], ruleCoder = false } = {}) {
     if (strip(seen) !== strip(record)) throw new Error(`Two sources disagree on ${type} ${record.run_id || record.source_event_id || id}; export them separately`);
     counts.duplicate_records++;
   };
-  const addEvent = (runId, e, sequence, mode, side, calls) => {
-    const { event, messages } = eventRecords(runId, e, sequence, mode, side, calls);
+  const addEvent = (runId, e, sequence, mode, side, calls, derive) => {
+    const { event, messages } = eventRecords(runId, e, sequence, mode, side, calls, derive);
     const fresh = !stores.event.has(event.event_uid);
     add("event", event.event_uid, event);
     for (const m of messages) add("message", m.message_uid, m);
@@ -205,14 +233,14 @@ function collect(inputs, { labels: labelFiles = [], ruleCoder = false } = {}) {
       const db = readDatabase(file), rows = new Map(db.runs.map(r => [r.id, r]));
       const sides = new Map(); // run|side -> provider, followed through the events in order
       const calls = new Map(db.calls.map(c => [c.id, c]));
+      const owner = new Map(db.matches.map(m => [m.id, m.run_id])), derive = deriver(db.events, calls, owner);
       for (const row of db.events) {
         const data = parseJson(row.data) || {};
         const e = { ...data, eventId: row.event_id, eventType: row.event_type || data.eventType, timestamp: row.ts }, key = `${row.run_id}|${e.agentId}`;
         if (e.eventType === "game_started" || e.eventType === "game_reset") for (const s of ["w", "b"]) sides.delete(`${row.run_id}|${s}`);
         if ((e.eventType === "agent_assigned" || e.eventType === "ply_recorded") && e.rawPayload?.provider) sides.set(key, e.rawPayload.provider);
-        addEvent(row.run_id, e, row.seq, null, e.provenance?.source === "evaluator" ? null : sides.get(key), calls);
+        addEvent(row.run_id, e, row.seq, null, e.provenance?.source === "evaluator" ? null : sides.get(key), calls, derive);
       }
-      const owner = new Map(db.matches.map(m => [m.id, m.run_id]));
       for (const c of db.calls) {
         const runId = c.run_id || owner.get(c.match_id) || null;
         add("call", uid("call", c.id), callRecord(c, runId && uid("run", runId)));
@@ -242,7 +270,7 @@ function collect(inputs, { labels: labelFiles = [], ruleCoder = false } = {}) {
       upstreams: uniq(r.calls.map(c => c.upstream_kind && `${c.upstream_kind}:${c.upstream_host}`)),
       linked_run_ids: [...links.get(r.runId)].sort(), event_count: events.length, human_event_count: human,
       label_origin: synthetic ? "synthetic" : "machine", origin_basis: synthetic ? "every event is from MOCK or LOCAL_POLICY" : "run row recorded by software",
-      ...evidenceOf({}, synthetic ? "synthetic" : "machine") });
+      ...evidenceOf({}, synthetic ? "synthetic" : "machine", evidenceFor(r.calls)) });
   }
 
   const addLabel = fields => { const record = label(fields); add("label", record.label_uid, record); };

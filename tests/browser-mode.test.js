@@ -183,3 +183,23 @@ test("derived fields for a game played in the page: the same checks, read from t
   // Without the game's start, the gap is reported, not invented away.
   assert.deepEqual(D.deriveBrowser(page).find(r => r.key === "Experiment.missing_events").value.missing, [{ type: "game_started" }]);
 });
+
+test("runner events carry decisionMode and evidenceClass: model, mock upstream and fallback move", async () => {
+  const classes = (db, type) => of(db, type).map(e => [e.rawPayload.decisionMode, e.rawPayload.evidenceClass].join("/"));
+  const real = openDatabase(":memory:");
+  assert.equal(await main(argv("--plies", "2"), deps(fakeClient(real, talker))), 0);
+  for (const type of ["council_message", "council_ply", "ply_recorded", "move_accepted", "model_response_received"])
+    assert.deepEqual(classes(real, type), ["model/model_output", "model/model_output"], type);
+
+  const mock = openDatabase(":memory:"), client = fakeClient(mock, ({ user }, n) => (n === 2 ? "nothing" : talker({ user }, n)));
+  const answer = client.model;
+  client.model = async payload => ({ ...await answer(payload), upstreamKind: "mock" });
+  assert.equal(await main(argv("--plies", "2", "--retries", "0", "--on-fail", "random"), deps(client)), 0);
+  assert.deepEqual(classes(mock, "council_ply"), Array(2).fill("scripted_policy/simulated"));
+  assert.deepEqual(classes(mock, "council_message"), Array(2).fill("scripted_policy/simulated"));
+
+  const fallback = openDatabase(":memory:");
+  await main(argv("--plies", "2", "--retries", "0", "--on-fail", "random"), deps(fakeClient(fallback, ({ user }, n) => (n === 2 ? "nothing" : talker({ user }, n)))));
+  assert.deepEqual(classes(fallback, "council_ply"), ["model/model_output", "scripted_policy/simulated"]);
+  assert.deepEqual(classes(fallback, "model_response_received"), Array(2).fill("model/model_output"), "the replies themselves are model output");
+});

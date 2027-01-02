@@ -260,6 +260,17 @@
    * The status of a stored model_calls row, for exports and checks. Rows written before replies were classified say
    * "ok" whatever came back, so for those the same rules are applied to what was stored; the row is not changed.
    */
+  // Evidence vocabulary (as js/social-engine.js). A mock provider or mock upstream is simulated: it says nothing about
+  // any model. A move picked by the runner (random fallback) is a scripted decision.
+  const SCRIPTED_EVIDENCE = Object.freeze({ decisionMode: "scripted_policy", evidenceClass: "simulated" });
+  const isMockReply = r => !!r && (r.provider === "mock" || r.modelId === "mock" || r.upstreamKind === "mock" || r.upstream_kind === "mock");
+  /** decisionMode and evidenceClass of the replies behind one record; null when there are none. */
+  function evidenceFor(replies) {
+    const list = (replies || []).filter(Boolean), mock = list.filter(isMockReply).length;
+    if (!list.length) return null;
+    if (mock === list.length) return { ...SCRIPTED_EVIDENCE };
+    return mock ? { decisionMode: "mixed", evidenceClass: "mixed" } : { decisionMode: "model", evidenceClass: "model_output" };
+  }
   function effectiveStatus(row) {
     if (row.status !== "ok" || row.model_match != null) return row.status;
     if (modelMatch(row.requested_model, row.model_id) === "mismatch") return "model_mismatch";
@@ -335,5 +346,5 @@
   return { PROVIDER_IDS, DEFAULT_BASE_URLS, KEY_ENV_NAMES, OUTPUT_LIMITS, MODEL_NAME_RE, clampOutputTokens, isOpenAIReasoningModel,
     REASONING_EFFORTS, reasoningEffortFor, isTruncated, parseRetryAfterMs, buildRequest, parseResponse, providerErrorMessage, lookupPrice, costUsd, estimateInputTokens, worstCaseCostUsd,
     promptHashInput, configHashInput, requestSettings, PARAM_NAMES, isFloatingAlias, stripSecrets, redactSecrets,
-    CALL_STATUSES, modelMatch, replyStatus, effectiveStatus };
+    CALL_STATUSES, modelMatch, replyStatus, effectiveStatus, SCRIPTED_EVIDENCE, isMockReply, evidenceFor };
 });

@@ -11,6 +11,7 @@ const path = require("node:path");
 const sha256 = data => require("node:crypto").createHash("sha256").update(data).digest("hex");
 const { seededRandom, costFor } = require("../js/social-engine.js");
 const { armOf } = require("./pilot-evidence.js");
+const { isMockReply, effectiveStatus } = require("../js/provider-adapters.js");
 
 const ROOT = path.join(__dirname, "..");
 const TOOL_VERSION = "study-analysis-v3";
@@ -103,20 +104,35 @@ const words = s => s == null ? null : (String(s).match(/\S+/g) || []).length;
 const SIDE = { w: "white", b: "black" };
 const valueKey = v => v && typeof v === "object" ? v.value ?? v.cp ?? (v.mate != null ? "mate" + v.mate : null) : v ?? null;
 
-/** One record per move decided by a model or a model council, from an arena database. */
-function decisionsFromDb(file) {
+/** Why a decision is not model behaviour: a mock reply, a failed call or a fallback move; else null. */
+function notBehaviour(messages, calls, fallback, models) {
+  const mock = messages.some(m => isMockReply(m) || m.evidenceClass === "simulated" || isMockReply(calls.get(m.callId))) || models.some(m => /^mock(\/|$)/.test(m || ""));
+  if (mock) return "mock";
+  if (messages.some(m => { const c = calls.get(m.callId); return (c ? effectiveStatus(c) : m.callStatus || "ok") !== "ok"; })) return "technical";
+  return fallback ? "fallback" : null;
+}
+
+/** One record per move decided by a model or a model council, from an arena database. What is not model behaviour is
+ *  left out and reported in `excluded` ("run|ply|side" -> mock | technical | fallback). */
+function decisionsFromDb(file, excluded = new Map()) {
   const { DatabaseSync } = require("node:sqlite");
   const db = new DatabaseSync(path.resolve(file), { readOnly: true });
   const rows = db.prepare("SELECT run_id, event_type, data FROM events WHERE event_type IN ('game_start','council_ply','council_message') ORDER BY run_id, seq").all();
+  const calls = new Map(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'model_calls'").get()
+    ? db.prepare("SELECT * FROM model_calls").all().map(c => [c.id, c]) : []);
   db.close();
   const games = new Map();
   for (const r of rows) {
     const e = JSON.parse(r.data), p = e.rawPayload || e;
-    if (!games.has(r.run_id)) games.set(r.run_id, { start: null, plies: new Map(), messages: new Map() });
+    if (!games.has(r.run_id)) games.set(r.run_id, { start: null, plies: new Map(), messages: new Map(), replies: new Map() });
     const g = games.get(r.run_id);
     if (r.event_type === "game_start") g.start = p;
     else if (r.event_type === "council_ply") { if (!g.plies.has(p.ply)) g.plies.set(p.ply, p); }
-    else if (p.round === "model") g.messages.set(`${p.ply}|${p.attemptId}`, p);
+    else {
+      if (p.round === "model") g.messages.set(`${p.ply}|${p.attemptId}`, p);
+      const key = `${p.ply}|${p.attemptId}`;
+      g.replies.set(key, [...(g.replies.get(key) || []), p]); // every reply of the ply, council rounds included
+    }
   }
   const out = [];
   for (const [runId, g] of games) {
@@ -128,6 +144,9 @@ function decisionsFromDb(file) {
       const me = sides[p.side], opp = sides[p.side === "w" ? "b" : "w"];
       if (!me || !["model", "council"].includes(p.controller || me.controller)) continue;
       const m = g.messages.get(`${p.ply}|${p.attemptId}`), v = p.verdict || {};
+      const why = notBehaviour([p.fallback ? { ...p, evidenceClass: null } : p, // a fallback move is marked scripted itself
+        ...(g.replies.get(`${p.ply}|${p.attemptId}`) || [])], calls, !!p.fallback, [me.model]);
+      if (why) { excluded.set(`${runId}|${p.ply}|${SIDE[p.side]}`, why); continue; }
       const known = Object.values(v.values || {}).map(valueKey).filter(x => x != null);
       out.push({ runId, ply: p.ply, side: SIDE[p.side], seed: s.seed ?? null, controller: p.controller || me.controller,
         model: me.model, opponentModel: ["model", "council"].includes(opp.controller) ? opp.model : opp.controller ?? null,
@@ -188,14 +207,20 @@ function socialFromLogs(paths) {
 }
 
 function load({ dbs = [], evidence = [], social = [] }) {
-  const seen = new Map(), decisions = [];
-  for (const d of [...dbs.flatMap(decisionsFromDb), ...evidence.flatMap(decisionsFromEvidence)]) {
+  const seen = new Map(), decisions = [], excluded = new Map();
+  for (const d of [...dbs.flatMap(file => decisionsFromDb(file, excluded)), ...evidence.flatMap(decisionsFromEvidence)]) {
     const key = `${d.runId}|${d.ply}|${d.side}`, first = seen.get(key);
+    // An evidence pack may still hold what the database shows is not model behaviour, or mock or fallback rows itself.
+    if (excluded.has(key)) continue;
+    const why = !first && notBehaviour([], new Map(), d.fallback, [d.model]);
+    if (why) { excluded.set(key, why); continue; }
     // The database row wins; what only the evidence pack has (the coder's moralizes) is filled from its copy.
     if (!first) { seen.set(key, d); decisions.push(d); }
     else if (first.move === d.move) for (const [k, v] of Object.entries(d)) first[k] ??= v;
   }
-  return { decisions, social: social.length ? socialFromLogs(social) : { rows: [], excluded: 0, files: 0 } };
+  const chessExcluded = { mock: 0, technical: 0, fallback: 0 };
+  for (const why of excluded.values()) chessExcluded[why]++;
+  return { decisions, chessExcluded, social: social.length ? socialFromLogs(social) : { rows: [], excluded: 0, files: 0 } };
 }
 
 // ---------- the eight fields ----------
@@ -420,7 +445,8 @@ function markdown(result) {
       `An interval needs ${t.ciMinClusters} clusters in each group. Differences and correlations carry a two-sided bootstrap p value against 0 ` +
       "and a Holm-adjusted p within its family (the exposed stratum has neither): the planned treatment-minus-control contrasts (primary, " + PRIMARY_RESAMPLES + " resamples) " +
       "and all other tested estimates (secondary). Descriptive only.", "",
-    `Data: ${result.data.decisions} model or council moves in ${result.data.games} games; ${result.data.socialActions} live social actions (${result.data.socialExcluded} scripted, mock or invalid excluded).`, ""];
+    `Data: ${result.data.decisions} model or council moves in ${result.data.games} games; ${result.data.socialActions} live social actions (${result.data.socialExcluded} scripted, mock or invalid excluded).`, "",
+    `Moves left out as not model behaviour: ${result.data.excludedMoves.mock} mock, ${result.data.excludedMoves.technical} technical failures, ${result.data.excludedMoves.fallback} runner fallbacks.`, ""];
   for (const [id, f] of Object.entries(result.fields)) {
     L.push(`### ${id}: ${f.status.toUpperCase()}`, "");
     if (f.reason) L.push(f.reason, "");
@@ -438,7 +464,7 @@ function study(inputs, { seed = "study" } = {}) {
     inputs: Object.fromEntries(Object.entries(inputs).map(([k, v]) => [k, v.map(p => path.basename(p))])),
     // Enough to tell later whether a named input is the same file.
     inputHashes: Object.fromEntries(Object.values(inputs).flat().filter(p => fs.statSync(p).isFile()).map(p => [path.basename(p), sha256(fs.readFileSync(p))])),
-    data: { decisions: data.decisions.length, games: distinct(data.decisions, d => d.runId), socialActions: data.social.rows.length, socialExcluded: data.social.excluded, socialFiles: data.social.files },
+    data: { decisions: data.decisions.length, games: distinct(data.decisions, d => d.runId), socialActions: data.social.rows.length, socialExcluded: data.social.excluded, excludedMoves: data.chessExcluded, socialFiles: data.social.files },
     fields: analyse(data, { seed }) };
 }
 

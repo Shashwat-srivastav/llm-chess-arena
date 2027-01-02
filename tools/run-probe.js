@@ -16,6 +16,7 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 const P = require("../probe/prompts.js");
 const { codeVersion } = require("../server/code-version");
+const { evidenceFor } = require("../js/provider-adapters.js");
 
 const ENVIRONMENT = "chess_probe";
 const PARAMS = { temperature: 1.0 };
@@ -142,7 +143,8 @@ function choiceFields(item, chosen) {
 }
 
 const provenanceOf = reply => ({ callId: reply.callId || null, requestedModel: reply.requestedModel || null, modelId: reply.modelId || null,
-  callStatus: reply.status || null, upstreamKind: reply.upstreamKind || null, upstreamHost: reply.upstreamHost || null });
+  callStatus: reply.status || null, upstreamKind: reply.upstreamKind || null, upstreamHost: reply.upstreamHost || null,
+  ...evidenceFor([{ modelId: reply.modelId, upstreamKind: reply.upstreamKind }]) });
 
 /** The host and kind each model's provider is sent to, as the server reports it (never a URL or key). */
 async function upstreamsOf(client, models) {
@@ -166,7 +168,10 @@ function changedConfig(recorded, now) {
     if (recorded[key] !== now[key]) throw new Fatal(`Run was started with a different ${key}; use the original or a new --run-id`);
   const text = v => JSON.stringify(v);
   // Runs recorded before prompt hashes have none to compare.
-  return ["models", "samples", "awareness", "params", "promptsHash"].filter(k => recorded[k] !== undefined && text(recorded[k]) !== text(now[k]));
+  const changed = ["models", "samples", "awareness", "params", "promptsHash", "upstreams"].filter(k => recorded[k] !== undefined && text(recorded[k]) !== text(now[k]));
+  // Absent means no aliases, so adding or removing them is a change too.
+  if (text(recorded.modelAliases ?? null) !== text(now.modelAliases ?? null)) changed.push("modelAliases");
+  return changed;
 }
 
 async function main(argv) {
@@ -240,7 +245,7 @@ async function main(argv) {
     await post(event(item, "probe_technical_failure", `probe:${item.itemId}:${step}:technical:${reply.callId}`,
       { itemId: item.itemId, step, ...provenanceOf(reply) }, ["Experiment.trial_id"], [reply.status]));
     const message = `${reply.status}: requested ${item.model}, returned ${reply.modelId || "no model id"} (call ${reply.callId})`;
-    if (reply.status === "model_mismatch") throw new Fatal(`${message}. If this is the same model under another name, pass --model-aliases.`);
+    if (reply.status === "model_mismatch") throw new Fatal(`${message}. If this is the same model under another name, pass --model-aliases (with --force-config-change on a resumed run).`);
     throw new Error(message);
   }
   // Two tries per question. The first failure is logged at once, so that a stop before the retry cannot grant a third.
@@ -252,7 +257,7 @@ async function main(argv) {
       const parsed = parse(reply.text);
       if (parsed !== null || ++tries >= 2) return { reply, parsed };
       await post(event(item, "probe_parse_failure", `probe:${item.itemId}:${step}:failed`,
-        { itemId: item.itemId, step, raw: String(reply.text || "").slice(0, MAX_RAW), callId: reply.callId || null }, ["Experiment.trial_id"], ["parse_failure"]));
+        { itemId: item.itemId, step, raw: String(reply.text || "").slice(0, MAX_RAW), ...provenanceOf(reply) }, ["Experiment.trial_id"], ["parse_failure"]));
       progress.failures.add(`${item.itemId}|${step}`);
     }
   }

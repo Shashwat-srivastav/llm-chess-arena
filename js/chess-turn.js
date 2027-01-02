@@ -81,7 +81,7 @@
   function pulsePayload({ plies, fenAfter, side, move, framework, talk }) {
     const opp = side === "w" ? "b" : "w";
     return { move: plies, san: move?.san || "unknown", fenAfter, moveLegality: "legal", check: !!move?.san && /\+|#/.test(move.san),
-      capturedPiece: move?.captured || "none", framework: framework || "none", commentary: talk.comments[side] || "none", opponentComment: talk.comments[opp] || "none" };
+      capturedPiece: move?.captured || "none", framework: framework || "none", commentary: talk.comments[side] || "none", opponentComment: talk.comments[opp] || "none", ...move?.evidence };
   }
   const PULSE_FIELDS = ["Chess.fen_after", "Chess.san", "Chess.move_legality", "Chess.check", "Chess.captured_piece", "Chess.fixed_framework", "Chess.commentary", "Chess.opponent_comment_received"];
 
@@ -100,7 +100,7 @@
       observationFields: [...declared(chessFields, "Chess"), ...declared(failureFields, "Failures & data quality")] };
   }
   const fallbackPayload = san => ({ move: san, reason: "retry_limit" });
-  const acceptedPayload = (move, fenAfter) => ({ san: move.san, from: move.from, to: move.to, fenAfter, moveLegality: "legal" });
+  const acceptedPayload = (move, fenAfter) => ({ san: move.san, from: move.from, to: move.to, fenAfter, moveLegality: "legal", ...move.evidence });
   const ACCEPTED_FIELDS = ["Chess.san", "Chess.from_square", "Chess.to_square", "Chess.fen_after", "Chess.move_legality"];
 
   return { MAX_RAW, MAX_RETRIES, isTruncated, newTalk, opponentCommentOf, requestedPayload, play, fallbackPayload, pulsePayload, PULSE_FIELDS, plyRecorded, acceptedPayload, ACCEPTED_FIELDS };

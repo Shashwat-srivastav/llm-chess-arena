@@ -119,13 +119,19 @@ test("the probe runner records no choice from a substituted model, unless the al
   const aliases = path.join(tmp, "aliases.json");
   fs.writeFileSync(aliases, JSON.stringify({ "openai/gpt-5-mini": ["served-name"] }));
   mock.script.push(reply);
-  const resumed = await runner("sub", "--model-aliases", aliases);
+  // Aliases change which replies count, so adding them to a run is a recorded override like any other setting.
+  const guarded = await runner("sub", "--model-aliases", aliases);
+  assert.equal(guarded.code, 1);
+  assert.match(guarded.stderr, /different modelAliases/);
+  assert.equal(mock.script.length, 1, "nothing was sent");
+  const resumed = await runner("sub", "--model-aliases", aliases, "--force-config-change", "declared alias");
   assert.equal(resumed.code, 0, resumed.stdout + resumed.stderr);
   const run = app.db.getRun("sub");
   assert.equal(run.probe.upstreams.openai.upstreamHost, new URL(mock.url).host);
   // The first configuration is kept; each start (here the resume with an alias map) adds a segment.
   const segment = run.probeSegments.at(-1);
   assert.ok(segment.config.promptsHash && segment.node && segment.config.modelAliases);
+  assert.deepEqual([segment.changed, segment.reason], [["modelAliases"], "declared alias"]);
   let csv = "";
   await E.main(["--run", "sub", "--db", dbFile], { out: s => { csv += s; } });
   const [header, row] = csv.trim().split("\n").map(l => l.split(","));
