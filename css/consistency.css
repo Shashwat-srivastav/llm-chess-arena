@@ -47,7 +47,9 @@ main details>summary h2{display:inline;margin:0}
 /* Observatory fits narrow screens (A11Y2-1, A11Y2-2) */
 #advancedMetrics{grid-template-columns:repeat(auto-fit,minmax(min(140px,100%),1fr))!important}
 #advancedMetrics>*{min-width:0}
-#advancedMetrics b{overflow-wrap:anywhere;font-size:clamp(16px,5vw,24px)}
+#advancedMetrics b{overflow-wrap:break-word;font-size:clamp(16px,5vw,24px)}
+#advancedMetrics b.is-text{font-size:clamp(15px,1.4vw,18px);line-height:1.3;hyphens:none}
+@media(min-width:701px){#advancedMetrics{grid-template-columns:repeat(4,minmax(0,1fr))!important}}
 .domain-bento-head{flex-wrap:wrap}
 .domain-bento-head>div:first-child{flex:1 1 160px;min-width:0}
 .domain-bento-score{flex:0 1 auto;min-width:0;margin-left:auto}

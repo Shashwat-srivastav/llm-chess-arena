@@ -129,7 +129,9 @@
     <div class="council-downloads"><a id="councilTranscript" target="_blank" rel="noopener" aria-disabled="true">Open full transcript</a>
       <button type="button" id="councilDl-md" disabled>Download transcript (Markdown)</button><button type="button" id="councilDl-html" disabled>Download transcript (HTML)</button><button type="button" id="councilDl-json" disabled>Download every event (JSON)</button></div>
   </div>
-  <div class="card"><h2>Model output / event log</h2><div id="log"></div></div>
+  <div class="card"><h2>Model output / event log</h2><div id="log"></div>
+    <p class="note">Download this game: one row per move with the comment, the move chosen, who chose it and every reply.</p>
+    <div class="council-downloads"><button type="button" id="gameLog-csv">Download comments &amp; moves (CSV)</button><button type="button" id="gameLog-json">Download comments &amp; moves (JSON)</button></div></div>
   <div class="card" id="moveObservatory"><h2>Post-move research observatory</h2><div id="pulseMetrics"><div class="note">The analysis suite will run after the first chess move.</div></div><div id="pulseHistory"></div></div>
 </section>
 <section class="card chess-protocol" id="chessProtocol" aria-label="Chess research protocol">
@@ -1128,6 +1130,7 @@ hydrateArchive();
 <script src="js/evaluator.js"></script>
 <script src="js/stockfish-eval.js"></script>
 <script src="js/chess-protocol.js"></script>
+<script src="js/game-log-export.js"></script>
 <script src="js/match-ui.js"></script>
 <script src="js/council-view.js"></script>
 <script src="js/council-match.js"></script>
