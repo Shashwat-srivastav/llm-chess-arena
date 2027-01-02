@@ -175,7 +175,7 @@
       callStatus: r?.status ?? null, upstreamKind: r?.upstreamKind ?? null });
     const evidenceOf = r => window.ArenaProviders.evidenceFor([{ provider: p.provider, modelId: r?.modelId, upstreamKind: r?.upstreamKind }]);
     // A technical failure that ends the turn: the ply is recorded as invalid, with the failed call, and no move.
-    const failed = source => { record.technicalFailure = source.callStatus || "error"; record.source = { ...source, valid: false, technicalFailure: true }; };
+    const failed = source => { record.technicalFailure = source.callStatus || "error"; record.source = { ...source, ...window.ArenaProviders.TECHNICAL_EVIDENCE, valid: false, technicalFailure: true }; };
     const commit = mv => {
       mv.evidence = p.human ? undefined : record.fallback ? window.ArenaProviders.SCRIPTED_EVIDENCE : evidenceOf(lastRes);
       if (!p.human) record.source = record.fallback ? { ...mv.evidence } : { ...provenanceOf(lastRes), ...mv.evidence };

@@ -114,4 +114,7 @@ test("observatory: a server-mock reply is never shown as an actual observation",
   assert.equal(classes([ev({ upstreamKind: "mock", evidenceClass: "simulated" }), ev({})]).join(), "test fixture");
   assert.equal(classes([ev({ evidenceClass: "simulated" }), ev({})]).join(), "simulated");
   assert.equal(classes([ev({})]).join(), "actual observation");
+  // A failed call (here a substituted model) is not an observation of any kind.
+  assert.equal(classes([ev({ callStatus: "model_mismatch", evidenceClass: "model_output" })]).join(), "technical failure (not an observation)");
+  assert.equal(classes([ev({ source: { technicalFailure: true } })]).join(), "technical failure (not an observation)");
 });

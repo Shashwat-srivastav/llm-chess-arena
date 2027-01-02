@@ -38,6 +38,13 @@ test("the returned model id must be the requested one, a dated snapshot of it or
   assert.equal(P.modelMatch("gpt-5-mini", "gpt-5-mini-2025-08-07"), "dated_snapshot");
   assert.equal(P.modelMatch("gemini-3.5-flash", "gemini-3.6-flash"), "mismatch");
   assert.equal(P.modelMatch("gpt-5", "gpt-5-mini"), "mismatch");
+  // A zero-led revision is a snapshot; any other number (here a parameter count) is another model.
+  assert.equal(P.modelMatch("gemini-1.5-flash", "gemini-1.5-flash-002"), "dated_snapshot");
+  assert.equal(P.modelMatch("llama-3.1", "llama-3.1-405"), "mismatch");
+  // A failed call is never model output; mock replies stay simulated; a mix is mixed.
+  assert.deepEqual(P.evidenceFor([{ provider: "openai", status: "model_mismatch" }]), { decisionMode: "model", evidenceClass: "technical_failure" });
+  assert.deepEqual(P.evidenceFor([{ provider: "openai", callStatus: "empty_response" }, { provider: "openai", status: "ok" }]), { decisionMode: "model", evidenceClass: "model_output" });
+  assert.deepEqual(P.evidenceFor([{ provider: "mock", status: "ok" }]), { decisionMode: "scripted_policy", evidenceClass: "simulated" });
   assert.equal(P.modelMatch("m", null), "unreported");
   mock.script.push({ text: "hi", model: "totally-different-9000" });
   const j = await (await model()).json();

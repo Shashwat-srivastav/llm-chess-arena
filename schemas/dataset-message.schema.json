@@ -62,7 +62,7 @@
       "description": "Model recorded on the event, if any."
     },
     "decision_mode": {"type": ["string", "null"], "description": "scripted_policy, model or mixed, as recorded; for chess and probe rows without it, derived at export from the linked model calls (a mock upstream or a fallback move is scripted_policy); null when not classified."},
-    "evidence_class": {"type": ["string", "null"], "description": "simulated (scripted policies; says nothing about any model), model_output or mixed, recorded or derived as decision_mode is; null when not classified."},
+    "evidence_class": {"type": ["string", "null"], "description": "simulated (scripted policies; says nothing about any model), model_output, technical_failure (a failed call: not behaviour) or mixed, recorded or derived as decision_mode is; null when not classified."},
     "label_origin": {
       "enum": [
         "human",

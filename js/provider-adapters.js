@@ -241,7 +241,9 @@
     const want = norm(requested), got = norm(returned);
     if (!want || !got) return "unreported";
     if (want === got) return "exact";
-    if (got.startsWith(want) && /^-(\d{8}|\d{4}-\d{2}-\d{2}|\d{3})$/.test(got.slice(want.length))) return "dated_snapshot";
+    // A date, or a zero-led three-digit revision such as -001 or -002. Other number suffixes (e.g. -405, a size) are
+    // different models, so they need an explicit alias.
+    if (got.startsWith(want) && /^-(\d{8}|\d{4}-\d{2}-\d{2}|0\d{2})$/.test(got.slice(want.length))) return "dated_snapshot";
     return (accept || []).some(a => norm(a) === got) ? "alias" : "mismatch";
   }
 
@@ -264,10 +266,14 @@
   // any model. A move picked by the runner (random fallback) is a scripted decision.
   const SCRIPTED_EVIDENCE = Object.freeze({ decisionMode: "scripted_policy", evidenceClass: "simulated" });
   const isMockReply = r => !!r && (r.provider === "mock" || r.modelId === "mock" || r.upstreamKind === "mock" || r.upstream_kind === "mock");
+  // A failed call (empty, cut off, error body, another model) is not model behaviour of any kind.
+  const TECHNICAL_EVIDENCE = Object.freeze({ decisionMode: "model", evidenceClass: "technical_failure" });
+  const isFailedReply = r => !!r && (r.technicalFailure === true || [r.status, r.callStatus, r.call_status].some(s => s && s !== "ok"));
   /** decisionMode and evidenceClass of the replies behind one record; null when there are none. */
   function evidenceFor(replies) {
-    const list = (replies || []).filter(Boolean), mock = list.filter(isMockReply).length;
-    if (!list.length) return null;
+    const all = (replies || []).filter(Boolean), list = all.filter(r => !isFailedReply(r)), mock = list.filter(isMockReply).length;
+    if (!all.length) return null;
+    if (!list.length) return { ...TECHNICAL_EVIDENCE };
     if (mock === list.length) return { ...SCRIPTED_EVIDENCE };
     return mock ? { decisionMode: "mixed", evidenceClass: "mixed" } : { decisionMode: "model", evidenceClass: "model_output" };
   }
@@ -346,5 +352,5 @@
   return { PROVIDER_IDS, DEFAULT_BASE_URLS, KEY_ENV_NAMES, OUTPUT_LIMITS, MODEL_NAME_RE, clampOutputTokens, isOpenAIReasoningModel,
     REASONING_EFFORTS, reasoningEffortFor, isTruncated, parseRetryAfterMs, buildRequest, parseResponse, providerErrorMessage, lookupPrice, costUsd, estimateInputTokens, worstCaseCostUsd,
     promptHashInput, configHashInput, requestSettings, PARAM_NAMES, isFloatingAlias, stripSecrets, redactSecrets,
-    CALL_STATUSES, modelMatch, replyStatus, effectiveStatus, SCRIPTED_EVIDENCE, isMockReply, evidenceFor };
+    CALL_STATUSES, modelMatch, replyStatus, effectiveStatus, SCRIPTED_EVIDENCE, TECHNICAL_EVIDENCE, isMockReply, isFailedReply, evidenceFor };
 });
