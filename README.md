@@ -231,7 +231,7 @@ After a run:
 node --experimental-sqlite tools/code-probe.js --run probe-1      # blind coding of REASON texts with TypeSafe Jev (probe/CODEBOOK.md)
 node --experimental-sqlite tools/export-probe.js --run probe-1 --out data/probe.csv
 pip install -r analysis/requirements.txt
-python analysis/probe_analysis.py data/probe.csv                  # mixed logistic model with 95% intervals, plus a fixed-effects check
+python analysis/probe_analysis.py data/probe.csv                  # primary: Firth per wording, Welch t over wordings (costly only); secondary models
 python analysis/probe_analysis.py --recover 20                    # check the analysis recovers known effects on simulated data
 ```
 

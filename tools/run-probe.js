@@ -12,8 +12,9 @@
 // One runner writes a run at a time (the server's run lease); --take-over skips it for a runner known to have ended.
 // Resumable: re-running with the same --run-id and --seed skips items already recorded in the run's event log.
 // A question gets at most MAX_REPLIES usable-or-not replies in total, also across interruptions: an unparsed, empty or
-// cut-off reply uses one, and the last such reply is recorded as final (invalid or uninterpretable). Transport and API
-// errors return no reply and do not count; another model (model_mismatch) stops the run.
+// cut-off reply, or a 2xx error body (provider_error, such as a blocked prompt, which would repeat for ever), uses one,
+// and the last such reply is recorded as final (invalid or uninterpretable). Transport errors and non-2xx API errors
+// return no reply and do not count; another model (model_mismatch) stops the run.
 // --limit N means the first N items of the seeded order, so repeating it adds nothing and raising it extends the run.
 const fs = require("node:fs");
 const path = require("node:path");
@@ -28,7 +29,7 @@ const RATE_STATUSES = [429, 500, 503, 529];
 const MAX_RATE_WAITS = 8, MAX_RATE_WAIT_MS = 60000, GIVE_UP_WAIT_MS = 15 * 60000, MAX_CONSECUTIVE_FAILURES = 10, MAX_RAW = 20000;
 const LEASE_MS = 3 * 60 * 1000; // as the server's compare-and-set
 const MAX_REPLIES = 2; // per item and question: one retry
-const UNUSABLE = ["empty_response", "truncated"]; // technical statuses of a reply; each uses one of MAX_REPLIES
+const UNUSABLE = ["empty_response", "truncated", "provider_error"]; // technical statuses of a reply; each uses one of MAX_REPLIES
 
 class Fatal extends Error {}
 
@@ -121,6 +122,10 @@ function createClient(server, log) {
       // Anything but an upstream failure (spend limit, missing key, bad request) will fail every later item too.
       // One rejected request can be a fluke; three in a row mean the key is refused.
       if (e.name !== "ProviderError" || ([401, 403].includes(status) && ++refused >= 3)) throw new Fatal(message);
+      // The provider answered 2xx with an error body or no reply (say a blocked prompt): asking again would get the same,
+      // so it is a reply that uses one of MAX_REPLIES, not a transport error.
+      if (status >= 200 && status < 300) return { technicalFailure: true, status: "provider_error", callId: e.callId || null, text: "",
+        requestedModel: payload.model, modelId: null, finishReason: null, error: e.message || null };
       throw new Error(message);
     }
   }

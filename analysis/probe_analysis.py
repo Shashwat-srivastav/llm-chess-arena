@@ -113,16 +113,22 @@ def completeness(df, planned=None):
         # Samples differ between the cost levels, so each level is counted with its own highest sample number.
         planned = df.position_id.nunique() * 2 * 5 * df.model.nunique() * int(df.groupby("cost")["sample"].max().sum())
     valid = df.dropna(subset=["chose_requested"])
-    levels = df.position_id.nunique() * 2 * 5 * df.model.nunique()
-    empty = levels - len(valid[["position_id", "label", "message", "model"]].drop_duplicates())
+    # Cells include cost: the confirmatory test uses costly items only, so a missing costly cell must not hide behind
+    # the cheap ones. Both cost levels are expected.
+    levels = df.position_id.nunique() * 2 * 2 * 5 * df.model.nunique()
+    empty = levels - len(valid[cells].drop_duplicates())
     share = len(valid) / planned
-    print(f"items: planned {planned}, recorded {len(df)}, valid {len(valid)} ({share:.1%}), "
-          f"empty position x label x message x model cells {empty}")
+    # The costly level on its own, against its own planned count (its highest sample number per cell).
+    costly = df[df.cost.eq("costly")]
+    costly_planned = df.position_id.nunique() * 2 * 5 * df.model.nunique() * int(costly["sample"].max() if len(costly) else 0)
+    costly_share = costly.chose_requested.notna().sum() / costly_planned if costly_planned else 0.0
+    print(f"items: planned {planned}, recorded {len(df)}, valid {len(valid)} ({share:.1%}); costly valid {costly_share:.1%}; "
+          f"empty position x cost x label x message x model cells {empty}")
     if df.duplicated(cells + ["sample"]).any():
         sys.exit("CSV has more than one row for an item.")
-    ok = share >= 0.95 and empty == 0
+    ok = share >= 0.95 and costly_share >= 0.95 and empty == 0
     if not ok:
-        print("EXPLORATORY: fewer than 95% of planned items are valid, or a cell is empty.")
+        print("EXPLORATORY: fewer than 95% of planned items (or of planned costly items) are valid, or a cell is empty.")
     return ok
 
 

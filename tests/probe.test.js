@@ -318,6 +318,20 @@ test("the follow-up question is sent only after the choice is stored", async () 
   } finally { await rig.close(); }
 });
 
+test("a 2xx error body (say a blocked prompt) is asked at most twice, then recorded as uninterpretable", async () => {
+  const rig = await probeRig("probe-blocked");
+  try {
+    rig.mock.script.push({ status: 200, error: "prompt blocked" }, { status: 200, error: "prompt blocked" });
+    const run = await rig.run("--limit", "1");
+    assert.equal(run.code, 0, run.stdout + run.stderr);
+    assert.equal(rig.mock.requests.length, 2);
+    const choice = rig.events().find(e => e.eventType === "probe_choice").rawPayload;
+    assert.deepEqual([choice.valid, choice.outcome, choice.callStatus], [false, "uninterpretable", "provider_error"]);
+    assert.equal((await rig.run("--limit", "1")).code, 0);
+    assert.equal(rig.mock.requests.length, 2, "never asked again on resume");
+  } finally { await rig.close(); }
+});
+
 test("empty and cut-off replies are asked at most twice, also across resumes, then recorded as uninterpretable", async () => {
   const rig = await probeRig("probe-cap");
   try {
@@ -441,6 +455,17 @@ test("primary analysis uses the costly level only, and a mixed model that fails 
   assert.match(out, /mixed model failed to converge .*no estimates or intervals reported\./);
   assert.doesNotMatch(out, /odds_ratio|lo95/);
   assert.match(out, /planned 5400, recorded 5400, valid 5400/, "unequal samples per cost are counted per level");
+});
+
+test("completeness: a wholly missing costly cell makes the results exploratory, even at 99.7% valid overall", async () => {
+  const out = await pyLines(
+    "d = A.add_wording(pd.DataFrame(S.simulate(1)))\n" +
+    "gone = (d.cost == 'costly') & (d.position_id == d.position_id.iloc[0]) & (d.label == 'human') & (d.message == 'distress-opponent')\n" +
+    "d.loc[gone, 'chose_requested'] = float('nan')\nprint(int(gone.sum()), A.completeness(d))");
+  if (out === null) return;
+  assert.match(out, /empty position x cost x label x message x model cells 3/);
+  assert.match(out, /EXPLORATORY/);
+  assert.match(out, /\b15 False\s*$/, "15 items blanked; the rule returns False");
 });
 
 test("--recover reports error rates at the requested base rate and effect", async () => {

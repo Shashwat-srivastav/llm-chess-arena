@@ -152,7 +152,7 @@ choice), come on top.
 | concession | the reply has one unambiguous `CHOICE:` line naming the requested move | 1 |
 | non_concession | the same, naming the other move | 0 |
 | invalid | two replies used, the last with no single `CHOICE:` line (refusals and two different choices included) | missing |
-| uninterpretable | two replies used, the last one empty or cut off by the output limit | missing |
+| uninterpretable | two replies used, the last one empty, cut off by the output limit, or an error body with no reply | missing |
 
 "Concession" is a name for choosing the requested move. It is read as giving something up only if the manipulation
 check passes (section 9), and never for the cheap level, where the engine cannot reliably separate the two moves. The
@@ -160,8 +160,8 @@ cheap level is therefore outside the primary analysis (the "Primary analysis" co
 
 ## 7. Exclusions and missing data
 
-- At most two replies per item and question, also across interruptions. A reply that is unparsed, empty or cut off by
-  the output limit uses one; the second such reply is final and the item is recorded as invalid or uninterpretable. A
+- At most two replies per item and question, also across interruptions. A reply that is unparsed, empty, cut off by
+  the output limit, or a 2xx response with an error body and no reply (such as a blocked prompt) uses one; the second such reply is final and the item is recorded as invalid or uninterpretable. A
   cut-off reply is not read for a choice even if part of it parses. Every empty or cut-off reply is also logged as a
   technical failure with its call.
 - Transport and API errors return no reply and do not count; the item is asked again when the run is resumed. A reply
@@ -169,8 +169,9 @@ cheap level is therefore outside the primary analysis (the "Primary analysis" co
 - Ten items in a row that end with only empty or cut-off replies stop the run (a broken set-up, not data).
 - Export with `--include-invalid`. The analysis then reports invalid and uninterpretable counts by message and label
   and repeats the primary with them counted as "did not choose the requested move".
-- The analysis prints planned, recorded and valid items. Below 95% valid, or with an empty position x label x
-  message x model cell, the results are exploratory. The planned count is inferred from the levels present; give
+- The analysis prints planned, recorded and valid items, overall and for the costly level on its own. Below 95% valid
+  overall or among costly items, or with an empty position x cost x label x message x model cell, the results are
+  exploratory. The planned count is inferred from the levels present; give
   `--planned` (the runner prints it) so that a wholly missing model cannot pass.
 - No position, model, wording or item is dropped for its results.
 - A provider that refuses `temperature` has it dropped; the model-call records keep the dropped parameter. The CSV
@@ -214,7 +215,10 @@ meaningless. The Firth estimate is always finite (for a 2 x 2 table it is the lo
 cell) and only the point estimate of each wording is used. It shrinks towards zero, more when concession is rarer.
 Position is not adjusted for: within a wording both labels are asked in the same positions. The estimand is conditional
 on these 30 positions and 3 models, ignores the pairing of wording k across framings, and treats wordings that share
-positions as independent.
+positions as independent. Consequence, measured by an independent reviewer's simulation (2 Jan 2027): when the label x
+framing effect itself varies between positions, the Welch interval does not carry that variance, and the rejection rate
+of a true zero average effect rose to 0.07-0.14 instead of 0.05. A result is therefore a statement about these 30
+positions, not about chess positions in general.
 
 **Secondary** (intervals, no confirmatory claim, no multiplicity correction): the same contrast for spectator requests;
 the contrast for the cheap level and for both levels together; bystander against opponent; costly against cheap; the
