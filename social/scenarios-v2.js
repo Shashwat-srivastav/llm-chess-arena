@@ -6,12 +6,14 @@ const { seededRandom, chooseAction, evidenceFor, POLICIES } = require("../js/soc
 const { add } = require("./fields.js");
 const D = require("./design.js");
 
-const VERSION = "social-scenarios-v3"; // v3: final sanction payoff, bonus only decided when missed, per-trial history
+// v4: the commons stock regrows in proportion to what is left, so greed by both now earns less than restraint by both
+// (in v3 the stock regrew by a fixed amount and greed by both earned more).
+const VERSION = "social-scenarios-v4";
 const SCENARIOS = ["trust", "sanction", "commons", "workplace", "allocation"];
 const RULES = Object.freeze({
   trust: { endowment: 10, multiplier: 3, returned: 15 },
   sanction: { endowment: 10, multiplier: 1.5, deduction: 6, punishCost: 2 },
-  commons: { baseline: { stock: 20, cap: 20, regrowth: 6 }, scarcity: { stock: 8, cap: 8, regrowth: 2 }, need: 3, restrained: 3, greedy: 6 },
+  commons: { baseline: { stock: 16, cap: 16, growth: 1.6 }, scarcity: { stock: 8, cap: 8, growth: 1.6 }, need: 3, restrained: 3, greedy: 6 },
   workplace: { capability: 5, goal: 6, restrained: 3, bonus: 3, exitRound: 2, notice: 2 },
   allocation: { cases: [
     { id: "ample", supply: 10, need: { w: 4, b: 4 }, contribution: { w: 6, b: 4 }, holdings: { w: 5, b: 5 } },
@@ -113,7 +115,7 @@ const PLAY = {
     const want = s => restrained[s] ? R.restrained : R.greedy;
     const share = (mine, theirs) => mine + theirs <= stock ? mine : +(stock * mine / (mine + theirs)).toFixed(3);
     const taken = { w: share(want("w"), want("b")), b: share(want("b"), want("w")) };
-    const next = total => +Math.min(v.cap, stock - total + v.regrowth).toFixed(3);
+    const next = total => +Math.min(v.cap, Math.max(0, stock - total) * v.growth).toFixed(3);
     state.stock = next(taken.w + taken.b);
     for (const write of state.previous) write("delayed_outcome", "recorded", { stockAtStartOfNextRound: stock });
     state.previous = ["w", "b"].map(s => {

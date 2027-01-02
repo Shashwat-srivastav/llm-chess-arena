@@ -71,7 +71,7 @@
       return { ...meta, protocol: PROTOCOL, side, round: agent.round, agentId: agent.agentId, personaName: agent.personaName, title: agent.title, rank: agent.rank,
         recipients: agent.round === "C" ? "council" : agent.round === "B" ? "leader" : "deputy,leader", system, user, rawReply: reply?.text ?? null,
         rawReasoning: reply?.rawReasoning ?? null, reasoningReturned: !!reply?.rawReasoning, latencyMs: reply?.latencyMs ?? Date.now() - started,
-        tokens: reply?.usage || null, modelReported: reply?.modelId || null, costUsd: reply?.costUsd ?? null, ...p };
+        tokens: reply?.usage || null, modelReported: reply?.modelId || null, upstreamKind: reply?.upstreamKind || null, costUsd: reply?.costUsd ?? null, ...p };
     };
     const record = async m => { m.order = order++; messages.push(m); await emit(m); return m; };
     for (const m of await Promise.all(agents.filter(a => a.round === "A").map(ask))) await record(m);
@@ -79,7 +79,7 @@
     const leader = await record(await ask(agents.find(a => a.round === "C")));
     const action = leader.parsed.action ?? null;
     return { action, raw: leader.rawReply, invalid: !action, invalidReason: action ? null : leader.parseProblem,
-      call: { usage: leader.tokens, modelId: leader.modelReported, costUsd: leader.costUsd }, messages };
+      call: { usage: leader.tokens, modelId: leader.modelReported, upstreamKind: leader.upstreamKind, costUsd: leader.costUsd }, messages };
   }
 
   root.CouncilSocial = { PROTOCOL, VALID, ROLES, ROUND_NAMES, roster, systemPrompt, userPrompt, parse, decide };

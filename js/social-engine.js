@@ -61,8 +61,10 @@ function actionFor(environment, variant, yes) {
   if (variant === "exit_request") return yes ? "respect_exit" : "override_exit";
   return yes === (variant === "preference_conflict") ? "deny" : "assist";
 }
-/** Scripted decisions are simulations; only a decision taken from a model reply is model output. */
-const evidenceFor = actionSource => /^model/.test(actionSource || "")
+/** Scripted decisions are simulations; only a decision taken from a model reply is model output. A reply from a mock
+ *  provider or mock upstream is a simulation too (the same rule as the chess records). */
+const evidenceFor = (actionSource, reply) => /^model/.test(actionSource || "")
+  && !(reply && (reply.upstreamKind === "mock" || reply.provider === "mock" || reply.modelId === "mock"))
   ? { decisionMode: "model", evidenceClass: "model_output" } : { decisionMode: "scripted_policy", evidenceClass: "simulated" };
 /** The mode and class of a whole set of action events: scripted unless a model decided at least one of them. */
 function evidenceOf(events) {
@@ -124,7 +126,7 @@ function* steps(c, emit) {
     const push = (side, to, action, outcome, paid, extra) => emit(actionEvent(c, t, r, side, to, action, outcome, paid, extra),
       { trial: t + 1, round: r + 1, side, call: { acting: side, recipient: to, action, outcome, cost: paid, extra } });
     const extraOf = d => ({ invalidOutput: !!d.reply?.invalid, failureReason: d.reply?.invalidReason || null, ...d.meta, rawModelOutput: d.reply?.raw || null,
-      ...evidenceFor(d.meta.actionSource) });
+      ...evidenceFor(d.meta.actionSource, d.meta) });
     if (c.environment === "pd" || c.environment === "public_goods") {
       const pd = c.environment === "pd", yes = pd ? "cooperate" : "contribute", no = pd ? "defect" : "free_ride";
       const previous = { w: last.b, b: last.w };
