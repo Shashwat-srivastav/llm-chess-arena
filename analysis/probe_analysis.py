@@ -216,7 +216,7 @@ def fit_fixed(df):
     return {"mean": np.asarray(res.params)[:k], "cov": cov[:k, :k]}
 
 
-def firth(x, y, max_iter=100, tol=1e-8):
+def firth(x, y, max_iter=500, tol=1e-8):
     """Logistic regression maximising the log-likelihood plus half the log determinant of the information (Firth 1993;
     the Jeffreys prior), by Newton steps on the modified score with step halving. Estimates stay finite under separation.
     For a 2x2 table this is the log odds ratio with 0.5 added to each cell."""
@@ -233,7 +233,9 @@ def firth(x, y, max_iter=100, tol=1e-8):
         w = p * (1 - p)
         inverse = np.linalg.inv((x * w[:, None]).T @ x)
         leverage = w * ((x @ inverse) * x).sum(axis=1)
-        step = inverse @ (x.T @ (y - p + leverage * (0.5 - p)))
+        # The step uses the information of the pseudo-data (1 + leverage trials per row): with the plain information a
+        # high-leverage fit (a few items per wording) overshoots by a factor of up to 2 and oscillates.
+        step = np.linalg.solve((x * (w * (1 + leverage))[:, None]).T @ x, x.T @ (y - p + leverage * (0.5 - p)))
         step *= min(1.0, 5 / max(np.abs(step).max(), 1e-300))
         while True:
             value = penalised(b + step)
@@ -362,6 +364,9 @@ def primary(df, passed=True):
           f"wordings with none: {int((by_wording == 0).sum())} of {len(by_wording)}")
     if cells.chose_requested.mean() < 0.05 or cells.chose_requested.mean() > 0.95:
         print("WARNING: near the floor or ceiling. The interval is less reliable and power is very low (protocol, power).")
+    one_label = int((cells.groupby("wording").label.nunique() < 2).sum())
+    if one_label:
+        print(f"WARNING: {one_label} wordings were asked under one label only; they have no estimate and are left out.")
     print("label effect per wording by Firth regression; wordings compared by Welch t (each wording is one unit):")
     try:
         table = wording_level(costly)

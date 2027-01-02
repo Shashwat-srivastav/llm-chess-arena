@@ -246,31 +246,46 @@ model knows the requested move is worse; the no-message condition is the only ev
 
 By simulation (`analysis/simulate_probe.py`), not from data. Assumed: the log-odds coefficients in that file,
 between-wording SD 0.3 for the intercept and 0.4 for the label effect, no variation of the effect between positions
-or models. Primary interval only; effect 0 gives the Type-I error.
+or models. The **base rate** is the expected share of concessions among the items of the confirmatory test (costly,
+opponent asking); it is unknown before data, so three are shown. Primary interval only; effect 0 gives the Type-I error.
 
-`python analysis/probe_analysis.py --power 200` (add `--wording-sd 0.6 0.8` for other spreads).
+`python analysis/probe_analysis.py --recover 1000 --base-rate 0.05 0.2 0.4 --effect 0 0.4 0.8 1.2`
 
-Share of simulated data sets whose 95% interval excludes 0 (200 data sets per cell, 400 at effect 0), 3 samples,
-5,400 items:
+Share of simulated data sets whose 95% interval excludes 0, with 10 wordings per framing, 5 costly samples (1,800
+items in the test):
 
-| True effect (log-odds) | 3 wordings | 6 wordings | 10 wordings (v3) |
+| True effect (log-odds) | base rate 5% | base rate 20% | base rate 40% |
 | --- | --- | --- | --- |
-| 0 (Type-I error) | 0.03 | 0.05 | 0.05 |
-| 0.4 | 0.11 | 0.19 | 0.30 |
-| 0.8 | 0.32 | 0.65 | 0.81 |
-| 1.2 | 0.55 | 0.93 | 0.99 |
-| mean interval width | 2.37 | 1.37 | 1.16 |
+| 0 (Type-I error) | 0.05 | 0.04 | 0.05 |
+| 0.4 | 0.13 | 0.19 | 0.23 |
+| 0.8 | 0.38 | 0.60 | 0.72 |
+| 1.2 | 0.67 | 0.92 | 0.97 |
+| coverage of the true effect | 0.95 | 0.95 to 0.97 | 0.93 to 0.95 |
+| median interval width | 1.8 to 1.9 | 1.2 to 1.3 | 1.1 |
 
-Interval coverage was 0.95 to 0.98 in every cell. With 6 wordings and 6 samples (10,800 items; `--samples 6`) power at
-0.8 was 0.76. The result depends heavily on how much wordings differ, which is assumed:
+Monte Carlo standard error is at most 0.025 (400 to 1,000 data sets per cell). At a base rate of 2% the Type-I error
+was 0.05, coverage 0.93 to 0.95 and power at 0.8 was 0.28. The estimate is pulled towards zero by the penalty and by
+leaving position out: at a true 0.8 its mean was 0.72 to 0.76 at base rates 5% to 40%, and 0.60 at 2%.
 
-| 10 wordings; between-wording SD (intercept, label) | Type-I error | Power at 0.8 |
+Power at 0.8 with other choices (`--samples 3`, `--paraphrases`, `--wording-sd`):
+
+| Variant | base rate 5% | base rate 20% | base rate 40% |
+| --- | --- | --- | --- |
+| 5 costly samples (registered) | 0.38 | 0.60 | 0.72 |
+| 3 costly samples | 0.28 | 0.51 | 0.61 |
+
+| At base rate 20% and effect 0.8 | Power | Type-I error |
 | --- | --- | --- |
-| 0.15, 0.2 | 0.05 | 0.95 |
-| 0.3, 0.4 (assumed above) | 0.05 | 0.81 |
-| 0.6, 0.8 | 0.03 | 0.47 |
+| 3 wordings | 0.24 | 0.04 |
+| 6 wordings | 0.51 | 0.04 |
+| 10 wordings, between-wording SDs 0.15 and 0.2 | 0.73 | 0.03 |
+| 10 wordings, between-wording SDs 0.3 and 0.4 (assumed) | 0.60 | 0.04 |
+| 10 wordings, between-wording SDs 0.6 and 0.8 | 0.35 | 0.04 |
 
-The wording SDs cannot be estimated before data, and real power is likely lower than simulated.
+**Read this as a limit of the study.** Power for an effect of 0.8 log-odds is below 80% at every base rate shown, and
+poor if concession is rare. An inconclusive result would say little. More wordings or more costly samples would be
+needed for more power, at more calls; that is not planned here. An earlier version of this section gave 81%: it pooled
+the cheap level into the test and assumed one base rate of about 26%.
 
 ## 12. Running, resuming, deviations
 

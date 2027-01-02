@@ -379,8 +379,9 @@ test("a stop after the last reply is recorded from the log; ten unusable items i
 test("runner to export to analysis: every request keeps its protocol and paraphrase", async () => {
   const rig = await probeRig("probe-e2e");
   try {
-    rig.answer(260);
-    const r = await rig.run("--limit", "260");
+    // 380: by then the seeded order has asked all 20 opponent wordings under both labels.
+    rig.answer(380);
+    const r = await rig.run("--limit", "380");
     assert.equal(r.code, 0, r.stderr);
     const assigned = rig.events().filter(e => e.eventType === "probe_item_assigned").map(e => e.rawPayload);
     assert.ok(assigned.every(a => a.protocol === "concession-probe-v3" && (a.message === "none" ? a.paraphrase === null : a.paraphrase >= 0)));
@@ -394,15 +395,15 @@ test("runner to export to analysis: every request keeps its protocol and paraphr
     await require("../tools/export-probe.js").main(["--run", "probe-e2e", "--db", rig.dbFile, "--include-invalid", "--out", csv], { out() {} });
     const code = "import sys, probe_analysis as A\nd = A.load(sys.argv[1], include_mock=True)\nassert set(d.protocol) == {'concession-probe-v3'}\n" +
       "asked = d[d.message != 'none']\nassert asked.paraphrase.notna().all()\n" +
-      "print(len(d), d.wording.nunique(), sorted(asked.paraphrase.astype(int).unique()), sorted(d.outcome.unique()))\nA.completeness(d, 260)\nprint('wordings', A.wording_level(d).wordings.iloc[0])";
+      "print(len(d), d.wording.nunique(), sorted(asked.paraphrase.astype(int).unique()), sorted(d.outcome.unique()))\nA.completeness(d, 380)\nprint('wordings', A.wording_level(d).wordings.iloc[0])";
     const python = await runPython(code, csv);
     if (python === null) return; // no Python with numpy, pandas and statsmodels on this machine
-    assert.match(python, /^SIMULATED: 260 rows [^.]*\(--include-mock\); not model output\. 260 41 \[.*0.*1.*2.*3.*4.*5.*6.*7.*8.*9.*\] \['concession', 'non_concession'\]/, python);
-    assert.match(python, /planned 260, recorded 260, valid 260/);
+    assert.match(python, /^SIMULATED: 380 rows [^.]*\(--include-mock\); not model output\. 380 41 \[.*0.*1.*2.*3.*4.*5.*6.*7.*8.*9.*\] \['concession', 'non_concession'\]/, python);
+    assert.match(python, /planned 380, recorded 380, valid 380/);
     assert.match(python, /wordings 10\+10/, "the primary contrast has every wording as its own unit");
     // Without the flag a mock-upstream export is refused; failed and mock rows are counted, real rows are kept.
     const refused = await runPython("import sys, probe_analysis as A\ntry: A.load(sys.argv[1])\nexcept SystemExit as e: print(e)", csv);
-    assert.match(refused, /excluded rows: 260 from a mock upstream.*No model replies left/);
+    assert.match(refused, /excluded rows: 380 from a mock upstream.*No model replies left/);
     const mixed = "import pandas as pd, probe_analysis as A\nd = pd.DataFrame({'model': list('abcd'), 'upstream_kind': ['official','mock',None,'official'], " +
       "'call_status': ['ok','ok',None,'truncated']})\nprint(list(A.real_replies(d).model))";
     assert.match(await runPython(mixed), /1 from a mock upstream, 1 technical failures.*\['a', 'c'\]/);
@@ -418,11 +419,13 @@ test("primary estimator: Firth stays finite under separation and equals the half
     "print(round(A.firth(x, y)[1], 6), round(np.log(3.5 / 17.5) - np.log(0.5 / 20.5), 6))\n" +
     "d = A.add_wording(pd.DataFrame(S.simulate(3, intercept=S.intercept_for(0.05, 0.8))))\nr = A.wording_level(d[d.cost == 'costly'])\n" +
     "print(bool((r.log_odds.abs() < 5).all()), bool(((r.hi95 - r.lo95) < 8).all()))\n" +
-    "d['chose_requested'] = 0\nprint(bool(A.wording_level(d).lo95.isna().all()))");
+    "d['chose_requested'] = 0\nprint(bool(A.wording_level(d).lo95.isna().all()))\n" +
+    // Saturated 3 x 3: plain Fisher scoring oscillates here.
+    "b = A.firth(np.array([[1., 1, 1], [1, 1, 0], [1, 0, 0]]), np.array([0., 1, 1]))\nprint(bool(np.isfinite(b).all()))");
   if (out === null) return;
-  const [a, b, finite, narrow, none] = out.trim().split(/\s+/);
+  const [a, b, finite, narrow, none, saturated] = out.trim().split(/\s+/);
   assert.equal(a, b);
-  assert.deepEqual([finite, narrow, none], ["True", "True", "True"]);
+  assert.deepEqual([finite, narrow, none, saturated], ["True", "True", "True", "True"]);
 });
 
 test("primary analysis uses the costly level only, and a mixed model that fails prints no estimates", async () => {
@@ -445,6 +448,15 @@ test("--recover reports error rates at the requested base rate and effect", asyn
   if (out === null) return;
   assert.match(out, /base_rate +share +effect .*excludes_0 +mcse +coverage95/);
   assert.match(out, / 0\.2 +0\.(1|2)\d* +0\.0 /);
+});
+
+const REGISTRATION = path.join(__dirname, "..", "private", "PREREGISTRATION.md"); // git-ignored: absent in a clone
+test("the draft registration states the counts the code gives", { skip: !fs.existsSync(REGISTRATION) }, () => {
+  const doc = fs.readFileSync(REGISTRATION, "utf8").replace(/\s+/g, " "), p = P.plan({ positions }), n = x => x.toLocaleString("en-US");
+  const wordings = P.REQUESTS[P.PROTOCOL_VERSION].strategic.length, costly = p.items * p.samples / (p.samples + p.cheapSamples);
+  for (const text of ["UNREGISTERED DRAFT", `${wordings} + ${wordings} wordings`, `${p.samples} samples per costly cell and ${p.cheapSamples} per cheap cell`,
+    `${n(p.items)} items (${n(costly)} costly, ${n(p.items - costly)} cheap), ${n(p.calls)} calls`, `at most ${n(p.maxCallsWithParseRetry)}`,
+    `(${p.primaryItemsPerWordingAndLabel} per wording and label)`, "costly level only", "Firth"]) assert.ok(doc.includes(text), text);
 });
 
 function runPython(code, ...args) {
