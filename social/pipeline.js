@@ -172,6 +172,9 @@ function replay(file) {
   const log = readLog(file);
   const start = [...log.events.values()].find(r => r.type === "experiment_started");
   if (!start) throw new Error(`${file} has no experiment_started record`);
+  const written = start.data.config.protocol;
+  if (String(written).startsWith("social-scenarios-")) throw new Error(`${file} is a scripted scenario log (${written}): --replay does not support these scenarios. `
+    + "To check it, run the same command again with the same --out; a different result is refused.");
   if (start.data.config.protocol !== PROTOCOL) throw new Error(`${file} was written by ${start.data.config.protocol}; replay it with the code of that version`);
   const c = start.data.config, { experimentId, ...rest } = c, mismatches = [], visited = new Set();
   if (experimentId !== "exp-" + sha256(canonical(rest)).slice(0, 16)) mismatches.push("config does not match its experimentId");

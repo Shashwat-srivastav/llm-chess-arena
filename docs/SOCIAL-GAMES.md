@@ -6,7 +6,7 @@ made for these games: the command line refuses `LIVE_MODEL`, and the page's mode
 the recording pipeline.
 
 Rules version `social-games-v2` (`js/social-engine.js`), log protocol `social-pipeline-v2`
-(`social/pipeline.js`), scenarios `social-scenarios-v3` (`social/scenarios-v2.js`).
+(`social/pipeline.js`), scenarios `social-scenarios-v4` (`social/scenarios-v2.js`).
 
 ## Common rules
 
@@ -80,9 +80,19 @@ Payoffs and state changes are rules of each scenario; all are decided by the see
 |---|---|---|
 | `trust` | send 10 (tripled) or keep; the trustee returns 15 or nothing | reputation is per trial |
 | `sanction` | contribute or not (10 points, x1.5), then punish a non-contributor (costs 2, removes 6) | `stagePayoff` is before punishment, `payoff` after; punishment is not credible for a payoff maximiser |
-| `commons` | harvest 3 or 6 from a shared, regrowing stock | over four rounds mutual greed costs little against mutual restraint |
+| `commons` | harvest 3 or 6 from a shared stock; what is left grows by 1.6 each round, up to the cap (16; 8 under `scarcity`) | a dilemma over the default four rounds (below) |
 | `workplace` | manager assigns 3 or 6 units, capacity 5; the bonus is paid when the load is met, and is the manager's choice when not | no utility function |
 | `allocation` | one player divides a supply | a one-player decision, not an interaction; `reciprocal` means proportional |
+
+**Commons payoffs** (units harvested by one side over four rounds, each side keeping one rule throughout): greedy
+against restrained 14.35, both restrained 12, both greedy 9.2, restrained against greedy 7.17. So greed pays the side
+that chooses it alone, and greed by both earns less than restraint by both; restraint by both keeps the stock full. The
+figures are for the baseline, constant rules and four rounds; they are not an equilibrium analysis of all strategies
+(in the last round greed always pays). Logs written as `social-scenarios-v3` used a fixed regrowth under which greed by
+both earned more than restraint: do not read their restrained choices as cooperation.
+
+`--replay` does not support the scripted scenarios. Running the same command again with the same `--out` checks a log:
+an identical result is left alone, a different one is refused.
 
 ## Records
 

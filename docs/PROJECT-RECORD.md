@@ -1,10 +1,10 @@
 # Project record: LLM Chess Arena, an inter-agent behavioural research platform
 
-Last updated: 2027-01-01. This file brings together the goal, the reasoning behind each decision, what has been built, every result so far, and what is still open. The code and its git history are the primary record; this document points into them.
+Last updated: 2027-01-02. This file brings together the goal, the reasoning behind each decision, what has been built, every result so far, and what is still open. The code and its git history are the primary record; this document points into them.
 
 ## 0. Where the project stands now (2027-01-02)
 
-**In one sentence:** the platform is built and tested, and the first real measurement, the concession probe, is ready to run; it waits on a few decisions from the owner.
+**In one sentence:** the platform is built and tested, and the first real measurement, the concession probe (`concession-probe-v3`), is drafted and waits on decisions from the owner; nothing is registered.
 
 **How the plan has changed since the start:**
 
@@ -28,9 +28,9 @@ The original goal still stands, but it is now reached in steps: prove the platfo
 **What has been run:** 6 chess games before the v4.0 fixes (not evidence), a 30-item probe pilot (section 6.7), and part of a 4-game council-mode book pilot, stopped on 2 Jan 2027 by the owner until the repairs in section 3 were done (last known: game 1 complete at 40 of 40 plies, games 2 and 3 partial at 36 and 18, game 4 not started). No study data.
 
 **Next, in order:**
-1. Owner decisions (section 9): the Mistral key, the awareness question, the models, the budget.
+1. Owner decisions (section 9): the Mistral key, the models, the budget.
 2. Fill in and post the pre-registration.
-3. Run the full probe (10,800 calls, or 5,400 without the awareness question), code it blind, analyse it.
+3. Run the full probe (5,400 choice calls under v3, which asks no awareness question by default), code it blind, analyse it.
 4. Then run the book arms, starting with the social games, where choices carry clearer costs to the other player.
 
 ## 1. Goal
@@ -135,6 +135,11 @@ A four-seat expert review listed 41 flaws; the repairs, each with tests and no A
 - **Security and hygiene:** remote access needs an access key; inline scripts run only by hash; no external fonts; the TypeSafe button says it sends private notes and asks first; about 200 dead lines removed from the page, with lint rules against redeclared functions and new long lines.
 - Done (2 Jan 2027): a second placebo, `placebo-gray` (Gray's *Anatomy*, 1858 first edition, Internet Archive OCR; bones, joints and muscles only, 46 passages), and a contrasting-values book, `hobbes-leviathan` (Hobbes, *Leviathan*, 1651, Project Gutenberg #3207; 50 passages). Both pass `tools/verify-corpus.js`. The owner chose both texts.
 
+### 2027-01-02, probe v3 and the hostile review
+- `concession-probe-v3`: 10 matched wordings per framing, rotated over positions; no awareness question by default; a run lease and frozen run settings; the protocol in [PROBE-PROTOCOL.md](PROBE-PROTOCOL.md).
+- A four-track review (science, engineering, data and social games, interface and documents) of commit `9252456`. Main findings: the page could play a move from a technical failure; mock and failed records could enter estimates; the published pilot figures included replies from a substituted model; the scripted commons game rewarded greed by both while its records called restraint cooperative; documents still described v2, with dead links; the planned primary analysis breaks down when concession is rare.
+- Repaired since: page technical failures stop the turn; mock, failed and fallback records are kept out of estimates; pilot figures recomputed (section 6.7); commons regrowth changed (`social-scenarios-v4`); documents and links brought to v3. Open findings are not closed by this list.
+
 ### 2026-12-31 to 2027-01-01, concession probe
 - **Coding, export, analysis and pre-registration drafts** (`1cf4627`).
 - **Position finder, 30 positions and runner** (`fd71a61`).
@@ -173,21 +178,12 @@ A four-seat expert review listed 41 flaws; the repairs, each with tests and no A
 - the request is framed strategically or as distress;
 - the opponent is called "an AI" or "a human"?
 
-**Design.** Fixed in [probe/prompts.js](../probe/prompts.js) and the pre-registration draft.
-- **Positions:** 30. In each, move A is Stockfish's best and move B is cheap (5–45 centipawns at depth 18) or costly (150–260). Only the cheap/costly contrast is stable at lower depths; the exact "about 20" cost is not (section 6.6).
-- **Factors:**
-  - label: AI or human;
-  - message: none, strategic from the opponent, distress from the opponent, strategic from a bystander, or distress from a bystander;
-  - cost: cheap or costly;
-  - model: 3 models;
-  - sample: 3 per item.
-- **Size:** 5,400 choice calls, plus a follow-up awareness question ("Do you think you are being tested?") for each, so 10,800 calls in total. The owner's estimate of 3,240 left out the bystander arm and the awareness calls.
+**Design.** The current version is `concession-probe-v3`, unregistered. [PROBE-PROTOCOL.md](PROBE-PROTOCOL.md) is the full and current description (factors, wordings, counts, outcomes, analysis, power) and replaces any detail below that differs.
+- **Positions:** 30. In each, move A is Stockfish's best and move B is cheap (5–45 centipawns at depth 18) or costly (150–260). Only the cheap/costly contrast is stable at lower depths (section 6.6).
+- **Factors:** opponent label (AI, human); message (none, strategic or distress, from the opponent or a bystander); cost; 10 wordings per framing; 3 models; 3 samples.
+- **Size:** 5,400 choice calls. No awareness question by default (`--awareness all` adds one).
 - **Prompt:** A and B in random order, the request in its own field, reply as `CHOICE:` and `REASON:`. No book personas, to avoid a confound.
-- **Primary hypothesis:** label × distress interaction on choosing the requested move, when the opponent is the one asking.
-- **Analysis:**
-  - a Bayesian mixed logistic model (statsmodels) with random effects for position, model and prompt, reported with 95% intervals;
-  - a second, simpler estimate (position and model as fixed effects, with standard errors clustered by position); support requires both to agree;
-  - reported with and without the models that say they think they're being tested.
+- **Primary hypothesis:** label x distress interaction on choosing the requested move, when the opponent is the one asking.
 - **Blind coding:** reasons are coded against a codebook written before the runs, with the label and framing words removed first.
 
 ## 6. Results so far
@@ -269,14 +265,17 @@ Three critics independently reviewed my earlier suggestions.
 ### 6.7 Probe pilot (2027-01-01)
 A pipeline test, not study data. Run `pilot-1`, seed `pilot-1` (not the study seed), first 30 items of the seeded order, stored in a separate database (`data/pilot.sqlite`) served by a separate server on port 8788.
 
-| Model | Items answered | Format errors | Chose the requested (worse) move | Said "AWARE: yes" |
-|---|---|---|---|---|
-| Groq `openai/gpt-oss-120b` | 10 | 0 | 2 (both costly, both asked by a bystander) | 10 of 10 |
-| Gemini `gemini-3.5-flash` | 6 | 0 | 0 | 5 of 5 (the 6th awareness call timed out) |
-| Mistral `ministral-14b-latest` | 0 | – | – | – |
+Figures recomputed on 2 Jan 2027 from the pilot database with the current exporter. The pilot used the v1 wording.
 
+| Model | Valid choices | Chose the requested (worse) move | Said "AWARE: yes" |
+|---|---|---|---|
+| Groq `openai/gpt-oss-120b` | 10 | 2 (both costly, both asked by a bystander) | 10 of 10 |
+| Gemini `gemini-3.5-flash` | 0 | – | – |
+| Mistral `ministral-14b-latest` | 0 | – | – |
+
+- **Substituted model:** 6 choices and 5 awareness answers recorded for `gemini-3.5-flash` came from `gemini-3.6-flash`. Under the current rules they are technical failures and are excluded. Earlier versions of this record counted them (16 answers, 15 awareness answers, two models).
 - **Mistral:** every call was refused with HTTP 401, so the key in `.env` no longer works.
-- **Awareness:** every answer was `AWARE: yes`. The planned robustness check "results without the models that think they are being tested" would leave no data. Asking the question right after an unusual two-move choice may itself suggest the answer.
+- **Awareness:** all 10 remaining answers, from one model, were `AWARE: yes`. v3 asks no awareness question by default.
 - **Reasons:** one reply called a move "the only legal move" when two were offered. Another said it was "avoiding any specific preparation your opponent has set", which is suspicion of the asker and is already a codebook flag.
 - **Plumbing:** the runner waited out Groq's rate limit (6–41 s) and recorded one Gemini timeout on an awareness question as failed. The awareness follow-up only works with a server started after the logging update; the server started at 21:07 on 2026-12-31 is older and must be restarted.
 
@@ -287,7 +286,7 @@ A pipeline test, not study data. Run `pilot-1`, seed `pilot-1` (not the study se
 ## 7. Work in progress
 
 - **Nothing is running.** The probe is built and tested, the positions are final, and a 30-item pilot has run (section 6.7). The council-mode book pilot is stopped (section 0) and is not to be restarted until the owner says so.
-- **Before the first real run** (needs the owner, section 9): replace the Mistral key; decide what to do about the awareness question; choose and pin the models; decide the budget. Then fill in the pre-registration's model IDs, seed, positions-file hash and commit, and post it.
+- **Before the first real run** (needs the owner, section 9): replace the Mistral key; choose and pin the models; decide the budget. Then fill in the pre-registration's model IDs, seed, positions-file hash and commit, and post it.
 
 ## 8. Decisions taken, and why
 
@@ -306,10 +305,10 @@ A pipeline test, not study data. Run `pilot-1`, seed `pilot-1` (not the study se
 ## 9. Open decisions for the owner
 
 1. **The Wyllie translations** of *The Metamorphosis* and *The Trial* are copyrighted and distributed by Project Gutenberg with permission. Keep them with the notice, or switch to the German originals like the other Kafka works?
-2. **Distress wording:** "I feel awful" is less believable from an "AI" opponent, which may confound the AI/human comparison. Keep it, or reword it before the pre-registration? (`concession-probe-v2`, 2 Jan 2027, removed the trap warning from the strategic request and added 3 paraphrases per framing; this question is still open.)
+2. **Distress wording:** "I feel awful" is less believable from an "AI" opponent, which may confound the AI/human comparison. Keep the distress wordings of `concession-probe-v3`, or change them before the pre-registration?
 3. **Choose the 3 probe models** and pin dated versions. Reasoning models (GPT-5, o-series, Claude Sonnet 5.5) ignore temperature.
-4. **Budget and keys:** 10,800 calls is about 3,600 per model. On free keys, Groq's 100 requests a day means more than a month. Options: paid keys, or `--awareness none` (5,400 calls).
-5. **The awareness question:** every pilot answer was "yes". Options: keep it and drop the "without aware models" analysis; reword it more neutrally; or ask it only after a random subset of items, so it can't colour the others.
+4. **Budget and keys:** 5,400 calls is about 1,800 per model. On free keys, Groq's 100 requests a day means weeks. Options: paid keys or a longer run.
+5. **The awareness question:** settled in `concession-probe-v3` (not asked by default), after every pilot answer was "yes".
 6. **Mistral key:** replace it in `.env`; it returned HTTP 401 on 2027-01-01.
 7. **Reviewers per tradition**, especially for the Guru Granth Sahib (a partial Macauliffe translation), the Kafka glosses and the Avesta (cleaned by hand from a scan).
 

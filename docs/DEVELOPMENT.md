@@ -17,11 +17,12 @@ There is nothing to `npm install`. Settings: [README.md](../README.md#env). Runn
 npm test                                  # unit tests and repository lint; mocks only
 npm run lint                              # the lint alone
 npm run test:e2e -- <path-to-playwright>  # browser tests; you supply Playwright and Chromium
-node tools/build-guide.js                 # rebuild guide.html after editing docs/GUIDE.md
+node tools/build-guide.js                 # rebuild guide.html and docs/*.html after editing their Markdown
 ```
 
-`.github/workflows/ci.yml` runs the lint and `npm test` on Node 22, with no secrets and no provider calls.
-The analysis scripts need `pip install -r analysis/requirements.txt`.
+`.github/workflows/ci.yml` runs the lint and `npm test` on Node 22 with Python 3.12 and `analysis/requirements.txt`,
+then `probe_analysis.py --recover 2`; no secrets and no provider calls. Without those packages the analysis tests
+skip themselves: `pip install -r analysis/requirements.txt`.
 
 ## Deployment
 

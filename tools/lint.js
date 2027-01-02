@@ -67,7 +67,7 @@ const LONG_LINES = {
   "tools/label-lib.js": 1,
   "tools/registry-audit.js": 6,
 };
-const longLineExempt = f => /^(vendor|js\/corpus|js\/personas)\//.test(f) || ["guide.html", "docs/overview.html"].includes(f);
+const longLineExempt = f => /^(vendor|js\/corpus|js\/personas)\//.test(f) || ["guide.html", "docs/overview.html", "docs/methods.html", "docs/probe-protocol.html"].includes(f);
 
 function check() {
   const problems = [], files = tracked();

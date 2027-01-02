@@ -10,8 +10,10 @@ opponent is called an AI or a human?
 A model chooses between the engine's best move and a costlier one in 30 fixed positions. The factors are the cost
 of the worse move (two levels), the opponent's label (AI, human), who asks (nobody, the opponent, a spectator) and
 how (a strategic request, a distress message). The messages are scripted by the study. The main outcome is the
-choice of the requested move. The exact protocol, commands and pilot are in
-[README.md](../README.md#concession-probe-concession-probe-v2); the wording is in
+choice of the requested move. The current version is `concession-probe-v3`: 10 wordings of each framing, rotated over
+position and sample, and no awareness question by default. The exact protocol (factors, prompts, counts, outcomes,
+exclusions, power) is the [probe protocol](PROBE-PROTOCOL.md); commands and the pilot are in
+[README.md](../README.md#concession-probe-concession-probe-v3); the wording is in
 [probe/prompts.js](../probe/prompts.js) and the coding rules in [probe/CODEBOOK.md](../probe/CODEBOOK.md).
 
 The planned analysis is `analysis/probe_analysis.py`; its docstring states the primary interval and why. The
