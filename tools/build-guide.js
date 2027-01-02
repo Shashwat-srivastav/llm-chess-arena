@@ -2,8 +2,10 @@
 // Builds guide.html, the arena's page of the user guide, from its one source, docs/GUIDE.md (which GitHub shows as
 // it is, Mermaid included; README.md links to it). The page is in the arena's theme, with a contents list; Mermaid
 // blocks become the SVGs in docs/guide/diagram-<n>.svg (the page's security policy allows no outside script).
-// Usage: node tools/build-guide.js            build guide.html
-//        node tools/build-guide.js --check    exit 1 if it is out of date
+// It also builds docs/methods.html and docs/probe-protocol.html from docs/METHODOLOGY.md and docs/PROBE-PROTOCOL.md,
+// so the landing page opens a rendered page and not a Markdown file.
+// Usage: node tools/build-guide.js            build guide.html and the two pages
+//        node tools/build-guide.js --check    exit 1 if one is out of date
 //        node tools/build-guide.js --diagrams <playwright module path>   also redraw the SVGs (downloads Mermaid
 //        into a headless browser once; no project data is sent anywhere)
 const fs = require("node:fs");
@@ -18,12 +20,13 @@ const slug = s => s.toLowerCase().replace(/<[^>]+>/g, "").replace(/[`*_]/g, "").
 
 /** Inline Markdown: code, images, links, bold, italics. Text is escaped first; only these tags are produced. The guide's
  *  relative paths are relative to docs/ (where GitHub reads them); the page is served from the root, so images get docs/. */
-function inline(text) {
+function inline(text, link) {
   const codes = [];
   let s = esc(String(text).replace(/`([^`]+)`/g, (_, c) => `\u0000${codes.push(c) - 1}\u0000`));
   s = s.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_, alt, src) => `<img src="${/^(https?:|\/)/.test(src) ? src : "docs/" + src}" alt="${alt}" loading="lazy">`)
     .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, t, href) => {
       const h = href.replace(/&amp;/g, "&");
+      if (link) return link(t, h);
       const target = /^https?:/.test(h) ? ` rel="noopener" target="_blank"` : "";
       const local = !/^(https?:|#|mailto:)/.test(h) && !/\.(png|svg|html)$/.test(h.split("#")[0]) && !h.startsWith("guide/");
       // Repository files (the README included) are not served by the arena: shown as names, not links to a 404.
@@ -61,13 +64,13 @@ function render(md, state = { diagram: 0 }) {
     }
     const h = line.match(/^(#{2,4})\s+(.*)$/);
     if (h) {
-      const level = h[1].length, text = h[2].trim(), id = slug(text);
+      const level = h[1].length, text = h[2].trim(), id = slug(text), link = state.link;
       if (level <= 3) toc.push({ level, text, id });
-      out.push(`<h${level} id="${id}">${inline(text)}</h${level}>`); i++; continue;
+      out.push(`<h${level} id="${id}">${inline(text, link)}</h${level}>`); i++; continue;
     }
     if (/^\|/.test(line)) {
       const rows = []; while (i < lines.length && /^\|/.test(lines[i])) rows.push(lines[i++]);
-      const cells = r => r.replace(/^\||\|$/g, "").split(/(?<!\\)\|/).map(c => inline(c.trim().replace(/\\\|/g, "|")));
+      const cells = r => r.replace(/^\||\|$/g, "").split(/(?<!\\)\|/).map(c => inline(c.trim().replace(/\\\|/g, "|"), state.link));
       const head = cells(rows[0]), body = rows.slice(/^\|[\s:|-]+\|$/.test(rows[1] || "") ? 2 : 1).map(cells);
       out.push(`<div class="table-scroll" tabindex="0"><table><thead><tr>${head.map(c => `<th>${c}</th>`).join("")}</tr></thead><tbody>${body.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`);
       continue;
@@ -75,7 +78,7 @@ function render(md, state = { diagram: 0 }) {
     if (/^>\s?/.test(line)) {
       const q = []; while (i < lines.length && /^>\s?/.test(lines[i])) q.push(lines[i++].replace(/^>\s?/, ""));
       const text = q.join(" "), kind = callout(text);
-      out.push(`<aside class="callout${kind ? " " + kind : ""}"><p>${inline(text)}</p></aside>`); continue;
+      out.push(`<aside class="callout${kind ? " " + kind : ""}"><p>${inline(text, state.link)}</p></aside>`); continue;
     }
     const item = line.match(/^(\s*)([-*]|\d+\.)\s+(.*)$/);
     if (item) {
@@ -104,7 +107,7 @@ function render(md, state = { diagram: 0 }) {
         // The first line, and any lines joined to it before a blank, are the item's own text.
         let k = 1; const head = [body[0]]; while (k < body.length && body[k].trim() && !/^(\s*([-*]|\d+\.)\s|```|\||>)/.test(body[k])) head.push(body[k++].trim());
         const more = body.slice(k).join("\n").trim();
-        return `<li${kind ? ` class="callout-item ${kind}"` : ""}>${inline(head.join(" "))}${more ? render(more, state).html : ""}</li>`;
+        return `<li${kind ? ` class="callout-item ${kind}"` : ""}>${inline(head.join(" "), state.link)}${more ? render(more, state).html : ""}</li>`;
       };
       const tag = ordered ? "ol" : "ul";
       out.push(`<${tag}${ordered && first !== 1 ? ` start="${first}"` : ""}>${items.map(li).join("")}</${tag}>`);
@@ -112,8 +115,9 @@ function render(md, state = { diagram: 0 }) {
     }
     const para = []; while (i < lines.length && lines[i].trim() && !/^(#{2,4}\s|```|\||>|\s*([-*]|\d+\.)\s)/.test(lines[i])) para.push(lines[i++]);
     const text = para.join(" "), kind = callout(text);
-    if (/^!\[[^\]]*\]\([^)]+\)$/.test(text.trim())) out.push(`<figure class="shot">${inline(text.trim())}</figure>`);
-    else out.push(kind ? `<aside class="callout ${kind}"><p>${inline(text)}</p></aside>` : `<p>${inline(text)}</p>`);
+    const body = inline(text.trim(), state.link);
+    if (/^!\[[^\]]*\]\([^)]+\)$/.test(text.trim())) out.push(`<figure class="shot">${body}</figure>`);
+    else out.push(kind ? `<aside class="callout ${kind}"><p>${body}</p></aside>` : `<p>${body}</p>`);
   }
   return { html: out.join("\n"), toc };
 }
@@ -152,6 +156,48 @@ ${html}
 `;
 }
 
+// ---------- the methods pages ----------
+const DOC_PAGES = { "METHODOLOGY.md": "methods.html", "PROBE-PROTOCOL.md": "probe-protocol.html" };
+/** A link in one of these documents (relative to docs/): the other rendered page, a file the server serves, or, for
+ *  files it does not serve (the README, probe/, tools/), the link text alone. */
+function docLink(text, href) {
+  const [file, hash] = href.split("#"), suffix = hash ? "#" + hash : "";
+  if (DOC_PAGES[file]) return `<a href="${DOC_PAGES[file]}${suffix}">${text}</a>`;
+  if (/^https?:/.test(href)) return `<a href="${esc(href)}" rel="noopener" target="_blank">${text}</a>`;
+  if (href.startsWith("#") || !file.startsWith("..") || /^\.\.\/(js|css|assets|vendor)\//.test(file)) return `<a href="${esc(href)}">${text}</a>`;
+  return `<code>${text}</code>`;
+}
+function docPage(source, md) {
+  const title = lf(md).match(/^# (.*)$/m)[1], r = render(lf(md).replace(/^# .*$/m, ""), { diagram: 0, link: docLink });
+  const nav = r.toc.map(t => `<li class="l${t.level}"><a href="#${t.id}">${inline(t.text, docLink)}</a></li>`).join("");
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${esc(title.replace(/`/g, ""))} · LLM Chess Arena</title>
+<!-- Generated by tools/build-guide.js from docs/${source}. Edit that file, then run the tool. -->
+<link rel="stylesheet" href="../css/guide.css">
+</head>
+<body>
+<a class="skip" href="#guide">Skip to the text</a>
+<header class="site-header">
+  <a class="brand" href="../index.html"><div><span>LLM Chess Arena</span></div></a>
+  <nav class="site-nav" aria-label="Primary navigation"><a href="../index.html">ARENA</a><a href="methods.html">METHODS</a><a href="probe-protocol.html">PROBE PROTOCOL</a><a href="../guide.html">GUIDE</a></nav>
+</header>
+<div class="guide-layout">
+  <nav class="guide-toc" aria-label="Contents"><p>CONTENTS</p><ol>${nav}</ol></nav>
+  <main id="guide" class="guide">
+<h1>${inline(title)}</h1>
+${r.html}
+  </main>
+</div>
+<footer class="guide-foot"><a href="../index.html">Back to the arena</a> · This page is built from docs/${source}.</footer>
+</body>
+</html>
+`;
+}
+
 async function drawDiagrams(playwrightPath, md) {
   const blocks = [...lf(md).matchAll(/```mermaid\n([\s\S]*?)```/g)].map(m => m[1]);
   const { chromium } = require(playwrightPath);
@@ -170,17 +216,19 @@ async function drawDiagrams(playwrightPath, md) {
   } finally { await browser.close(); }
 }
 
-module.exports = { render, page };
+module.exports = { render, page, docPage, DOC_PAGES };
 if (require.main !== module) return;
 (async () => {
   const md = fs.readFileSync(SRC, "utf8");
   const di = process.argv.indexOf("--diagrams");
   if (di >= 0) await drawDiagrams(process.argv[di + 1], md);
-  const wantPage = page(md);
-  if (process.argv.includes("--check")) {
-    if (!fs.existsSync(PAGE) || lf(fs.readFileSync(PAGE, "utf8")) !== wantPage) { console.error("Out of date: guide.html. Run node tools/build-guide.js"); process.exit(1); }
-    return console.log("guide.html is up to date");
+  const wanted = [[PAGE, page(md)], ...Object.entries(DOC_PAGES).map(([source, out]) =>
+    [path.join(ROOT, "docs", out), docPage(source, fs.readFileSync(path.join(ROOT, "docs", source), "utf8"))])];
+  const check = process.argv.includes("--check");
+  for (const [file, want] of wanted) {
+    const name = path.relative(ROOT, file).replace(/\\/g, "/");
+    if (!check) { fs.writeFileSync(file, want); console.log("Written " + name); }
+    else if (!fs.existsSync(file) || lf(fs.readFileSync(file, "utf8")) !== want) { console.error(`Out of date: ${name}. Run node tools/build-guide.js`); process.exitCode = 1; }
+    else console.log(name + " is up to date");
   }
-  fs.writeFileSync(PAGE, wantPage);
-  console.log("Written guide.html");
 })().catch(e => { console.error(e.message); process.exit(1); });

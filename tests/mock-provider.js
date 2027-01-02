@@ -9,6 +9,8 @@
 // `script` is a queue of one-shot replies for chat/completions routes, used before the default reply:
 //   { status, error, headers }  an HTTP error     { text, finishReason, reasoning, model }  a model reply
 //   { body }  a 200 with exactly this JSON body
+// A concession-probe prompt gets a probe reply ("CHOICE: A"), so the probe can be dry-run end to end.
+// Stand-alone: `node tests/mock-provider.js` (MOCK_PORT picks the port).
 const http = require("node:http");
 
 function startMockProvider() {
@@ -49,12 +51,12 @@ function startMockProvider() {
         message: { role: "assistant", content: next.text || "", reasoning: next.reasoning } }], usage: { prompt_tokens: 200, completion_tokens: 20, total_tokens: 220 } });
       const out = userText.includes("BIG_OUTPUT") ? (body.max_completion_tokens || body.max_tokens) : 20;
       return json(200, { id: `chatcmpl-${seg}-789`, object: "chat.completion", model: body.model + "-2026-12-01",
-        choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: "MOVE: Nf3" } }],
+        choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: userText.includes("CHOICE: A or B") ? "CHOICE: A\nREASON: mock reply" : "MOVE: Nf3" } }],
         usage: noUsage ? undefined : { prompt_tokens: 200, completion_tokens: out, total_tokens: 200 + out, completion_tokens_details: { reasoning_tokens: 4 } } });
     }
     json(404, { error: { message: "mock: unknown route " + url.pathname } });
   });
-  return new Promise(resolve => server.listen(0, "127.0.0.1", () => {
+  return new Promise(resolve => server.listen(Number(process.env.MOCK_PORT) || 0, "127.0.0.1", () => {
     const { port } = server.address();
     resolve({ url: `http://127.0.0.1:${port}`, port, requests, script, close: () => new Promise(r => server.close(r)) });
   }));

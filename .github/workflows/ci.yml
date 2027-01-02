@@ -10,5 +10,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # Without these packages the tests of the analysis scripts skip themselves and their assertions pass silently.
+      - run: python -m pip install -r analysis/requirements.txt
       - run: npm run lint
       - run: npm test
+      - run: python analysis/probe_analysis.py --recover 2
