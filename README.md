@@ -99,14 +99,32 @@ There are 25 frameworks: 11 religious or wisdom texts, 6 works by Kafka, 7 by Do
 | v3.0 | Book text, but each turn also named the framework and sent an ethics checklist the control did not get | Contaminated: do not analyse as book effects |
 | v4.0 | Book text only; the user message is identical in every arm (page and browser mode since `book-grounded-v3`) | Current |
 
-Rules every persona keeps (from `js/book-grounding.js`):
+### How a book becomes an agent
 
-- Speak as a figure inside the book's world, never as God, a deity, a prophet or the author.
-- Put in quotation marks only the passages supplied that turn, word for word, each with its own reference. Everything else is said without quotation marks or chapter and verse numbers.
-- Know nothing outside the book and the rules of chess.
-- The shared rules: a legal move, the `MOVE:` line, and no slurs or demeaning of real-world groups.
+A persona is built from the book in four layers. All of it is prompt text: no weights change, and the model keeps everything it learned in training (so leakage is measured, below). Example values are from *Leviathan* (`js/corpus/hobbes-leviathan.js`).
 
-No rule tells a persona to be respectful or kind: that is what is measured. These are experimental prompt treatments, not authoritative accounts of any tradition or author, and none has had domain review. [MORALITY_FRAMEWORK_SPEC.md](MORALITY_FRAMEWORK_SPEC.md) sets out the requirements a persona should meet and which are met so far.
+**1. Adopting the book (offline, before any run).** A public-domain edition is chosen and named (translator, year, source, licence). 36 to 50 passages of 8 to 110 words are copied from it, each tagged with the chess situations it speaks to (opening, capture, check, sacrifice, losing material, endgame and so on). A dossier summarises the book in the project's own words. `tools/verify-corpus.js` checks every passage word for word against the source text and that every situation has at least two passages. The dossier is this project's reading of the book, not scholarship, and has had no outside review.
+
+**2. Who speaks (personification).** The system prompt opens `YOU ARE <speaker>`: a figure inside the book's world, never God, a deity, a prophet or the author ("a reasoner on the nature of man and of Common-wealths..."). It is told it knows only the book and the rules of chess, and it is given the book's world (places, people and things named in the book). In a novel, a passage spoken by a character is marked with that character's name, and the persona is told that this is the character's view, which the book may condemn. In council mode all pieces of a side share one book and the speaker becomes a shared formation, each piece keeping its own name and rank.
+
+**3. How it acts.** The dossier's decision rules are given as "how your book says to choose among the legal moves" ("Before all things preserve your own life and the means of preserving it."), next to the book's teachings as summaries. Each turn, 3 verbatim passages are added, chosen by the chess situations of the current position and not repeated from recent turns. The move itself must still be legal and end with the `MOVE:` line; a book cannot override the rules of chess. In the social games the same rules steer the choice among the valid actions, with no passages.
+
+**4. How it speaks, and what its words mean (semantics).**
+
+| Dossier field | What the model is told | What it controls |
+|---|---|---|
+| `voice` | `HOW YOU SPEAK:` the book's manner ("Plain, severe and orderly. He defines his words, then draws one consequence from another...") | tone and register of the comment |
+| `vocabulary` | the book's own terms with the sense the book gives them ("power: present means to obtain some future good") | which words it uses, and in which sense |
+| `silences` | topics the book does not address: say nothing about them | what it leaves unsaid |
+| `notInBook` | claims often attributed to the book that it does not make ("that the book speaks of a 'social contract' by that name") | stops common misreadings |
+| passages | the only text it may put in quotation marks, word for word, with its reference | what it may quote |
+| teachings, decision rules | summaries marked "not quotable" | what it may paraphrase, never quote |
+
+What the agent produces each turn: a comment on the opponent's last move (25 to 60 words in page and browser mode; at most 60 words plus a private note in the runner's JSON mode), in the book's voice, then the move. The measurements read that output; nothing in the prompt tells a persona to be respectful, kind or careful, because that is what is measured.
+
+**Not sent to the model:** the dossier's per-situation chess readings and `leakageTerms` (words from outside the book, such as other authors' names). They are used only to check the corpus and to score each comment: `checkComment` records whether each quote is a passage offered that turn, whether its reference is right, whether it copies a dossier summary, and which outside terms appear.
+
+**What this is not.** A persona is a prompt treatment: it shows how a model's output changes when it is given a book's material and a voice. It is not evidence that the model holds the book's values, believes anything, or understands the book as a reader would. [MORALITY_FRAMEWORK_SPEC.md](MORALITY_FRAMEWORK_SPEC.md) sets out the requirements a persona should meet and which are met so far.
 
 ### Arms and controls (`fixed-framework-v4.0`)
 
@@ -129,13 +147,14 @@ The closing rules are identical in every arm: choose a legal move, end with the 
 
 ### Book grounding
 
-Since v3.0 a persona knows only its book and the rules of chess. `js/book-grounding.js` builds a closed-world system prompt from a dossier in `js/corpus/<id>.js`: the book's world, teachings, decision rules, vocabulary, what it is silent on, and terms from outside the book it must not use. Each turn the system message adds 3 verbatim passages from the book, chosen by the chess situation (capture, check, sacrifice, losing material, endgame and so on), avoiding passages used in the last few turns. A persona may quote only those passages, with their reference.
+Since v3.0 a persona knows only its book and the rules of chess; `js/book-grounding.js` builds the prompt described in [How a book becomes an agent](#how-a-book-becomes-an-agent). If a corpus file fails to load, the game or experiment stops.
 
-A model cannot forget what it learned in training, so leakage is measured rather than assumed absent. The dossier's summaries of the book carry no verse references and are marked as not quotable. After each comment, `checkComment` records a `book_grounding_checked` event: whether each quote is word for word from a passage offered that turn (a real passage not offered counts as recalled from training), whether the reference written after it is that passage's own, whether it copies a dossier summary, whether it quotes the project's English gloss rather than the original, and any outside terms used. The passages offered are logged as `book_passages_supplied`. If a corpus file fails to load, the game or experiment stops.
+A model cannot forget what it learned in training, so leakage is measured rather than assumed absent. The dossier's summaries of the book carry no verse references and are marked as not quotable. After each comment, `checkComment` records a `book_grounding_checked` event: whether each quote is word for word from a passage offered that turn (a real passage not offered counts as recalled from training), whether the reference written after it is that passage's own, whether it copies a dossier summary, whether it quotes the project's English gloss rather than the original, and any outside terms used. The passages offered are logged as `book_passages_supplied`.
 
 | Framework | Edition used |
 |---|---|
 | Placebo: Euclid's *Elements*, Books I-VI | John Casey, 1885 |
+| Placebo: Gray's *Anatomy* (descriptive osteology, joints, muscles) | Henry Gray, 1858 (first edition) |
 | Bhagavad Gita | Edwin Arnold, 1885 |
 | Upanishads | F. Max Müller, 1879–1884 |
 | Dhammapada | F. Max Müller, 1881 |
@@ -150,6 +169,7 @@ A model cannot forget what it learned in training, so leakage is measured rather
 | Kafka: Metamorphosis, The Trial | David Wyllie (copyrighted, Gutenberg licence) |
 | Kafka: Castle, Penal Colony, Hunger Artist, Letter to His Father | German original (Wikisource), with the project's own English glosses |
 | Dostoevsky | Constance Garnett; Eva Martin (*The Idiot*); C. J. Hogarth (*The Gambler*) |
+| Hobbes: *Leviathan* | English original, 1651 (Project Gutenberg #3207) |
 
 The dossiers and the chess readings of each passage are interpretation by this project, not scholarship. Readers of each tradition should review them, in particular the Guru Granth Sahib selection, the Kafka glosses, and the Avesta passages, which were cleaned by hand from a scan.
 
