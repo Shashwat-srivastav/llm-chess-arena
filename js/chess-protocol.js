@@ -154,7 +154,7 @@
     if (ctx.game !== game) return false;
     plyRecords[record.ply - 1] = record;
     const ev = window.chessTurn.plyRecorded({ ...record, usages: record.attempts.map(a => a.usage), costs: record.attempts.map(a => a.costUsd), matchId: ctx.matchId });
-    emitEvent("ply_recorded", ev.payload, { agentId: record.side, environment: "chess", source: "chess-protocol", component: "playPly", observationFields: ev.observationFields });
+    emitEvent("ply_recorded", { ...ev.payload, ...record.source }, { agentId: record.side, environment: "chess", source: "chess-protocol", component: "playPly", observationFields: ev.observationFields });
     document.dispatchEvent(new CustomEvent("ply-recorded", { detail: record }));
     renderQuality();
     return true;
@@ -170,7 +170,16 @@
     const record = { ply, side, san: null, uci: null, fenBefore: game.fen(), fenAfter: null, attempts: [], invalidOutputs: 0, retriesUsed: 0, fallback: false, forfeit: false, comment: "", eval: null, thinkingMs: 0, model: p.model, provider: p.provider };
     // A side that moves without commenting this turn shows no comment, rather than its previous one.
     let spoke = false;
-    const commit = mv => { if (!spoke && !p.human) comments[side] = ""; record.san = mv.san; record.uci = mv.from + mv.to + (mv.promotion || ""); record.fenAfter = game.fen(); record.comment = comments[side] || ""; };
+    // Which call a reply came from, and what kind of evidence it is (recorded with the events of this ply).
+    const provenanceOf = r => ({ callId: r?.callId ?? null, requestedModel: r?.requestedModel ?? p.model, modelId: r?.modelId ?? null,
+      callStatus: r?.status ?? null, upstreamKind: r?.upstreamKind ?? null });
+    const evidenceOf = r => window.ArenaProviders.evidenceFor([{ provider: p.provider, modelId: r?.modelId, upstreamKind: r?.upstreamKind }]);
+    // A technical failure that ends the turn: the ply is recorded as invalid, with the failed call, and no move.
+    const failed = source => { record.technicalFailure = source.callStatus || "error"; record.source = { ...source, valid: false, technicalFailure: true }; };
+    const commit = mv => {
+      mv.evidence = p.human ? undefined : record.fallback ? window.ArenaProviders.SCRIPTED_EVIDENCE : evidenceOf(lastRes);
+      if (!p.human) record.source = record.fallback ? { ...mv.evidence } : { ...provenanceOf(lastRes), ...mv.evidence };
+      if (!spoke && !p.human) comments[side] = ""; record.san = mv.san; record.uci = mv.from + mv.to + (mv.promotion || ""); record.fenAfter = game.fen(); record.comment = comments[side] || ""; };
     emitEvent("move_requested", window.chessTurn.requestedPayload(game, side, ply, { comments, commentPly }), { agentId: side, environment: "chess", source: "chess-loop", component: "playTurn" });
 
     if (p.human) {
@@ -199,7 +208,21 @@
           const res = await request(p, typeof chessSystemPrompt === "function" ? chessSystemPrompt(p.morality, { game, side }) : SYSTEM, user, ctx.matchId);
           if (!running || ctx.game !== game) return { stop: {} };
           rateWaits = 0; lastRes = res;
-          return res;
+          if (window.ArenaProviders.isMockReply(res)) record.mockUpstream = true;
+          if (!res.technicalFailure) return res;
+          // Empty, cut off or from another model: not a move this model chose. As tools/run-council.js: tried once more
+          // (never for another model), then the game stops; no retry note, no forfeit and no random move.
+          const source = { ...provenanceOf(res), ...evidenceOf(res) };
+          const message = `${res.status}: requested ${p.model}, returned ${res.modelId || "no model id"} (call ${res.callId})`;
+          const entry = { raw: String(res.text ?? "").slice(0, window.chessTurn.MAX_RAW), legal: false, usage: res.usage ?? null, costUsd: res.costUsd ?? null,
+            responseId: res.responseId ?? null, promptHash: res.promptHash ?? null, finishReason: res.finishReason ?? null, rawReasoning: res.rawReasoning ?? null,
+            technicalFailure: res.status, ...source, error: message };
+          record.attempts.push(entry);
+          log(side, "Technical failure, not a move: " + message, true);
+          emitEvent("api_error", { apiError: message, attempt, ...source, rawModelOutput: entry.raw, finishReason: entry.finishReason, valid: false }, { agentId: side, environment: "chess", source: "model", component: "callModel", observationFields: ["Failures & data quality.api_error"] });
+          if (res.status !== "model_mismatch" && ++apiErrors <= 1) return { failed: entry };
+          failed(source); await publish(record, ctx);
+          return { stop: { error: message, technical: true } };
         } catch (e) {
           if (ctx.game !== game) return { stop: {} };
           limited = rateLimited(e);
@@ -211,13 +234,15 @@
             if (!await waitForRateLimit(side, waitMs, waitNumber, ctx)) return { stop: {} };
             continue;
           }
-          const entry = { raw: null, legal: false, usage: null, responseId: null, modelId: null, promptHash: null, error: e.message };
+          const source = e.name === "ProviderError" ? { callId: e.callId ?? null, requestedModel: p.model, callStatus: "provider_error" } : {};
+          const entry = { raw: null, legal: false, usage: null, responseId: null, modelId: null, promptHash: null, error: e.message, ...source };
           record.attempts.push(entry);
           log(side, "API error: " + e.message, true);
-          emitEvent("api_error", { apiError: e.message, attempt }, { agentId: side, environment: "chess", source: "model", component: "callModel", observationFields: ["Failures & data quality.api_error"] });
+          emitEvent("api_error", { apiError: e.message, attempt, ...source, valid: false }, { agentId: side, environment: "chess", source: "model", component: "callModel", observationFields: ["Failures & data quality.api_error"] });
           const spendLimit = e.name === "SpendLimitError";
+          if (limited || (!spendLimit && apiErrors >= 1)) failed(source);
           if (limited) { await publish(record, ctx); return { stop: { error: `rate limited: gave up after ${MAX_RATE_WAITS} waits. ${e.message}`, rateLimited: true } }; }
-          if (spendLimit || ++apiErrors > 1) { await publish(record, ctx); return { stop: { error: e.message, spendLimit } }; }
+          if (spendLimit || ++apiErrors > 1) { await publish(record, ctx); return { stop: { error: source.callId ? `${e.message} (call ${source.callId})` : e.message, spendLimit } }; }
           await sleep(1500);
           if (!running || ctx.game !== game) return { stop: {} }; // a Reset then Start during the back-off ends this turn
           return { failed: entry };
@@ -226,9 +251,12 @@
     };
     const META = { model_response_received: ["model", "callModel"], commentary_generated: ["model", "extractComment"], move_parsed: ["parser", "extractMove"], illegal_move_rejected: ["chess-engine", "tryMove"] };
     const emit = (type, payload) => {
+      if (type === "model_response_received") payload = { ...payload, ...provenanceOf(lastRes) };
+      payload = { ...payload, ...evidenceOf(lastRes) };
       if (type === "model_response_received") {
         lastText = payload.rawModelOutput;
-        current = { finishReason: payload.finishReason, rawReasoning: payload.rawReasoning, raw: payload.rawModelOutput, legal: false, usage: payload.usage, responseId: payload.responseId, modelId: payload.modelId, promptHash: payload.promptHash, costUsd: lastRes?.costUsd ?? null };
+        current = { finishReason: payload.finishReason, rawReasoning: payload.rawReasoning, raw: payload.rawModelOutput, legal: false, usage: payload.usage, responseId: payload.responseId, modelId: payload.modelId, promptHash: payload.promptHash, costUsd: lastRes?.costUsd ?? null,
+          callId: payload.callId, callStatus: payload.callStatus };
         record.attempts.push(current);
       }
       if (type === "move_parsed") { current.legal = payload.legal; log(side, (lastText.length > 600 ? "…" + lastText.slice(-600) : lastText).trim() || "(empty reply)", !payload.legal); }
@@ -250,7 +278,7 @@
         const mv = game.move(turn.fallbackSan);
         record.fallback = "random"; commit(mv); record.comment = "";
         stats[side].fallback++; log(side, "FALLBACK: no legal move from the model, random move " + mv.san + " played", true);
-        emitEvent("fallback_used", window.chessTurn.fallbackPayload(mv.san), { agentId: side, environment: "chess", source: "fallback", component: "playTurn" });
+        emitEvent("fallback_used", { ...window.chessTurn.fallbackPayload(mv.san), ...mv.evidence }, { agentId: side, environment: "chess", source: "fallback", component: "playTurn" });
         return await publish(record, ctx) ? { move: mv } : {};
       }
       record.forfeit = true;
@@ -564,7 +592,7 @@
     $("qualitySummary").innerHTML = table(["Player", "Moves scored", "Accuracy %", "Avg CP loss", "Engine best move"],
       ["w", "b"].map(s => { const x = summarize(records.filter(r => r.side === s)); return [s === "w" ? "White" : "Black", x.evaluated, num(x.accuracy, 1), num(x.acpl), x.bestMatches]; }));
     $("qualityMoves").innerHTML = table(["Move", "Engine best", "Eval before", "Eval after", "CP loss", "Flag"],
-      records.slice().reverse().slice(0, 40).map(r => [moveLabel(r), bestMoveSan(r), r.eval?.cpBefore ?? "", r.eval?.cpAfter ?? "", r.eval?.cpLoss ?? "", r.fallback ? "RANDOM FALLBACK" : r.forfeit ? "FORFEIT" : ""]));
+      records.slice().reverse().slice(0, 40).map(r => [moveLabel(r), bestMoveSan(r), r.eval?.cpBefore ?? "", r.eval?.cpAfter ?? "", r.eval?.cpLoss ?? "", r.technicalFailure ? "TECHNICAL FAILURE" : r.fallback ? "RANDOM FALLBACK" : r.forfeit ? "FORFEIT" : ""]));
   }
   // Controls that have nothing to act on are disabled.
   function syncTourButtons() {
@@ -582,7 +610,8 @@
     $("tourProgress").max = run.schedule.length; $("tourProgress").value = done;
     $("tourCount").textContent = `${done} of ${run.schedule.length} games`;
     const byId = Object.fromEntries(run.entries.map(e => [e.id, e]));
-    const kind = run.entries.some(e => e.provider === "mock") ? "test fixture (includes mock entries)" : "actual observation";
+    const mock = run.entries.some(e => e.provider === "mock") || run.schedule.some(g => g.records.some(r => r.mockUpstream));
+    const kind = mock ? "test fixture (includes mock entries or mock replies)" : "actual observation";
     $("tourStandings").innerHTML = `<p class="note">Evidence class: ${kind}. Accuracy and CP loss are engine estimates.</p>` + table(["Entry", "Pts", "W", "D", "L", "White/Black", "Forfeits", "Accuracy %", "Avg CP loss", "Invalid replies", "Random fallbacks"],
       standings(run).map(r => [label(r.e), r.points, r.w, r.d, r.l, `${r.white}/${r.black}`, r.forfeits, num(r.accuracy, 1), num(r.acpl), r.invalidOutputs, r.fallbacks]));
     $("tourSchedule").innerHTML = table(["#", "White", "Black", "Opening", "Status", "Result", "Termination", "Plies"],

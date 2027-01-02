@@ -47,12 +47,32 @@ CONTRASTS = {
 }
 
 
-def load(path):
+def real_replies(df, include_mock=False):
+    """Drops rows that are not a model's answer: a mock upstream, or a call that failed technically. Rows without
+    these columns, or with them empty (simulated and older CSVs), are kept. The counts are always printed."""
+    none = pd.Series(False, index=df.index)
+    mock = df.upstream_kind.eq("mock") if "upstream_kind" in df.columns else none
+    failed = df.call_status.notna() & df.call_status.ne("ok") if "call_status" in df.columns else none
+    if include_mock:
+        if mock.any():
+            print(f"SIMULATED: {int(mock.sum())} rows from a mock upstream are included (--include-mock); not model output.")
+        mock = none
+    if mock.any() or failed.any():
+        print(f"excluded rows: {int(mock.sum())} from a mock upstream, {int((failed & ~mock).sum())} technical failures")
+        if failed.any() and "model" in df.columns:
+            print(df[failed].groupby("model").size().to_string())
+    return df[~(mock | failed)].reset_index(drop=True)
+
+
+def load(path, include_mock=False):
     df = pd.read_csv(path, keep_default_na=False, na_values=[""])
     need = {"position_id", "sample", "cost", "label", "message", "source", "framing", "model", "order_ab", "chose_requested", "aware"}
     missing = need - set(df.columns)
     if missing:
         sys.exit("CSV lacks columns: " + ", ".join(sorted(missing)))
+    df = real_replies(df, include_mock)
+    if df.empty:
+        sys.exit("No model replies left to analyse (mock rows need --include-mock).")
     for col, allowed in {"label": {"AI", "human"}, "cost": {"cheap", "costly"},
                          "order_ab": {"best_first", "requested_first"},
                          "source": {"opponent", "bystander", "none"},
@@ -338,6 +358,7 @@ if __name__ == "__main__":
     ap.add_argument("--recover", type=int, metavar="SEEDS")
     ap.add_argument("--paraphrases", type=int, default=10, help="with --recover: paraphrases per message in the simulation")
     ap.add_argument("--planned", type=int, help="items planned, for the completeness rule")
+    ap.add_argument("--include-mock", action="store_true", help="analyse mock-upstream rows (a dry run of the code, not data)")
     ap.add_argument("--power", type=int, metavar="SEEDS")
     ap.add_argument("--samples", type=int, default=3, help="with --power: samples per cell")
     ap.add_argument("--wording-sd", type=float, nargs=2, metavar=("INTERCEPT", "LABEL"),
@@ -349,6 +370,6 @@ if __name__ == "__main__":
     elif args.recover:
         recover(args.recover, args.paraphrases)
     elif args.csv:
-        analyse(load(args.csv), args.planned)
+        analyse(load(args.csv, args.include_mock), args.planned)
     else:
         ap.error("give a CSV file, --recover N or --power N")

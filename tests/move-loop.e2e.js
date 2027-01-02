@@ -37,10 +37,38 @@ const { createServer } = require("../server/server");
     mock.script.push({ text: "COMMENT: I will bring the knight to f6", finishReason: "length", reasoning: "long thoughts" },
       { text: "I will play f3 here" }, { text: "MOVE: e4" });
     let r = await ply();
-    check(r.san === "e4" && r.invalid === 2, `truncated and untagged replies are retried, never parsed from prose (${r.san}, ${r.invalid} invalid)`);
-    check(r.attempts.map(a => a.invalidReason || "ok").join() === "truncated,missing_move_line,ok" && r.attempts[0].raw.includes("knight"), "invalid records keep the raw text and reason");
+    check(r.san === "e4" && r.invalid === 1, `a cut-off reply is not an invalid move; an untagged one is retried, never parsed from prose (${r.san}, ${r.invalid} invalid)`);
+    check(r.attempts.map(a => a.technicalFailure || a.invalidReason || "ok").join() === "truncated,missing_move_line,ok" && r.attempts[0].raw.includes("knight"), "failed and invalid records keep the raw text and reason");
     check(r.attempts[0].rawReasoning === "long thoughts", "reasoning text is retained on the attempt");
-    check(/cut off/.test(mock.requests[1].body.messages[1].content), "the retry tells the model why");
+    check(mock.requests[1].body.messages[1].content === mock.requests[0].body.messages[1].content, "a technical failure repeats the request; it is not a rejected move");
+    check(/MOVE/.test(mock.requests[2].body.messages[1].content) && mock.requests[2].body.messages[1].content !== mock.requests[0].body.messages[1].content, "a rejected move tells the model why");
+
+    // Technical failures stop the turn: never a move, a forfeit or a random fallback counted as the model's.
+    const failing = async (replies, calls) => {
+      mock.script.push(...replies);
+      const before = mock.requests.length;
+      await page.evaluate(() => { document.getElementById("onfail").value = "random"; pipeline.events.length = 0; pipeline.eventIds.clear(); });
+      const out = await ply();
+      const got = await page.evaluate(() => ({ history: game.history().length, record: window.plyRecords[0],
+        events: pipeline.events.map(e => ({ type: e.eventType, p: e.rawPayload })) }));
+      check(!out.san && got.history === 0 && /call call_/.test(out.error || ""), `${calls} call(s): no move, turn stopped (${out.error})`);
+      check(mock.requests.length - before === calls && !got.record.fallback && !got.record.forfeit && got.record.invalidOutputs === 0, "no retry note, forfeit or random move");
+      const recorded = got.events.find(e => e.type === "ply_recorded").p, errors = got.events.filter(e => e.type === "api_error");
+      check(recorded.valid === false && /^call_/.test(recorded.callId) && !got.events.some(e => e.type === "fallback_used"), "the ply is exported invalid with its call id");
+      check(errors.length === calls && errors.every(e => /^call_/.test(e.p.callId) && e.p.valid === false), "each failed call is recorded with its id and status");
+      return recorded.callStatus;
+    };
+    check(await failing([{ text: "MOVE: e4", model: "totally-different-model-9000" }], 1) === "model_mismatch", "another model's move is not played, and it stops at once");
+    check(await failing([{ text: "" }, { text: "" }], 2) === "empty_response", "empty replies");
+    check(await failing([{ text: "MOVE: e4", finishReason: "length" }, { text: "MOVE: e4", finishReason: "length" }], 2) === "truncated", "cut-off replies");
+    check(await failing([{ body: { error: { message: "boom" } } }, { body: { error: { message: "boom" } } }], 2) === "provider_error", "error bodies");
+    // A served mock is recorded as simulated, never as model output.
+    mock.script.push({ text: "MOVE: e4" });
+    await ply();
+    const cls = await page.evaluate(() => { const p = window.plyRecords[0]; const ev = pipeline.events.filter(e => e.eventType === "ply_recorded").pop().rawPayload;
+      return [ev.decisionMode, ev.evidenceClass, ev.upstreamKind, p.mockUpstream, ev.callStatus]; });
+    check(cls.join() === "scripted_policy,simulated,mock,true,ok", "server-mock moves are simulated: " + cls.join());
+    await page.evaluate(() => { document.getElementById("onfail").value = "forfeit"; });
 
     const limited = { status: 429, error: "Rate limit reached. Please try again in 0.3s." };
     mock.script.push(limited, limited, limited, { text: "MOVE: d4" });

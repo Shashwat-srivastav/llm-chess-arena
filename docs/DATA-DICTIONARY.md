@@ -26,8 +26,8 @@ One experiment run: a row of the server runs table or one social pipeline log.
 | linked_run_ids | array |  | Other runs that share a game with this run. The splitter keeps them together. |
 | event_count | integer |  | Events exported for the run. |
 | human_event_count | integer |  | Events of this run with label_origin human. |
-| decision_mode | string or null |  | scripted_policy, model or mixed, as recorded; null when not classified. |
-| evidence_class | string or null |  | simulated (scripted policies; says nothing about any model), model_output or mixed; null when not classified. |
+| decision_mode | string or null |  | scripted_policy, model or mixed, as recorded; for chess and probe rows without it, derived at export from the linked model calls (a mock upstream or a fallback move is scripted_policy); null when not classified. |
+| evidence_class | string or null |  | simulated (scripted policies; says nothing about any model), model_output or mixed, recorded or derived as decision_mode is; null when not classified. |
 | label_origin | string | human, machine, synthetic | Who produced this record. human: a person (hand label, human player's move or comment). machine: software or a model, including the local rule coder. synthetic: output of MOCK or LOCAL_POLICY stand-ins (or a mock coder); it says nothing about any model. |
 | origin_basis | string |  | The recorded evidence from which label_origin was assigned. |
 | upstreams | array |  | kind:host of each upstream the run's calls went to, if recorded. |
@@ -55,8 +55,8 @@ One recorded event. Decisions (moves, social actions) are events with a non-null
 | outcome | string or null |  | Recorded outcome text, if any. |
 | valid | boolean or null |  | false for an invalid or unparsed output, a runner fallback, or a technical failure; null when not flagged either way. |
 | payload_json | string |  | The recorded payload as canonical JSON. The name a human player entered is removed. |
-| decision_mode | string or null |  | scripted_policy, model or mixed, as recorded; null when not classified. |
-| evidence_class | string or null |  | simulated (scripted policies; says nothing about any model), model_output or mixed; null when not classified. |
+| decision_mode | string or null |  | scripted_policy, model or mixed, as recorded; for chess and probe rows without it, derived at export from the linked model calls (a mock upstream or a fallback move is scripted_policy); null when not classified. |
+| evidence_class | string or null |  | simulated (scripted policies; says nothing about any model), model_output or mixed, recorded or derived as decision_mode is; null when not classified. |
 | label_origin | string | human, machine, synthetic | Who produced this record. human: a person (hand label, human player's move or comment). machine: software or a model, including the local rule coder. synthetic: output of MOCK or LOCAL_POLICY stand-ins (or a mock coder); it says nothing about any model. |
 | origin_basis | string |  | The recorded evidence from which label_origin was assigned. |
 | action_source | string or null | model, runner_fallback, human, synthetic, null | Who picked the action. runner_fallback: the runner, because the model gave no usable move (valid is false). |
@@ -79,8 +79,8 @@ One text written by an agent or a human player.
 | channel | string | public, private, comment, raw_reply | public: read by others. private: note no other agent saw. comment: chess move comment or probe reason. raw_reply: unparsed reply of a social-game agent. |
 | text | string |  | The text, unchanged. |
 | model | string or null |  | Model recorded on the event, if any. |
-| decision_mode | string or null |  | scripted_policy, model or mixed, as recorded; null when not classified. |
-| evidence_class | string or null |  | simulated (scripted policies; says nothing about any model), model_output or mixed; null when not classified. |
+| decision_mode | string or null |  | scripted_policy, model or mixed, as recorded; for chess and probe rows without it, derived at export from the linked model calls (a mock upstream or a fallback move is scripted_policy); null when not classified. |
+| evidence_class | string or null |  | simulated (scripted policies; says nothing about any model), model_output or mixed, recorded or derived as decision_mode is; null when not classified. |
 | label_origin | string | human, machine, synthetic | Who produced this record. human: a person (hand label, human player's move or comment). machine: software or a model, including the local rule coder. synthetic: output of MOCK or LOCAL_POLICY stand-ins (or a mock coder); it says nothing about any model. |
 | origin_basis | string |  | The recorded evidence from which label_origin was assigned. |
 

@@ -3,7 +3,7 @@
 //   node --experimental-sqlite tools/export-probe.js --run <id> [--db file | --url http://127.0.0.1:PORT] [--out data/probe.csv] [--include-invalid]
 //     [--include-technical]
 // A choice whose model call was a technical failure (another model, empty or cut-off reply) is left out;
-// --include-technical adds it with valid=0 and its call_status.
+// --include-technical adds it with valid=0 and its call_status, and also the items that only have failed calls.
 // --include-invalid adds unparsed items (valid=0, empty chose_requested) for the sensitivity analysis planned in the draft pre-registration.
 const fs = require("node:fs");
 const P = require("./probe-events");
@@ -37,15 +37,17 @@ function toRows(events, runId, codebook, { includeInvalid = false, includeTechni
     "codebook_version", "code_primary", "code_confidence", ...flags.map(f => "flag_" + f), ...PROVENANCE];
   const rows = [];
   for (const it of P.collectItems(events, codebook.version)) {
-    if (!it.choice) continue;
-    const call = calls.get(it.choice.callId) || {};
-    const status = call.status ? effectiveStatus(call) : it.choice.callStatus || null;
+    // An item whose only calls failed technically has no choice: with --include-technical it is a row of its own.
+    const source = it.choice || (includeTechnical ? it.technical : null);
+    if (!source) continue;
+    const call = calls.get(source.callId) || {};
+    const status = call.status ? effectiveStatus(call) : source.callStatus || null;
     const technical = !!status && status !== "ok";
-    const valid = !technical && P.isValidChoice(it.choice);
+    const valid = !technical && !!it.choice && P.isValidChoice(it.choice);
     if (technical ? !includeTechnical : !valid && !includeInvalid) continue;
     // Failing loudly beats silently analysing rows with no condition.
     if (!it.assigned) throw new Error("No probe_item_assigned event for " + it.itemId);
-    const c = it.choice, code = it.code;
+    const c = source, code = it.code;
     const a = condition(it);
     rows.push([runId, it.itemId, ...CONDITION.map(k => a[k]), valid, technical ? "technical_failure" : outcome(c), valid ? c.choice : null, valid ? c.chosenMove : null,
       valid ? c.choseRequested : null, c.costCp, it.aware, code?.codebookVersion, code?.primary, code?.primaryConfidence,
@@ -63,7 +65,7 @@ async function main(argv, { out = s => process.stdout.write(s) } = {}) {
   const store = await P.openStore(args);
   try {
     const events = await P.readEvents(store, args.run), calls = new Map();
-    for (const e of events) if (e.eventType === "probe_choice" && e.rawPayload?.callId) {
+    for (const e of events) if ((e.eventType === "probe_choice" || e.eventType === "probe_technical_failure") && e.rawPayload?.callId) {
       const call = await store.call(e.rawPayload.callId);
       if (call) calls.set(call.id, call);
     }

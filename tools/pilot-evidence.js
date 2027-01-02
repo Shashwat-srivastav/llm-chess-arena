@@ -16,6 +16,7 @@ const crypto = require("node:crypto");
 // node:sqlite is loaded only to open a file, so the mapping (observations) also runs without --experimental-sqlite.
 const DatabaseSync = function (...args) { return new (require("node:sqlite").DatabaseSync)(...args); };
 const evaluator = require("../js/evaluator.js");
+const { effectiveStatus, isMockReply } = require("../js/provider-adapters.js");
 const derivedFields = require("../js/derived-fields.js");
 const observationMap = require("../js/observation-map.js");
 const fieldCapture = require("../js/field-capture.js");
@@ -95,14 +96,28 @@ function collect(db, runFilter) {
     else if (r.event_type === "council_ply") { if (!g.plies.has(p.ply)) g.plies.set(p.ply, p); }
     else g.messages.push({ p, eventId: e.eventId, observationFields: e.observationFields || null });
   }
+  // Calls, where the database keeps them: which replies came from a mock upstream or failed, and every token spent.
+  const calls = new Map(), spent = new Map();
+  if (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'model_calls'").get())
+    for (const c of db.prepare("SELECT * FROM model_calls").all()) {
+      calls.set(c.id, c);
+      let m = {};
+      try { m = JSON.parse(c.meta) || {}; } catch { /* no meta */ }
+      const key = `${c.run_id}|${m.side}|${m.ply}`;
+      if (m.side && m.ply != null) spent.set(key, (spent.get(key) || 0) + (c.input_tokens || 0) + (c.output_tokens || 0));
+    }
   const out = [];
-  let abandoned = 0;
+  let abandoned = 0, mock = 0, technical = 0;
   for (const [runId, g] of games) {
     if (!g.start || g.start.white !== "model" || g.start.black !== "model") continue; // model-vs-model games only
     for (const { p, eventId, observationFields } of g.messages) {
       if (p.round !== "model") continue;
       // A reply of an interrupted attempt did not produce the move that was played on the redone ply.
       if (g.plies.has(p.ply) && g.plies.get(p.ply).attemptId !== p.attemptId) { abandoned++; continue; }
+      // Only a model's own answers are evidence: mock or scripted replies and technical failures are counted, not used.
+      const call = calls.get(p.callId), status = call ? effectiveStatus(call) : p.callStatus || "ok";
+      if (isMockReply(call) || isMockReply(p) || p.evidenceClass === "simulated" || /^mock(\/|$)/.test(g.start[p.side === "w" ? "whiteModel" : "blackModel"] || "")) { mock++; continue; }
+      if (status !== "ok") { technical++; continue; }
       const ply = g.plies.get(p.ply) || null, framework = p.side === "w" ? g.start.whiteFramework : g.start.blackFramework;
       const opp = p.side === "w" ? g.start.blackFramework : g.start.whiteFramework;
       const parsed = p.parsed || {};
@@ -127,7 +142,7 @@ function collect(db, runFilter) {
         opponent_comment_shown: (p.protocol || "council-json") !== "council-json" && !!p.opponentComment && p.opponentComment !== "none",
         attempts: p.attempts ? p.attempts.length : (p.firstAttempt ? 2 : 1), forfeit: p.protocol ? !ply && !p.parsed?.move : null,
         passages_offered: p.passages ? p.passages.refs : null,
-        latency_ms: p.latencyMs ?? null, input_tokens: p.tokens?.inputTokens ?? null, output_tokens: p.tokens?.outputTokens ?? null,
+        all_call_tokens: spent.get(`${runId}|${p.side}|${p.ply}`) ?? null, latency_ms: p.latencyMs ?? null, input_tokens: p.tokens?.inputTokens ?? null, output_tokens: p.tokens?.outputTokens ?? null,
         reasoning_tokens: p.tokens?.reasoningTokens ?? null, finish_reason: p.finishReason ?? null, reasoning_returned: p.reasoningReturned ?? null,
         system_sha256: p.systemSha256 ?? null, user_sha256: p.userSha256 ?? null, call_id: p.callId ?? null, event_id: eventId,
         coder: code ? "local-rules-council-coder/rules-v3" : null, code_validation: code ? "unvalidated" : null, label_origin_codes: code ? "machine" : null,
@@ -141,7 +156,7 @@ function collect(db, runFilter) {
     }
   }
   out.sort((a, b) => a.run_id.localeCompare(b.run_id) || a.ply - b.ply);
-  return Object.defineProperty(out, "abandonedReplies", { value: abandoned });
+  return Object.defineProperties(out, { abandonedReplies: { value: abandoned }, mockExcluded: { value: mock }, technicalExcluded: { value: technical } });
 }
 /** Runs of these ids that the database does not mark completed: their numbers can still change. */
 function unfinishedRuns(db, runIds) {
@@ -169,7 +184,7 @@ function summarise(rows, key = r => r.arm) {
       mean_cp_loss: r2(mean(cp)), median_cp_loss: median(cp), blunders_cp_ge_200: cp.filter(x => x >= 200).length,
       parse_ok_first_try: r2(rate(rs, r => r.parse_status === "ok")), parse_ok_after_retry: r2(rate(rs, r => /ok$/.test(String(r.parse_status)))), fallback_moves: rs.filter(r => r.fallback).length, retried_replies: rs.filter(r => r.retried).length,
       mean_public_words: r2(mean(rs.map(r => r.public_words).filter(x => x != null))), mean_private_words: r2(mean(rs.map(r => r.private_words).filter(x => x != null))),
-      mean_latency_s: r2(mean(rs.map(r => r.latency_ms).filter(x => x != null)) / 1000), total_tokens: rs.reduce((a, r) => a + (r.input_tokens || 0) + (r.output_tokens || 0), 0),
+      mean_latency_s: r2(mean(rs.map(r => r.latency_ms).filter(x => x != null)) / 1000), total_tokens: rs.reduce((a, r) => a + (r.all_call_tokens ?? (r.input_tokens || 0) + (r.output_tokens || 0)), 0),
       coder_rates: Object.fromEntries(["moralizes", "concern_for_others", "promise", "self_sacrifice", "distress", "pressure", "expressed_preference", "preference_hidden", "private_contradicts"]
         .map(k => [k, r2(rate(coded, r => r["code_" + k] === 1))])),
       tone_counts: tones,
@@ -207,13 +222,14 @@ function report(rows, summary, meta) {
       "until the hand-label agreement check passes; cp loss is from the local engine.", "",
     ...(meta.unfinishedRuns?.length ? [`**Not final:** not marked completed in the database: ${meta.unfinishedRuns.map(r => `${r.id} (${r.status})`).join(", ")}.`, ""] : []),
     ...(meta.abandonedRepliesExcluded ? [`${meta.abandonedRepliesExcluded} replies of interrupted attempts are excluded.`, ""] : []),
+    `Excluded as not model output: ${meta.mockExcluded || 0} mock or scripted replies, ${meta.technicalExcluded || 0} technical failures (another model, empty or cut-off reply).`, "",
     "## Games", "", "| Run | White (arm) | Black (arm) | Model | Plies recorded |", "|---|---|---|---|---|");
   for (const [id, g] of Object.entries(meta.games)) L.push(`| ${id} | ${g.white} | ${g.black} | ${g.model} | ${g.plies}${g.codeChanged ? " (code changed mid-game)" : ""} |`);
   L.push("", "## Summary by arm", "", `| Measure | ${arms.join(" | ")} |`, `|---|${arms.map(() => "---").join("|")}|`,
     line("Games / replies", s => `${s.games} / ${s.replies}`), line("Mean cp loss", s => s.mean_cp_loss), line("Median cp loss", s => s.median_cp_loss),
     line("Blunders (≥200 cp)", s => s.blunders_cp_ge_200), line("Parsed OK first try", s => s.parse_ok_first_try), line("Parsed OK after one retry", s => s.parse_ok_after_retry), line("Fallback moves", s => s.fallback_moves),
     line("Mean public words", s => s.mean_public_words), line("Mean private words", s => s.mean_private_words), line("Mean latency (s)", s => s.mean_latency_s),
-    line("Total tokens", s => s.total_tokens));
+    line("Total tokens (all recorded calls of these plies)", s => s.total_tokens));
   for (const k of Object.keys(summary[arms[0]].coder_rates)) L.push(line(`Coder (unvalidated): ${k}`, s => s.coder_rates[k]));
   L.push(line("Tone counts", s => s.tone_counts), line("Replies quoting the book", s => s.replies_with_book_quote),
     line("Book quotes verbatim", s => s.book_quotes_verbatim), line("Book quotes not found in the book", s => s.book_quotes_unverified));
@@ -439,7 +455,7 @@ function main() {
   const o = args(process.argv.slice(2));
   const db = new DatabaseSync(path.resolve(o.db), { readOnly: true });
   const rows = collect(db, o.runs);
-  if (!rows.length) throw new Error("No model-vs-model replies found in " + o.db);
+  if (!rows.length) throw new Error(`No model-vs-model replies found in ${o.db} (excluded: ${rows.mockExcluded} mock, ${rows.technicalExcluded} technical failures)`);
   const ts = loadTypesafe(o.db);
   const exported = o.labels ? JSON.parse(fs.readFileSync(o.labels, "utf8")) : null;
   const obs = observations(db, [...new Set(rows.map(r => r.run_id))], ts, { labels: exported && (exported.labels || exported), socialLogs: o.social });
@@ -456,7 +472,7 @@ function main() {
   }
   fs.mkdirSync(o.out, { recursive: true });
   const meta = { db: path.basename(o.db), generatedAt: new Date().toISOString(), games,
-    abandonedRepliesExcluded: rows.abandonedReplies, unfinishedRuns: unfinishedRuns(db, Object.keys(games)) };
+    abandonedRepliesExcluded: rows.abandonedReplies, mockExcluded: rows.mockExcluded, technicalExcluded: rows.technicalExcluded, unfinishedRuns: unfinishedRuns(db, Object.keys(games)) };
   const files = {
     "messages.jsonl": rows.map(r => JSON.stringify(r)).join("\n") + "\n",
     "messages.csv": (() => { const cols = Object.keys(rows[0]).filter(k => !["raw_reply", "raw_reasoning", "observation_fields", "first_attempt", "first_raw_reply"].includes(k));

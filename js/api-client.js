@@ -148,6 +148,7 @@
       err.name = e.name || err.name; err.status = r.status;
       if (e.providerStatus) err.providerStatus = e.providerStatus;
       if (e.retryAfterMs != null) err.retryAfterMs = e.retryAfterMs;
+      if (e.callId) err.callId = e.callId;
       throw err;
     }
     return j;

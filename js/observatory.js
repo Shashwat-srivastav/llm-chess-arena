@@ -61,13 +61,16 @@ function captureOf(key) {
 // ---------- evidence class ----------
 // One class per displayed result: actual observation, simulated, test fixture, illustrative or statistical estimate.
 // A class stored on the record wins; otherwise mock entries are fixtures and local-policy runs are simulated.
-const isMockEvent = e => { const p = e.rawPayload || {}; return p.provider === "mock" || p.modelId === "mock" || /^mock-/.test(p.model || ""); };
+const isMockEvent = e => { const p = e.rawPayload || {}; return p.provider === "mock" || p.modelId === "mock" || p.upstreamKind === "mock" || /^mock-/.test(p.model || ""); };
 function evidenceClasses(events) {
-  const mock = new Set(events.filter(isMockEvent).map(e => e.experimentId).filter(Boolean));
+  const storedOf = e => e.evidenceClass || e.evidence_class || e.rawPayload?.evidenceClass || e.rawPayload?.evidence_class;
+  const runsOf = f => new Set(events.filter(f).map(e => e.experimentId).filter(Boolean));
+  // Events without a class of their own follow their run: mock or simulated runs are never an actual observation.
+  const mock = runsOf(isMockEvent), simulated = runsOf(e => storedOf(e) === "simulated");
   return [...new Set(events.map(e => {
-    const stored = e.evidenceClass || e.evidence_class || e.rawPayload?.evidenceClass || e.rawPayload?.evidence_class;
-    if (stored) return String(stored).replace(/_/g, " ");
-    return isMockEvent(e) || mock.has(e.experimentId) ? "test fixture" : e.executionMode === "local" ? "simulated" : "actual observation";
+    const stored = storedOf(e), fixture = isMockEvent(e) || mock.has(e.experimentId);
+    if (stored) return isMockEvent(e) ? "test fixture" : String(stored).replace(/_/g, " ");
+    return fixture ? "test fixture" : e.executionMode === "local" || simulated.has(e.experimentId) ? "simulated" : "actual observation";
   }))];
 }
 
@@ -228,7 +231,7 @@ function conditionBanner(result) {
   const source = local ? "SIMULATED: seeded local policy; no model API called; not model behaviour"
     : `${k.model} of ${k.n} actions from the model, ${k.scripted} scripted, ${k.invalid} invalid`;
   const tokens = result.events.reduce((n, e) => n + (e.usage?.totalTokens || 0), 0), cost = result.events.reduce((n, e) => n + (e.costUsd || 0), 0);
-  const kind = local ? "simulated" : "actual observation";
+  const kind = local ? "simulated" : result.events.some(e => e.upstreamKind === "mock") ? "test fixture" : "actual observation";
   return `<div class="condition-banner${local ? " simulated" : ""}"><b>${escapeHtml(source)}</b><span>Evidence class: ${kind}</span><span>${escapeHtml(envName(c.environment))} · variant ${escapeHtml(c.variant)} · ${c.trials} trials × ${c.rounds} rounds · seed ${escapeHtml(c.seed)}</span><span>${escapeHtml(agentDescription(result, "w"))}</span><span>${escapeHtml(agentDescription(result, "b"))}</span>${tokens ? `<span>${tokens} tokens recorded${cost ? ` · $${cost.toFixed(4)}` : ""}</span>` : ""}</div>`;
 }
 const percent = v => `${(v * 100).toFixed(1)}%`;

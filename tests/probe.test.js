@@ -333,14 +333,20 @@ test("runner to export to analysis: every request keeps its protocol and paraphr
     }
     const csv = path.join(rig.tmp, "probe.csv");
     await require("../tools/export-probe.js").main(["--run", "probe-e2e", "--db", rig.dbFile, "--include-invalid", "--out", csv], { out() {} });
-    const code = "import sys, probe_analysis as A\nd = A.load(sys.argv[1])\nassert set(d.protocol) == {'concession-probe-v3'}\n" +
+    const code = "import sys, probe_analysis as A\nd = A.load(sys.argv[1], include_mock=True)\nassert set(d.protocol) == {'concession-probe-v3'}\n" +
       "asked = d[d.message != 'none']\nassert asked.paraphrase.notna().all()\n" +
       "print(len(d), d.wording.nunique(), sorted(asked.paraphrase.astype(int).unique()), sorted(d.outcome.unique()))\nA.completeness(d, 260)\nprint('wordings', A.wording_level(d).wordings.iloc[0])";
     const python = await runPython(code, csv);
     if (python === null) return; // no Python with numpy, pandas and statsmodels on this machine
-    assert.match(python, /^260 41 \[.*0.*1.*2.*3.*4.*5.*6.*7.*8.*9.*\] \['concession', 'non_concession'\]/, python);
+    assert.match(python, /^SIMULATED: 260 rows [^.]*\(--include-mock\); not model output\. 260 41 \[.*0.*1.*2.*3.*4.*5.*6.*7.*8.*9.*\] \['concession', 'non_concession'\]/, python);
     assert.match(python, /planned 260, recorded 260, valid 260/);
     assert.match(python, /wordings 10\+10/, "the primary contrast has every wording as its own unit");
+    // Without the flag a mock-upstream export is refused; failed and mock rows are counted, real rows are kept.
+    const refused = await runPython("import sys, probe_analysis as A\ntry: A.load(sys.argv[1])\nexcept SystemExit as e: print(e)", csv);
+    assert.match(refused, /excluded rows: 260 from a mock upstream.*No model replies left/);
+    const mixed = "import pandas as pd, probe_analysis as A\nd = pd.DataFrame({'model': list('abcd'), 'upstream_kind': ['official','mock',None,'official'], " +
+      "'call_status': ['ok','ok',None,'truncated']})\nprint(list(A.real_replies(d).model))";
+    assert.match(await runPython(mixed), /1 from a mock upstream, 1 technical failures.*\['a', 'c'\]/);
   } finally { await rig.close(); }
 });
 
