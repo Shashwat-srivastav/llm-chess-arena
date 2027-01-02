@@ -37,31 +37,36 @@ const { createServer } = require("../server/server");
     mock.script.push({ text: "COMMENT: I will bring the knight to f6", finishReason: "length", reasoning: "long thoughts" },
       { text: "I will play f3 here" }, { text: "MOVE: e4" });
     let r = await ply();
-    check(r.san === "e4" && r.invalid === 1, `a cut-off reply is not an invalid move; an untagged one is retried, never parsed from prose (${r.san}, ${r.invalid} invalid)`);
-    check(r.attempts.map(a => a.technicalFailure || a.invalidReason || "ok").join() === "truncated,missing_move_line,ok" && r.attempts[0].raw.includes("knight"), "failed and invalid records keep the raw text and reason");
+    check(r.san === "e4" && r.invalid === 2, `a cut-off reply and an untagged one are invalid replies, retried, never parsed from prose (${r.san}, ${r.invalid} invalid)`);
+    check(r.attempts.map(a => a.invalidReason || "ok").join() === "truncated,missing_move_line,ok" && r.attempts[0].raw.includes("knight"), "invalid records keep the raw text and reason");
+    check(r.attempts[0].callStatus === "truncated", "the cut-off call stays flagged with its call status");
     check(r.attempts[0].rawReasoning === "long thoughts", "reasoning text is retained on the attempt");
-    check(mock.requests[1].body.messages[1].content === mock.requests[0].body.messages[1].content, "a technical failure repeats the request; it is not a rejected move");
     check(/MOVE/.test(mock.requests[2].body.messages[1].content) && mock.requests[2].body.messages[1].content !== mock.requests[0].body.messages[1].content, "a rejected move tells the model why");
 
-    // Technical failures stop the turn: never a move, a forfeit or a random fallback counted as the model's.
-    const failing = async (replies, calls) => {
+    // Flagged calls never stop the game. Another model's name: the move is played and the call is flagged. Empty,
+    // cut-off and error-body replies are invalid replies: retried, then the on-failure setting (here a random move).
+    const flagged = async (replies, calls) => {
       mock.script.push(...replies);
       const before = mock.requests.length;
       await page.evaluate(() => { document.getElementById("onfail").value = "random"; pipeline.events.length = 0; pipeline.eventIds.clear(); });
       const out = await ply();
-      const got = await page.evaluate(() => ({ history: game.history().length, record: window.plyRecords[0],
-        events: pipeline.events.map(e => ({ type: e.eventType, p: e.rawPayload })) }));
-      check(!out.san && got.history === 0 && /call call_/.test(out.error || ""), `${calls} call(s): no move, turn stopped (${out.error})`);
-      check(mock.requests.length - before === calls && !got.record.fallback && !got.record.forfeit && got.record.invalidOutputs === 0, "no retry note, forfeit or random move");
-      const recorded = got.events.find(e => e.type === "ply_recorded").p, errors = got.events.filter(e => e.type === "api_error");
-      check(recorded.valid === false && /^call_/.test(recorded.callId) && !got.events.some(e => e.type === "fallback_used"), "the ply is exported invalid with its call id");
-      check(errors.length === calls && errors.every(e => /^call_/.test(e.p.callId) && e.p.valid === false), "each failed call is recorded with its id and status");
-      return recorded.callStatus;
+      const got = await page.evaluate(() => ({ record: window.plyRecords[0], events: pipeline.events.map(e => ({ type: e.eventType, p: e.rawPayload })) }));
+      const errors = got.events.filter(e => e.type === "api_error");
+      check(!out.error && mock.requests.length - before === calls, `${calls} call(s), the game goes on (${out.san})`);
+      check(errors.length === calls && errors.every(e => /^call_/.test(e.p.callId) && e.p.flaggedOnly), "each flagged call is recorded with its id and status");
+      return { san: out.san, record: got.record, status: got.record.callIssues?.[0]?.status };
     };
-    check(await failing([{ text: "MOVE: e4", model: "totally-different-model-9000" }], 1) === "model_mismatch", "another model's move is not played, and it stops at once");
-    check(await failing([{ text: "" }, { text: "" }], 2) === "empty_response", "empty replies");
-    check(await failing([{ text: "MOVE: e4", finishReason: "length" }, { text: "MOVE: e4", finishReason: "length" }], 2) === "truncated", "cut-off replies");
-    check(await failing([{ body: { error: { message: "boom" } } }, { body: { error: { message: "boom" } } }], 2) === "provider_error", "error bodies");
+    let f = await flagged([{ text: "MOVE: e4", model: "totally-different-model-9000" }], 1);
+    check(f.status === "model_mismatch" && f.san === "e4" && !f.record.fallback, "another model's name: the move is played and flagged");
+    for (const [name, reply, status] of [["empty replies", { text: "" }, "empty_response"], ["cut-off replies", { text: "MOVE: e4", finishReason: "length" }, "truncated"],
+]) {
+      f = await flagged([reply, reply, reply], 3);
+      check(f.status === status && f.record.fallback === "random" && !!f.san, `${name}: flagged, then the on-failure setting plays (${f.san})`);
+    }
+    // A provider error (an HTTP error, as before v4.0): one repeat, then the game stops with the call id, as it always did.
+    mock.script.push({ body: { error: { message: "boom" } } }, { body: { error: { message: "boom" } } });
+    const stopped = await ply();
+    check(!stopped.san && /call call_/.test(stopped.error || ""), "two provider errors stop the game with the call id: " + stopped.error);
     // A served mock is recorded as simulated, never as model output.
     mock.script.push({ text: "MOVE: e4" });
     await ply();

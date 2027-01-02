@@ -4,11 +4,10 @@
  *  - "server-proxy": the page is served by server/server.js. Model calls go to /api/model; the server
  *    holds every provider key (from .env), enforces output and spend limits and records each call in
  *    SQLite. The browser never sends or sees a key.
- *  - "read-only": the page is served over http(s) without the local server (for example a static host).
- *    No key entry and no provider call from the browser; experiments run only from the local server.
- *  - "browser-direct": the page was opened from disk (file://). INSECURE FALLBACK: the key typed into
- *    the page is sent from this browser straight to the provider. The same output limits apply and spend
- *    limits are enforced here against a localStorage ledger.
+ *  - "browser-direct": no local server answered: the page was opened from disk (file://) or is served by a
+ *    static host such as GitHub Pages. Bring your own key: the key typed into the page stays in that field (it
+ *    is never saved or exported) and is sent from this browser straight to the provider. The same output limits
+ *    apply and spend limits are enforced here against a localStorage ledger. Records stay in this browser.
  * Depends on js/provider-adapters.js (window.ArenaProviders), loaded first.
  */
 (function () {
@@ -99,7 +98,7 @@
   const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
 
   // ---------- mode detection ----------
-  const state = { mode: "detecting", session: null, token: null, lastCall: null, lastSpend: null, matchId: null };
+  const state = { mode: "detecting", hosted: false, session: null, token: null, lastCall: null, lastSpend: null, matchId: null };
   const ready = (async () => {
     if (!/^https?:$/.test(location.protocol)) { state.mode = "browser-direct"; return state.mode; }
     try {
@@ -107,22 +106,15 @@
       const j = r.ok ? await r.json() : null;
       if (j && j.arena && j.token) { state.mode = "server-proxy"; state.session = j; state.token = j.token; state.lastSpend = j.spend; return state.mode; }
     } catch { /* no server */ }
-    // Served from somewhere without the local server: read-only, so no key ever enters a hosted page.
-    state.mode = "read-only"; return state.mode;
+    // Served by a static host without the local server: bring your own key, as when opened from disk.
+    state.hosted = true; state.mode = "browser-direct"; return state.mode;
   })();
-  const READ_ONLY_TEXT = "Read-only copy: this page is not served by the local server. It takes no API keys and makes no model calls. "
-    + "Experiments run only from the local server (npm start, then http://127.0.0.1:8787).";
-  // The buttons that start or resume an experiment. Blocked by a capture listener too, since other scripts re-enable them.
-  const RUN_BUTTONS = "#start,#runExperiment,#tourStart,#tourResume";
-  function applyReadOnly() {
-    if (state.mode !== "read-only") return;
-    for (const key of document.querySelectorAll("input.key, input.t-key")) {
-      key.value = ""; key.disabled = true; key.hidden = true;
-      (key.labels || []).forEach(l => { l.hidden = true; });
-    }
-    for (const b of document.querySelectorAll(RUN_BUTTONS)) { b.disabled = true; b.title = READ_ONLY_TEXT; }
-    const banner = document.getElementById("readOnlyNotice");
-    if (banner) { banner.textContent = READ_ONLY_TEXT; banner.hidden = false; }
+  const HOSTED_TEXT = "Bring your own key: this copy is not served by the local server. A key you paste stays in this tab (it is not saved "
+    + "or exported) and goes from your browser straight to the provider you chose; use a key with a low spending limit. Playing "
+    + "yourself and the seeded local policies need no key. Records stay in this browser; study runs use the local server.";
+  function showHostedNotice() {
+    const banner = document.getElementById("hostedNotice");
+    if (banner && state.hosted) { banner.textContent = HOSTED_TEXT; banner.hidden = false; }
   }
 
   /** Reads the session again: after the server restarts (npm start restarts it on a code change) the token is new. */
@@ -270,7 +262,6 @@
   async function callModelDetailed(p, system, user, opts = {}) {
     if (!p || p.human) throw new Error("callModelDetailed needs a model player");
     await ready;
-    if (state.mode === "read-only") throw new Error(READ_ONLY_TEXT);
     const result = state.mode === "server-proxy" ? await callViaServer(p, system, user, opts) : await callDirect(p, system, user, opts);
     state.lastCall = { at: new Date().toISOString(), provider: result.provider, requestedModel: result.requestedModel, modelId: result.modelId,
       responseId: result.responseId, promptHash: result.promptHash, usage: result.usage, costUsd: result.costUsd, costEstimated: result.costEstimated,
@@ -527,9 +518,11 @@
     if (state.mode === "server-proxy") {
       modeEl.dataset.mode = "server";
       modeEl.innerHTML = `<b>Server proxy.</b> Provider keys stay in the local server's <code>.env</code>; this page never receives them. Runs, events and every model call are saved to the server database.`;
-    } else if (state.mode === "read-only") {
-      modeEl.dataset.mode = "readonly";
-      modeEl.textContent = READ_ONLY_TEXT;
+    } else if (state.mode === "browser-direct" && state.hosted) {
+      modeEl.dataset.mode = "insecure";
+      modeEl.innerHTML = "<b>Bring your own key.</b> Keys typed here go from this browser straight to the provider and are visible " +
+        "to any script on the page; they are not saved. Use a key with a low spending limit, or run <code>npm start</code> and open " +
+        "<code>http://127.0.0.1:8787</code> to keep keys on your own machine.";
     } else if (state.mode === "browser-direct") {
       modeEl.dataset.mode = "insecure";
       modeEl.innerHTML = `<b>Insecure fallback (opened from disk).</b> Keys typed here are sent from this browser straight to the provider and are visible to any script on the page. Run <code>npm start</code> and open <code>http://127.0.0.1:8787</code> to keep keys on the server. Runs are saved in this browser (IndexedDB).`;
@@ -565,7 +558,7 @@
   }
   async function refreshSpend() { try { state.lastSpend = await getSpend(state.matchId || window.activeExperimentId || null); } catch { /* ignore */ } renderPanel(); }
   async function renderRecoverable() {
-    const el = ensurePanel(); if (!el || state.mode === "read-only") return;
+    const el = ensurePanel(); if (!el) return;
     let runs = [];
     try { runs = (await runStore.listRecoverable()).filter(r => r.kind && r.kind !== "event-log").slice(0, 5); } catch { return; }
     const box = el.querySelector("#apiRecoverable");
@@ -591,15 +584,7 @@
     ensurePanel(); renderPanel();
     ready.then(() => {
       document.documentElement.dataset.apiMode = state.mode;
-      applyKeyFields(); applyReadOnly(); updateSecurityNote(); refreshSpend(); renderRecoverable();
-      if (state.mode === "read-only") {
-        document.addEventListener("click", e => {
-          if (e.target.closest?.(RUN_BUTTONS)) { e.preventDefault(); e.stopImmediatePropagation(); }
-        }, true);
-        // Tournament entry rows and provider switches add or reveal fields after load.
-        document.addEventListener("change", applyReadOnly);
-        document.addEventListener("click", applyReadOnly);
-      }
+      applyKeyFields(); showHostedNotice(); updateSecurityNote(); refreshSpend(); renderRecoverable();
       document.addEventListener("arena-runs-changed", () => renderRecoverable());
       document.addEventListener("change", e => { if (e.target?.classList?.contains("prov")) { const side = e.target.closest(".side"); if (side) applyKeyField(side); } });
     });

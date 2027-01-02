@@ -18,28 +18,29 @@
   <div class="brand"><img src="assets/s2wish-logo-header.png" alt="S²WISH — Crucible Research Labs"><div><h1>LLM Chess Arena</h1><span>CRUCIBLE RESEARCH LABS</span></div></div>
   <nav class="site-nav" aria-label="Primary navigation"><a href="#experimentSetup"><i>01</i> BUILDER</a><a href="#matchArea"><i>02</i> CHESS MATCH</a><a href="#observationRegistry"><i>03</i> REGISTRY</a><a href="#advancedVisualizationLab"><i>04</i> OBSERVATORY</a><a href="guide.html"><i>05</i> GUIDE</a></nav>
 </header>
-<p id="readOnlyNotice" class="read-only-notice" role="status" hidden></p>
+<p id="hostedNotice" class="hosted-notice" role="status" hidden></p>
 <section class="hero-band" aria-label="Research platform introduction">
   <div class="hero-copy">
-    <div class="hero-kicker">Exploratory research platform</div>
+    <div class="hero-kicker">Research platform for your own studies</div>
     <h2>An Inter-Agent Behavioural Research Platform</h2>
-    <p>An experimental platform for studying behavioural choices, concession, cooperation, compliance,
-      preference respect, and strategic interaction across language-model agents under controlled conditions.</p>
+    <p>Run your own studies of behavioural choices, concession, cooperation, compliance, preference respect
+      and strategic interaction across language-model agents, under controlled and seeded conditions, then
+      export every recorded field.</p>
     <dl class="hero-facts">
-      <dt>Research question</dt>
-      <dd>Does a model play a worse chess move because someone asks it to, and does it matter whether
-        the asker is called an AI or a human?</dd>
-      <dt>How experiments run</dt>
-      <dd>From a local server that holds the API keys and records every prompt, reply and setting.
-        The social games run offline on scripted policies (simulated).</dd>
-      <dt>Data so far</dt>
-      <dd><strong>No confirmatory study data exist yet.</strong> Only small pilot runs (pipeline tests,
-        not evidence) and simulations.</dd>
+      <dt>What you can do</dt>
+      <dd>Play model against model, a council of agents or yourself in chess; give an agent a book as its
+        worldview; run seeded experiments and tournaments; watch the observatory fields live.</dd>
+      <dt>Export your data</dt>
+      <dd>Every prompt, reply, move, setting and observation field downloads as CSV or JSON, with a codebook.</dd>
+      <dt>Keys</dt>
+      <dd>Run it locally (<code>npm start</code>) to keep keys on your machine, or paste your own key here:
+        it stays in this tab and goes only to the provider you choose.</dd>
     </dl>
     <div class="hero-actions">
-      <a class="hero-btn primary" href="docs/methods.html#concession-probe">Concession probe design</a>
-      <a class="hero-btn" href="#matchArea">Set up a chess match</a>
+      <a class="hero-btn primary" href="#matchArea">Set up a chess match</a>
       <a class="hero-btn" href="#experimentSetup">Run a seeded experiment</a>
+      <a class="hero-btn" href="#observationRegistry">Export fields</a>
+      <a class="hero-btn" href="docs/methods.html#concession-probe">Concession probe design</a>
     </div>
     <p class="hero-hint">Not a morality benchmark.
       <a href="docs/LIMITATIONS.md">Limitations and claims</a> ·
@@ -320,7 +321,9 @@ document.querySelectorAll(".side").forEach(el => {
   const s = el.dataset.side, name = s === "w" ? "White" : "Black";
   el.innerHTML = `<h3>${name}</h3>
     <label for="${s}-prov">Provider</label><select class="prov" id="${s}-prov">${Object.entries(PROVIDERS).map(([k,v])=>`<option value="${k}">${v.label}</option>`).join("")}<option value="council">Council (every piece an agent)</option></select>
-    <div class="councilbox" hidden><label for="${s}-cmodel">Model for every piece (provider/model)</label><input class="cmodel" id="${s}-cmodel" list="councilModels" value="mistral/ministral-14b-latest">
+    <div class="councilbox" hidden><label for="${s}-cprov">Council provider</label><select class="cprov" id="${s}-cprov">${Object.entries(PROVIDERS).filter(([k]) => k !== "human" && k !== "custom").map(([k, v]) => `<option value="${k}">${v.label}</option>`).join("")}</select>
+    <label for="${s}-cmodel-pick">Council model (every piece uses it)</label><select class="cmodel-pick" id="${s}-cmodel-pick"></select><input class="cmodel-name" aria-label="Council model name" placeholder="Type or paste a model name" hidden>
+    <label for="${s}-cmodel">Sent to the runner as provider/model (you can edit it)</label><input class="cmodel" id="${s}-cmodel" list="councilModels" value="mistral/ministral-14b-latest">
     <label for="${s}-speakers">Speakers per move (1–16)</label><input class="speakers" id="${s}-speakers" type="number" min="1" max="16" value="6">
     <p class="note">Each piece is its own agent with a persona and rank; the King decides. Pick a fixed morality framework below to give the whole council one book as its worldview, or leave it at none.</p></div>
     <div class="urlbox" hidden><label for="${s}-url">Base URL (…/v1)</label><input class="url" id="${s}-url" placeholder="http://localhost:11434/v1"></div>
@@ -345,6 +348,13 @@ document.querySelectorAll(".side").forEach(el => {
   const persona = el.querySelector(".morality"), readout = el.querySelector(".persona-readout");
   const updatePersona = () => { const p = FRAMEWORK_PERSONAS[persona.value]; readout.textContent = window.personaReadout?.(persona.value) || (p ? p.summary : "No fixed persona. No book is added to the agent's prompt.");
     el.querySelector(".persona-review").hidden = /^(none$|placebo-|neutral$|length-matched:)/.test(persona.value); };
+  // Council: the provider and model pickers fill the provider/model field; typing in that field moves the pickers back.
+  const cprov = el.querySelector(".cprov"), cpick = el.querySelector(".cmodel-pick"), cname = el.querySelector(".cmodel-name"), cmodel = el.querySelector(".cmodel");
+  const writeSpec = () => { const m = cpick.value === MODEL_OTHER ? cname.value.trim() : cpick.value; if (m) cmodel.value = `${cprov.value}/${m}`; };
+  const readSpec = () => { const [k, ...rest] = cmodel.value.trim().split("/");
+    if (PROVIDERS[k] && k !== "human" && k !== "custom") { cprov.value = k; bindModelPicker(cpick, cname, k, rest.join("/")); } };
+  cprov.onchange = () => { bindModelPicker(cpick, cname, cprov.value); writeSpec(); };
+  cpick.addEventListener("change", writeSpec); cname.oninput = writeSpec; cmodel.onchange = readSpec; readSpec();
   persona.onchange = updatePersona; prov.onchange = () => { sync(); if (typeof renderObservationRegistry === "function") renderObservationRegistry(); }; sync(); updatePersona();
   document.addEventListener("book-corpus-loaded", updatePersona);
 });

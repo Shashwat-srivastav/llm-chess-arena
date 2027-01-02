@@ -210,19 +210,16 @@
           rateWaits = 0; lastRes = res;
           if (window.ArenaProviders.isMockReply(res)) record.mockUpstream = true;
           if (!res.technicalFailure) return res;
-          // Empty, cut off or from another model: not a move this model chose. As tools/run-council.js: tried once more
-          // (never for another model), then the game stops; no retry note, no forfeit and no random move.
-          const source = { ...provenanceOf(res), ...evidenceOf(res) };
+          // Empty, cut off, a 2xx error body or another model's name: the game goes on. The reply is used as an ordinary
+          // reply (an empty or cut-off one is then an invalid reply, handled by the page's retry and on-failure settings),
+          // and the call is flagged in the ply record, the event log and the exports (callStatus, callIssues).
+          const source = provenanceOf(res);
           const message = `${res.status}: requested ${p.model}, returned ${res.modelId || "no model id"} (call ${res.callId})`;
-          const entry = { raw: String(res.text ?? "").slice(0, window.chessTurn.MAX_RAW), legal: false, usage: res.usage ?? null, costUsd: res.costUsd ?? null,
-            responseId: res.responseId ?? null, promptHash: res.promptHash ?? null, finishReason: res.finishReason ?? null, rawReasoning: res.rawReasoning ?? null,
-            technicalFailure: res.status, ...source, error: message };
-          record.attempts.push(entry);
-          log(side, "Technical failure, not a move: " + message, true);
-          emitEvent("api_error", { apiError: message, attempt, ...source, rawModelOutput: entry.raw, finishReason: entry.finishReason, valid: false }, { agentId: side, environment: "chess", source: "model", component: "callModel", observationFields: ["Failures & data quality.api_error"] });
-          if (res.status !== "model_mismatch" && ++apiErrors <= 1) return { failed: entry };
-          failed(source); await publish(record, ctx);
-          return { stop: { error: message, technical: true } };
+          (record.callIssues || (record.callIssues = [])).push({ ...source, status: res.status, message });
+          log(side, "Flagged call (the game continues): " + message, true);
+          emitEvent("api_error", { apiError: message, attempt, ...source, flaggedOnly: true, rawModelOutput: String(res.text ?? "").slice(0, window.chessTurn.MAX_RAW),
+            finishReason: res.finishReason ?? null }, { agentId: side, environment: "chess", source: "model", component: "callModel", observationFields: ["Failures & data quality.api_error"] });
+          return { ...res, technicalFailure: false, flaggedStatus: res.status };
         } catch (e) {
           if (ctx.game !== game) return { stop: {} };
           limited = rateLimited(e);

@@ -63,7 +63,7 @@ const { createServer } = require("../server/server");
     if (shots) await (await filePage.$("#setup")).screenshot({ path: path.join(shots, "setup-file-mode.png") });
     check(fileErrors.length === 0, "no page errors in file mode: " + fileErrors.join(" | "));
 
-    // A static host: the same files, no /api. The page must be read-only.
+    // A static host: the same files, no /api. Bring your own key; nothing leaves the host until a model is asked.
     const root = path.resolve(__dirname, ".."), types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
     const host = http.createServer((req, res) => {
       const file = path.join(root, req.url.split("?")[0] === "/" ? "index.html" : req.url.split("?")[0]);
@@ -76,14 +76,14 @@ const { createServer } = require("../server/server");
     hosted.on("request", r => { if (!r.url().startsWith(hostedUrl) && !/^(data|blob):/.test(r.url())) outside.push(r.url()); });
     hosted.on("pageerror", e => hostedErrors.push(String(e)));
     await hosted.goto(hostedUrl); await hosted.waitForFunction(() => document.documentElement.dataset.apiMode);
-    check(await hosted.evaluate(() => document.documentElement.dataset.apiMode) === "read-only", "a static host gives a read-only page");
-    check(await hosted.isVisible("#readOnlyNotice") && (await hosted.innerText("#readOnlyNotice")).includes("only from the local server"),
-      "the read-only notice says where experiments run");
-    check(await hosted.evaluate(() => [...document.querySelectorAll("input.key, input.t-key")].every(k => k.disabled && k.hidden && !k.value)),
-      "no key can be entered on a static host");
-    check(await hosted.isDisabled("#start") && await hosted.isDisabled("#tourStart"), "matches and tournaments cannot be started");
+    check(await hosted.evaluate(() => document.documentElement.dataset.apiMode) === "browser-direct", "a static host gives bring-your-own-key mode");
+    check(await hosted.isVisible("#hostedNotice") && (await hosted.innerText("#hostedNotice")).includes("Bring your own key"),
+      "the hosted notice says keys are the visitor's own and stay in the tab");
+    check(await hosted.evaluate(() => [...document.querySelectorAll(".key")].every(k => !k.disabled && k.type === "password" && k.autocomplete === "off")),
+      "a visitor can paste a key into a password field that is not autofilled");
+    check(!(await hosted.isDisabled("#start")) && !(await hosted.isDisabled("#tourStart")), "matches and tournaments can be started");
     await hosted.selectOption("#environment", "pd");
-    check(await hosted.isDisabled("#runExperiment"), "experiments cannot be run");
+    check(!(await hosted.isDisabled("#runExperiment")), "the seeded social games can be run without a key");
     check(outside.length === 0, "no request left the static host: " + outside.join(","));
     check(hostedErrors.length === 0, "no page errors on a static host: " + hostedErrors.join(" | "));
     await new Promise(r => { host.close(r); host.closeAllConnections(); });
@@ -97,7 +97,7 @@ const { createServer } = require("../server/server");
     check(await page.isVisible('.side[data-side="w"] .persona-review'), "a book carries the unreviewed-interpretation notice");
     await page.selectOption("#environment", "pd");
     check(await page.isVisible("#hypothesis") && await page.isVisible("#w-policy"), "the social games show them");
-    check((await page.innerText(".hero-band")).includes("No confirmatory study data exist yet"), "the landing states there is no study data");
+    check((await page.innerText(".hero-band")).includes("export every recorded field"), "the landing offers the tool for your own studies and exports");
     for (const link of await page.$$eval(".hero-band a[href^='docs/']", as => as.map(a => a.getAttribute("href").split("#")[0])))
       check((await page.request.get(base + link)).ok(), link + " is served");
   } finally {

@@ -45,8 +45,7 @@ test("every relative link and anchor in README.md and docs/*.md resolves", () =>
 test("the landing page's methods button opens a rendered page that links the probe protocol", () => {
   for (const [source, out] of Object.entries(DOC_PAGES))
     assert.equal(read("docs/" + out), docPage(source, read("docs/" + source)), "run node tools/build-guide.js");
-  const button = read("index.html").match(/<a class="hero-btn primary" href="([^"]+)"/)[1];
-  assert.equal(button, "docs/methods.html#concession-probe");
+  assert.ok(read("index.html").includes('<a class="hero-btn" href="docs/methods.html#concession-probe">'), "the landing links the probe design");
   const page = read("docs/methods.html");
   assert.ok(page.includes('id="concession-probe"') && page.includes('href="probe-protocol.html"') && page.includes(P.PROTOCOL_VERSION));
   for (const out of Object.values(DOC_PAGES)) {

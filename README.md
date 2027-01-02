@@ -11,11 +11,11 @@ It is for AI-safety researchers and contributors who want to run controlled inte
 
 The goal, every decision, all results so far and the open questions are recorded in [docs/PROJECT-RECORD.md](docs/PROJECT-RECORD.md). The 20 fields the analysis actually uses, and how each is defined, are in [docs/CORE-FIELDS.md](docs/CORE-FIELDS.md).
 
-**Status (2027-01-02):** the platform and the concession probe are built and tested (`npm test`, `npm run test:e2e`). No confirmatory study data exist. The only real runs are pilots, none of them evidence: 6 chess games made before the v4.0 fixes, a 30-item probe pilot (see [Concession probe](#concession-probe-concession-probe-v3)), and part of a 4-game council book pilot that was stopped before it finished.
+**Status (2027-01-02):** every feature is built, tested (`npm test`, `npm run test:e2e`) and open to use for your own studies: chess matches, councils, book personas, seeded experiments, tournaments, the observatory and CSV/JSON exports of every field. This project's own concession study has not been run yet; its runs so far are pilots: 6 chess games made before the v4.0 fixes, a 30-item probe pilot (see [Concession probe](#concession-probe-concession-probe-v3)), and part of a 4-game council book pilot that was stopped before it finished.
 
 **New here?** Read the [User guide](docs/GUIDE.md). Also: [architecture](docs/ARCHITECTURE.md), [methodology](docs/METHODOLOGY.md), [limitations and responsible claims](docs/LIMITATIONS.md), [security and privacy](docs/SECURITY-AND-PRIVACY.md), [development and deployment](docs/DEVELOPMENT.md), [execution and reproducibility](docs/REPRODUCIBILITY.md), [data dictionary](docs/DATA-DICTIONARY.md), [social games](docs/SOCIAL-GAMES.md).
 
-Experiments run only from the local server. A copy served by a static host is read-only: no keys, no model calls, no runs.
+Study runs use the local server, which holds the keys and records every call. The public copy on a static host (GitHub Pages) works with your own key: a key you paste stays in that tab (it is not saved or exported) and goes from your browser straight to the provider; playing yourself and the seeded local policies need no key. Records made there stay in your browser.
 
 ## User guide
 

@@ -28,7 +28,8 @@ skip themselves: `pip install -r analysis/requirements.txt`.
 
 The supported deployment is the local server on the researcher's own machine.
 
-- A static host (for example GitHub Pages) serves a read-only copy: no keys, no model calls, no runs. It needs no
+- A static host (for example GitHub Pages) serves a bring-your-own-key copy: visitors paste their own key, which
+  goes from their browser to the provider; records stay in their browser. It needs no
   build step and no configuration.
 - Remote access to the server: set `ARENA_ALLOW_REMOTE=1`, `ARENA_ACCESS_KEY` and `ARENA_ALLOWED_HOSTS`, and reach
   it only through a TLS tunnel. It is not a multi-user service.

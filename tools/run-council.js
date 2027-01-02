@@ -322,15 +322,14 @@ async function main(argv, deps = {}) {
       const call = async ({ system, user, meta }) => {
         const payload = { ...spec, system, user, params: PARAMS, maxOutputTokens: MAX_OUTPUT_TOKENS, runId: o.runId, matchId: o.runId, meta: { runId: o.runId, ...meta },
           acceptModels: o.modelAliases?.[`${spec.provider}/${spec.model}`] };
-        // A technical failure (empty, cut off, another model) is not a move the side chose: it is never turned into a
-        // retry note, a forfeit or a random move. The run stops and can be resumed; a substituted model stops it at once.
+        // A flagged reply (empty, cut off, an error body or another model's name) does not stop the game: it is logged, kept
+        // with its call status (so the ply's evidence class and the exports show it) and used as an ordinary reply; an empty or
+        // cut-off one then proposes no legal move and the council's own fallback applies.
         const attempt = async () => {
           const reply = await client.model(payload);
-          if (!reply.technicalFailure) replies.push({ provider: spec.provider, ...reply });
-          if (!reply.technicalFailure) return reply;
-          const message = `${reply.status}: requested ${spec.model}, returned ${reply.modelId || "no model id"} (call ${reply.callId})`;
-          if (reply.status === "model_mismatch") throw new Fatal(`${message}. If this is the same model under another name, pass --model-aliases.`);
-          throw new Error(message);
+          replies.push({ provider: spec.provider, ...reply });
+          if (reply.technicalFailure) log(`flagged call, the game continues: ${reply.status}: requested ${spec.model}, returned ${reply.modelId || "no model id"} (call ${reply.callId})`);
+          return reply;
         };
         const reply = await attempt().catch(e => {
           if (e instanceof Fatal) throw e;

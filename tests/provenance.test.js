@@ -90,7 +90,7 @@ test("the row exists before the reply, and one left pending is charged by the ne
   const file = path.join(tmp, "p.sqlite"), db = openDatabase(file);
   db.recordModelCall({ id: "lost", provider: "openai", promptHash: "x", status: "pending", reservedUsd: 0.01 });
   db.close();
-  const again = createServer({ env: { ARENA_QUIET: "1", ARENA_DB_FILE: file } });
+  const again = createServer({ env: { ARENA_PORT: "0", ARENA_QUIET: "1", ARENA_DB_FILE: file } });
   await again.listen({ port: 0 });
   assert.deepEqual([again.db.getModelCall("lost").status, again.db.spend().totalUsd], ["abandoned", 0.01]);
   await again.close();

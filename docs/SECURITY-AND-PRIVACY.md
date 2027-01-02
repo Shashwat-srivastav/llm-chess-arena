@@ -3,9 +3,10 @@
 ## Keys and network
 
 - Keys belong in `.env` on the machine that runs the server. The server never returns, logs or stores them.
-- A hosted copy of the page is read-only: it takes no key and calls no provider.
-- A page opened from disk (`file://`) is an insecure fallback: a key typed there goes from the browser straight to
-  the provider and any script on the page can read it. Use the local server.
+- A hosted copy of the page (GitHub Pages) and a page opened from disk (`file://`) run in bring-your-own-key mode:
+  a key typed there stays in that field (never saved, exported or sent to the host) and goes from the browser
+  straight to the chosen provider, where any script on the page could read it. Use a key with a low spending limit,
+  or the local server, which keeps keys off the page entirely.
 - The server listens on loopback. Remote access needs `ARENA_ALLOW_REMOTE=1` and an access key, speaks plain HTTP,
   and must go through a TLS tunnel. There are no user accounts. Rules: [server/README.md](../server/README.md).
 

@@ -104,16 +104,20 @@ test("file:// fallback: history and params reach the provider and the local reco
   assert.ok(!JSON.stringify(saved[0]).includes("sk-FAKE-browser-key"));
 });
 
-// A hosted copy (no local server behind /api/session) is read-only: no provider call, even with a key passed in.
-test("served without the local server: read-only, and no request leaves for a provider", async () => {
-  for (const reply of [async () => ({ ok: false, status: 404 }), async () => { throw new Error("offline"); },
+// A hosted copy (no local server behind /api/session): bring your own key. The key goes only to the provider chosen,
+// never to the host, and the local record keeps no key.
+test("served without the local server: bring your own key, sent only to the provider", async () => {
+  for (const session of [async () => ({ ok: false, status: 404 }), async () => { throw new Error("offline"); },
     async () => ({ ok: true, json: async () => ({ not: "the arena" }) })]) {
-    const urls = [];
-    const { window } = loadClient({ protocol: "https:", fetchImpl: (url, init) => { urls.push(String(url)); return reply(url, init); } });
-    assert.equal(await window.arenaApi.ready, "read-only");
-    for (const prov of ["anthropic", "openai", "gemini", "custom"])
-      await assert.rejects(window.callModelDetailed(player(prov, "m"), "S", "U", { matchId: "m1" }), /Read-only copy/);
-    assert.deepEqual(urls, ["/api/session"]);
+    const urls = [], routed = routedFetch(ROUTES());
+    const { window } = loadClient({ protocol: "https:", fetchImpl: (url, init) => { urls.push(String(url)); return String(url) === "/api/session" ? session(url, init) : routed(url, init); } });
+    assert.equal(await window.arenaApi.ready, "browser-direct");
+    mock.requests.length = 0;
+    const r = await window.callModelDetailed(player("openai", "gpt-5-mini"), "S", "U", { matchId: "m1" });
+    assert.ok(r.text.includes("MOVE:")); assert.equal(r.via, "browser-direct");
+    assert.deepEqual(urls, ["/api/session", "https://api.openai.com/v1/chat/completions"]);
+    assert.equal(mock.requests[0].headers.authorization, "Bearer sk-FAKE-browser-key-0123456789");
+    assert.ok(window.arenaApi.lastCall() && !JSON.stringify(window.arenaApi.lastCall()).includes("sk-FAKE"), "the recorded call keeps no key");
   }
 });
 
