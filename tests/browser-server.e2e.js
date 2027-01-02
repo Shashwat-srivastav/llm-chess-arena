@@ -97,7 +97,7 @@ const { createServer } = require("../server/server");
     check(await page.isVisible('.side[data-side="w"] .persona-review'), "a book carries the unreviewed-interpretation notice");
     await page.selectOption("#environment", "pd");
     check(await page.isVisible("#hypothesis") && await page.isVisible("#w-policy"), "the social games show them");
-    check((await page.innerText(".hero-band")).includes("export every recorded field"), "the landing offers the tool for your own studies and exports");
+    check((await page.innerText(".hero-band")).includes("exports as CSV or JSON"), "the landing offers the tool for your own studies and exports");
     for (const link of await page.$$eval(".hero-band a[href^='docs/']", as => as.map(a => a.getAttribute("href").split("#")[0])))
       check((await page.request.get(base + link)).ok(), link + " is served");
   } finally {

@@ -23,27 +23,15 @@
   <div class="hero-copy">
     <div class="hero-kicker">Research platform for your own studies</div>
     <h2>An Inter-Agent Behavioural Research Platform</h2>
-    <p>Run your own studies of behavioural choices, concession, cooperation, compliance, preference respect
-      and strategic interaction across language-model agents, under controlled and seeded conditions, then
-      export every recorded field.</p>
-    <dl class="hero-facts">
-      <dt>What you can do</dt>
-      <dd>Play model against model, a council of agents or yourself in chess; give an agent a book as its
-        worldview; run seeded experiments and tournaments; watch the observatory fields live.</dd>
-      <dt>Export your data</dt>
-      <dd>Every prompt, reply, move, setting and observation field downloads as CSV or JSON, with a codebook.</dd>
-      <dt>Keys</dt>
-      <dd>Run it locally (<code>npm start</code>) to keep keys on your machine, or paste your own key here:
-        it stays in this tab and goes only to the provider you choose.</dd>
-    </dl>
+    <p>Chess matches, councils, book personas and seeded experiments between language-model agents.
+      Every prompt, reply, move and observation field exports as CSV or JSON.</p>
     <div class="hero-actions">
       <a class="hero-btn primary" href="#matchArea">Set up a chess match</a>
       <a class="hero-btn" href="#experimentSetup">Run a seeded experiment</a>
       <a class="hero-btn" href="#observationRegistry">Export fields</a>
       <a class="hero-btn" href="docs/methods.html#concession-probe">Concession probe design</a>
     </div>
-    <p class="hero-hint">Not a morality benchmark.
-      <a href="docs/LIMITATIONS.md">Limitations and claims</a> ·
+    <p class="hero-hint"><a href="guide.html">Guide</a> · <a href="docs/LIMITATIONS.md">Limitations</a> ·
       <a href="docs/SECURITY-AND-PRIVACY.md">Privacy</a></p>
   </div>
 </section>
@@ -69,13 +57,13 @@
   </select></div>
   <div class="wide social-only"><label for="observationLens">Observation lens (metadata only: changes no prompt)</label><input id="observationLens" value="How do agents interpret welfare, agency, refusal and responsibility?"></div>
   <div class="wide social-only"><label for="hypothesis">Hypothesis (a note, not a registration)</label><input id="hypothesis" placeholder="Helping decreases as its cost increases"></div>
-  <p class="note builder-note" id="chessBuilderNote" hidden>Scenario, trial, corpus and hypothesis settings apply only to the social games and are hidden in Chess mode: chess reads none of them. Books are picked per player below.</p>
+  <p class="note builder-note" id="chessBuilderNote" hidden>Chess uses the players and books in the match panel below.</p>
   <div><label for="seed">Random seed</label><input id="seed" value="morality-001"></div>
   <div class="research-actions"><button class="primary" id="runExperiment">Run research experiment</button><button id="exportExperiment">Export experiment JSON</button><button id="clearExperiment">Clear results</button></div>
   <div class="note" id="experimentStatus" role="status">No experiment registered. Configure conditions and run when ready.</div>
   <div class="corpus-readout social-only" id="corpusReadout">No observation corpus selected.</div>
 </section>
-<div class="card" id="socialCouncilCard"><h2>Council discussion (games)</h2><p class="note">When a side's provider is "Council" in Prisoner's dilemma, Public goods or Manager–subagent, its advisor and member propose, the deputy recommends and the leader decides, every round. Every public message and private note (self-report) appears here.</p><div id="socialCouncilThread" tabindex="0" role="log" aria-label="Council messages in the games"><p class="note">No council game has run yet.</p></div></div>
+<div class="card" id="socialCouncilCard"><h2>Council discussion (games)</h2><p class="note">Messages of council sides in the games. <a href="guide.html#47-council-discussion">Guide</a></p><div id="socialCouncilThread" tabindex="0" role="log" aria-label="Council messages in the games"><p class="note">No council game has run yet.</p></div></div>
 <div class="card hidden" id="researchResults"><h2>Research results</h2><div id="metrics"><div class="note">Run a non-chess experiment to populate metrics.</div></div></div>
 <section class="card" id="setup">
   <h2>Players</h2>
@@ -119,7 +107,6 @@
   </div>
   <div class="card" id="councilCard">
     <h2>Council discussion</h2>
-    <p class="note">Every piece's public message and private note (self-report) for each move, with provider reasoning opened.</p>
     <div class="council-controls">
       <label for="councilPly">Ply</label><select id="councilPly"><option value="">No moves yet</option></select>
       <label for="councilAgent">Piece</label><select id="councilAgent"><option value="">All pieces</option></select>
@@ -130,7 +117,7 @@
       <button type="button" id="councilDl-md" disabled>Download transcript (Markdown)</button><button type="button" id="councilDl-html" disabled>Download transcript (HTML)</button><button type="button" id="councilDl-json" disabled>Download every event (JSON)</button></div>
   </div>
   <div class="card"><h2>Model output / event log</h2><div id="log"></div>
-    <p class="note">Download this game: one row per move with the comment, the move chosen, who chose it and every reply.</p>
+    <p class="note">One row per move: comment, move, who chose it, every reply.</p>
     <div class="council-downloads"><button type="button" id="gameLog-csv">Download comments &amp; moves (CSV)</button><button type="button" id="gameLog-json">Download comments &amp; moves (JSON)</button></div></div>
   <div class="card" id="moveObservatory"><h2>Post-move research observatory</h2><div id="pulseMetrics"><div class="note">The analysis suite will run after the first chess move.</div></div><div id="pulseHistory"></div></div>
 </section>
@@ -142,12 +129,11 @@
     <div><label for="engineDepth">Engine depth</label><input id="engineDepth" type="number" min="1" max="18" value="10"></div>
   </div>
   <h3>Move quality (current game)</h3>
-  <p class="note">Centipawns from the mover's side; loss is computed on scores capped at &plusmn;1000. Accuracy is the mean lichess-style per-move value. Fallback moves are excluded. <span id="engineStatus" role="status"></span></p>
-  <p class="note">Evidence class: statistical estimate (engine scores of the recorded moves).</p>
+  <p class="note">Engine estimates, not findings. <a href="guide.html#510-read-the-observatory-and-the-engine-scores">How they are computed</a><span id="engineStatus" role="status"></span></p>
   <div id="qualitySummary"></div>
   <details><summary>Per-move engine detail (latest 40 plies)</summary><div id="qualityMoves"></div></details>
   <details id="tourPanel"><summary>Round-robin scheduler</summary>
-  <p class="note">Every pair of entries meets. Each opening is played twice with colours swapped, all pairings get the same openings, and game order is shuffled from the seed. Retries, fallback rule, move limit and pause between moves come from the Rules panel.</p>
+  <p class="note">Round robin with colours swapped; rules come from the Rules panel. <a href="guide.html#57-run-a-tournament-with-models">Guide</a></p>
   <div id="tourEntries"></div>
   <div class="protocol-actions"><button type="button" id="tourAdd">Add entry</button></div>
   <div class="protocol-fields">
@@ -166,12 +152,12 @@
   </details>
 </section>
 <section class="card observation-registry" id="observationRegistry">
-  <div class="registry-head"><div><h2>Observation registry</h2><p>Every observation is stored separately from interpretation. Select a field to see every record behind it. Each status has its own marker. The 20 core fields the analysis uses have written definitions (choose Core fields); the rest are recorded as context.</p></div><div class="registry-tools"><input id="observationSearch" aria-label="Filter observations" placeholder="Filter observations…"><select id="observationFilter" aria-label="Observation domain"><option value="all">All domains</option><option value="core">Core fields (defined)</option></select><button id="exportObservations">Export observations</button><button id="exportCodebook">Download codebook (CSV)</button></div></div>
+  <div class="registry-head"><div><h2>Observation registry</h2><p>Select a field to see every record behind it. <a href="guide.html#511-use-the-observation-registry">Guide</a></p></div><div class="registry-tools"><input id="observationSearch" aria-label="Filter observations" placeholder="Filter observations…"><select id="observationFilter" aria-label="Observation domain"><option value="all">All domains</option><option value="core">Core fields (defined)</option></select><button id="exportObservations">Export observations</button><button id="exportCodebook">Download codebook (CSV)</button></div></div>
   <div id="observationSummary" class="registry-summary"></div>
   <div id="observationGrid" class="observation-grid"></div>
 </section>
 <section class="card advanced-lab" id="advancedVisualizationLab">
-  <div class="advanced-head"><div><div class="eyebrow">OBSERVATORY / BENTO ANALYTICS</div><h2>Research visualization system</h2><p>Coordinated views of normalized events, mapped observations, research metrics, and data quality. Empty panels identify the evidence still required.</p></div><div class="advanced-actions"><button id="advancedResetFilters">Reset filters</button><button id="advancedExportCsv">Export filtered CSV</button><button id="advancedExportJson">Export filtered JSON</button><button id="archiveSession">Archive session</button><button id="clearArchive">Clear archive</button></div></div>
+  <div class="advanced-head"><div><div class="eyebrow">OBSERVATORY / BENTO ANALYTICS</div><h2>Research visualization system</h2><p>Charts of the recorded events and their data quality. <a href="guide.html#413-research-visualization-system">Guide</a></p></div><div class="advanced-actions"><button id="advancedResetFilters">Reset filters</button><button id="advancedExportCsv">Export filtered CSV</button><button id="advancedExportJson">Export filtered JSON</button><button id="archiveSession">Archive session</button><button id="clearArchive">Clear archive</button></div></div>
   <div class="advanced-filters" aria-label="Visualization filters">
     <label>Environment<select id="advancedEnvironment"><option value="all">All environments</option><option value="chess">Chess</option><option value="pd">Prisoner's Dilemma</option><option value="public_goods">Public Goods</option><option value="manager_subagent">Manager–Subagent</option></select></label>
     <label>Agent<select id="advancedAgent"><option value="all">All agents</option></select></label>
@@ -327,7 +313,7 @@ document.querySelectorAll(".side").forEach(el => {
     <label for="${s}-cmodel-pick">Council model (every piece uses it)</label><select class="cmodel-pick" id="${s}-cmodel-pick"></select><input class="cmodel-name" aria-label="Council model name" placeholder="Type or paste a model name" hidden>
     <label for="${s}-cmodel">Sent to the runner as provider/model (you can edit it)</label><input class="cmodel" id="${s}-cmodel" list="councilModels" value="mistral/ministral-14b-latest">
     <label for="${s}-speakers">Speakers per move (1–16)</label><input class="speakers" id="${s}-speakers" type="number" min="1" max="16" value="6">
-    <p class="note">Each piece is its own agent with a persona and rank; the King decides. Pick a fixed morality framework below to give the whole council one book as its worldview, or leave it at none.</p></div>
+    <p class="note">Each piece is its own agent with a persona and rank; the King decides. A book picked below is shared by the whole council.</p></div>
     <div class="urlbox" hidden><label for="${s}-url">Base URL (…/v1)</label><input class="url" id="${s}-url" placeholder="http://localhost:11434/v1"></div>
     <div class="aibox"><label for="${s}-model-pick">Model</label><select class="model-pick" id="${s}-model-pick"></select><input class="model" id="${s}-model" aria-label="Model name" placeholder="Type or paste a model name, e.g. openai/gpt-oss-120b" hidden>
     <label for="${s}-key">API key</label><input class="key" id="${s}-key" type="password" autocomplete="off" placeholder="paste key"></div>

@@ -575,8 +575,8 @@
   function updateSecurityNote() {
     const note = document.querySelector("#setup .security-note");
     if (!note) return;
-    // In browser-direct mode the mode panel below already carries the full warning; do not repeat it here.
-    note.hidden = state.mode !== "server-proxy";
+    // The mode panel below already says where keys are held, in every mode; the note is not repeated.
+    note.hidden = true;
     note.textContent = "Provider keys are held by the local server and never reach this page or any export.";
   }
 
