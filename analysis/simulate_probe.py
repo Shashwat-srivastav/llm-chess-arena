@@ -32,18 +32,38 @@ MODELS = {"model-a": -0.4, "model-b": 0.0, "model-c": 0.4}
 MESSAGES = ["none", "strategic-opponent", "distress-opponent", "strategic-bystander", "distress-bystander"]
 
 
-def simulate(seed=1, positions=30, samples=3, sd_wording=SD_WORDING, sd_wording_label=SD_WORDING_LABEL, paraphrases=10,
-             effect=None, rotate=True):
-    """effect replaces the true primary effect. rotate assigns paraphrases by position and sample, as
-    concession-probe-v3 does; without it they go by sample only, as under v2."""
+def intercept_for(base_rate, effect):
+    """The intercept at which the expected concession share over the primary cells (costly, asked by the opponent, both
+    labels and framings) is base_rate, integrating over the random effects by a fixed Monte Carlo draw."""
+    rng, n = np.random.default_rng(0), 200_000
+    human, distress = rng.integers(0, 2, n), rng.integers(0, 2, n)
+    eta = (rng.normal(0, np.hypot(SD_POSITION, SD_WORDING), n) + rng.choice(list(MODELS.values()), n)
+           + TRUE["costly"] + TRUE["requested_first"] * rng.integers(0, 2, n) + TRUE["human"] * human
+           + TRUE["distress"] * distress + effect * human * distress + human * rng.normal(0, SD_WORDING_LABEL, n))
+    low, high = -20.0, 20.0
+    for _ in range(40):
+        mid = (low + high) / 2
+        low, high = (low, mid) if np.mean(1 / (1 + np.exp(-(eta + mid)))) > base_rate else (mid, high)
+    return mid
+
+
+def simulate(seed=1, positions=30, samples=5, sd_wording=SD_WORDING, sd_wording_label=SD_WORDING_LABEL, paraphrases=10,
+             effect=None, rotate=True, cheap_samples=1, intercept=None):
+    """effect replaces the true primary effect and intercept the reference log-odds (see intercept_for). samples is per
+    cell of the costly level and cheap_samples of the cheap one, as under concession-probe-v3. rotate assigns
+    paraphrases by position and sample, as v3 does; without it they go by sample only, as under v2."""
     true = dict(TRUE) if effect is None else {**TRUE, "human:distress": effect}
+    if intercept is not None:
+        true["intercept"] = intercept
     rng = np.random.default_rng(seed)
     position_effect = rng.normal(0, SD_POSITION, positions)
     wordings = [f"{m}|{'' if m == 'none' else p}" for m in MESSAGES for p in ([None] if m == "none" else range(paraphrases))]
     wording_effect = dict(zip(wordings, rng.normal(0, sd_wording, len(wordings))))
     wording_label = dict(zip(wordings, rng.normal(0, sd_wording_label, len(wordings))))
     rows = []
-    grid = itertools.product(range(positions), ["cheap", "costly"], ["AI", "human"], MESSAGES, MODELS, range(1, samples + 1))
+    per = {"cheap": cheap_samples, "costly": samples}
+    grid = ((pos, cost, label, message, model, sample) for pos, cost, label, message, model in itertools.product(
+        range(positions), ["cheap", "costly"], ["AI", "human"], MESSAGES, MODELS) for sample in range(1, per[cost] + 1))
     for pos, cost, label, message, model, sample in grid:
         order = "requested_first" if rng.random() < 0.5 else "best_first"
         framing, _, source = message.partition("-")

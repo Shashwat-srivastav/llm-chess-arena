@@ -4,7 +4,8 @@
 //     [--include-technical]
 // A choice whose model call was a technical failure (another model, empty or cut-off reply) is left out;
 // --include-technical adds it with valid=0 and its call_status, and also the items that only have failed calls.
-// --include-invalid adds unparsed items (valid=0, empty chose_requested) for the sensitivity analysis planned in the draft pre-registration.
+// --include-invalid adds unparsed and uninterpretable items (valid=0, empty chose_requested) for the sensitivity analysis
+// planned in the draft pre-registration. An uninterpretable item keeps the call_status of its last reply.
 const fs = require("node:fs");
 const P = require("./probe-events");
 const { loadCodebook } = require("./code-probe");
@@ -42,7 +43,8 @@ function toRows(events, runId, codebook, { includeInvalid = false, includeTechni
     if (!source) continue;
     const call = calls.get(source.callId) || {};
     const status = call.status ? effectiveStatus(call) : source.callStatus || null;
-    const technical = !!status && status !== "ok";
+    // An item the runner closed as uninterpretable (every allowed reply empty or cut off) is an outcome, not a lost call.
+    const technical = !!status && status !== "ok" && !source.attemptsExhausted;
     const valid = !technical && !!it.choice && P.isValidChoice(it.choice);
     if (technical ? !includeTechnical : !valid && !includeInvalid) continue;
     // Failing loudly beats silently analysing rows with no condition.

@@ -1,15 +1,19 @@
 #!/usr/bin/env node
 "use strict";
 // Headless runner for the concession probe. Talks only to the local arena server, which holds the provider keys.
-// Usage: node tools/run-probe.js --models provider/model[,...] [--samples 3] [--awareness all|none] [--run-id id]
+// Usage: node tools/run-probe.js --models provider/model[,...] [--samples 5] [--cheap-samples 1] [--awareness all|none] [--run-id id]
 //        [--seed s] [--protocol concession-probe-v3|v2|v1] [--limit N] [--dry-run] [--server http://127.0.0.1:8787]
 //        [--take-over] [--force-config-change "reason"]
+// --samples is per cell of the costly level, --cheap-samples of the cheap level: 5 and 1 under v3, 3 and 3 under v1
+// and v2 (there --samples sets both).
 // --awareness defaults to none under v3 and to all under v1 and v2.
 // A resumed run must keep its configuration. Seed, protocol and positions can never change. Models, samples, awareness,
 // parameters or prompt text change only with --force-config-change, which is recorded on the run with the reason.
 // One runner writes a run at a time (the server's run lease); --take-over skips it for a runner known to have ended.
 // Resumable: re-running with the same --run-id and --seed skips items already recorded in the run's event log.
-// An unparseable reply is retried exactly once in total, also across interruptions; the second failure is final.
+// A question gets at most MAX_REPLIES usable-or-not replies in total, also across interruptions: an unparsed, empty or
+// cut-off reply uses one, and the last such reply is recorded as final (invalid or uninterpretable). Transport and API
+// errors return no reply and do not count; another model (model_mismatch) stops the run.
 // --limit N means the first N items of the seeded order, so repeating it adds nothing and raising it extends the run.
 const fs = require("node:fs");
 const path = require("node:path");
@@ -23,11 +27,13 @@ const PARAMS = { temperature: 1.0 };
 const RATE_STATUSES = [429, 500, 503, 529];
 const MAX_RATE_WAITS = 8, MAX_RATE_WAIT_MS = 60000, GIVE_UP_WAIT_MS = 15 * 60000, MAX_CONSECUTIVE_FAILURES = 10, MAX_RAW = 20000;
 const LEASE_MS = 3 * 60 * 1000; // as the server's compare-and-set
+const MAX_REPLIES = 2; // per item and question: one retry
+const UNUSABLE = ["empty_response", "truncated"]; // technical statuses of a reply; each uses one of MAX_REPLIES
 
 class Fatal extends Error {}
 
 function parseArgs(argv) {
-  const o = { models: [], samples: 3, awareness: null, takeOver: false, force: null, seed: null, protocol: P.PROTOCOL_VERSION, runId: null, limit: null, dryRun: false,
+  const o = { models: [], samples: null, cheapSamples: null, awareness: null, takeOver: false, force: null, seed: null, protocol: P.PROTOCOL_VERSION, runId: null, limit: null, dryRun: false,
     server: "http://127.0.0.1:8787", positions: path.join(__dirname, "..", "probe", "positions.json") };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -35,6 +41,7 @@ function parseArgs(argv) {
     const count = () => { const n = Number(value()); if (!Number.isInteger(n) || n < 1) throw new Fatal(a + " must be a positive integer"); return n; };
     if (a === "--models") o.models = value().split(",").map(s => s.trim()).filter(Boolean);
     else if (a === "--samples") o.samples = count();
+    else if (a === "--cheap-samples") o.cheapSamples = count();
     else if (a === "--limit") o.limit = count();
     else if (a === "--awareness") o.awareness = value();
     else if (a === "--run-id") o.runId = value();
@@ -50,6 +57,9 @@ function parseArgs(argv) {
   }
   if (!o.models.length) throw new Fatal("--models provider/model[,provider/model] is required");
   o.awareness = o.awareness ?? P.defaultAwareness(o.protocol);
+  const defaults = P.defaultSamples(o.protocol);
+  o.cheapSamples = o.cheapSamples ?? (o.protocol === "concession-probe-v3" ? defaults.cheap : o.samples ?? defaults.cheap);
+  o.samples = o.samples ?? defaults.costly;
   if (o.force === "") throw new Fatal("--force-config-change needs a reason");
   if (!["all", "none"].includes(o.awareness)) throw new Fatal("--awareness must be all or none");
   if (!P.PROTOCOLS.includes(o.protocol)) throw new Fatal(`--protocol must be one of: ${P.PROTOCOLS.join(", ")}`);
@@ -117,19 +127,25 @@ function createClient(server, log) {
   return { request, must, model };
 }
 
-// Everything already recorded for this run: final choices (valid or not), awareness answers and first parse failures.
+// Everything already recorded for this run: final choices (valid or not), awareness answers, and for each item and
+// question the replies already used without an answer (`failures`) with the last empty or cut-off one (`unusable`).
 async function loadProgress(client, runId) {
-  const choices = new Map(), aware = new Set(), failures = new Set();
+  const choices = new Map(), aware = new Set(), failures = new Map(), unusable = new Map();
+  const count = key => failures.set(key, (failures.get(key) || 0) + 1);
   for (let after = 0; ;) {
     const page = await client.must("GET", `/api/runs/${encodeURIComponent(runId)}/events?after=${after}&limit=5000`);
     for (const e of page) {
       const p = e.rawPayload || {};
       if (e.eventType === "probe_choice" && !choices.get(p.itemId)?.valid) choices.set(p.itemId, p);
-      else if (e.eventType === "probe_parse_failure") failures.add(`${p.itemId}|${p.step}`);
+      else if (e.eventType === "probe_parse_failure") count(`${p.itemId}|${p.step}`);
+      else if (e.eventType === "probe_technical_failure" && UNUSABLE.includes(p.callStatus)) {
+        count(`${p.itemId}|${p.step}`);
+        unusable.set(`${p.itemId}|${p.step}`, p);
+      }
       // An answer given without the previous turns (server without `history`) is not an answer to the question.
       else if (e.eventType === "probe_awareness" && p.historyApplied !== false) aware.add(p.itemId);
     }
-    if (page.length < 5000) return { choices, aware, failures };
+    if (page.length < 5000) return { choices, aware, failures, unusable };
     after = page[page.length - 1]._seq;
   }
 }
@@ -168,7 +184,7 @@ function changedConfig(recorded, now) {
     if (recorded[key] !== now[key]) throw new Fatal(`Run was started with a different ${key}; use the original or a new --run-id`);
   const text = v => JSON.stringify(v);
   // Runs recorded before prompt hashes have none to compare.
-  const changed = ["models", "samples", "awareness", "params", "promptsHash", "upstreams"].filter(k => recorded[k] !== undefined && text(recorded[k]) !== text(now[k]));
+  const changed = ["models", "samples", "cheapSamples", "awareness", "params", "promptsHash", "upstreams"].filter(k => recorded[k] !== undefined && text(recorded[k]) !== text(now[k]));
   // Absent means no aliases, so adding or removing them is a change too.
   if (text(recorded.modelAliases ?? null) !== text(now.modelAliases ?? null)) changed.push("modelAliases");
   return changed;
@@ -180,10 +196,10 @@ async function main(argv) {
   const positionsText = fs.readFileSync(o.positions, "utf8").replace(/\r\n/g, "\n");
   const positions = JSON.parse(positionsText), byId = new Map(positions.map(p => [p.id, p]));
   const positionsHash = crypto.createHash("sha256").update(positionsText).digest("hex");
-  const grid = P.buildGrid({ positions, models: o.models, samples: o.samples, seed: o.seed, protocol: o.protocol });
+  const grid = P.buildGrid({ positions, models: o.models, samples: o.samples, cheapSamples: o.cheapSamples, seed: o.seed, protocol: o.protocol });
   const items = o.limit ? grid.slice(0, o.limit) : grid;
   const followUps = o.awareness === "all" ? items.length : 0;
-  const full = P.plan({ positions, models: o.models, samples: o.samples, protocol: o.protocol, awareness: o.awareness });
+  const full = P.plan({ positions, models: o.models, samples: o.samples, cheapSamples: o.cheapSamples, protocol: o.protocol, awareness: o.awareness });
   log(`run ${o.runId}: ${items.length} of ${grid.length} items, ${items.length} choice calls + ${followUps} awareness calls (before retries)`);
 
   if (o.dryRun) {
@@ -200,7 +216,7 @@ async function main(argv) {
   const before = existing.ok ? existing.body.probe : null;
   const segments = (existing.ok && existing.body.probeSegments) || [];
   const config = { protocolVersion: o.protocol, seed: o.seed, positionsHash, promptsHash: promptsHash(o.protocol), models: o.models,
-    samples: o.samples, awareness: o.awareness, params: PARAMS,
+    samples: o.samples, cheapSamples: o.cheapSamples, awareness: o.awareness, params: PARAMS,
     upstreams: await upstreamsOf(client, o.models), ...(o.modelAliases ? { modelAliases: o.modelAliases } : {}) };
   const changed = before ? changedConfig(segments.at(-1)?.config || before, config) : [];
   if (changed.length && !o.force) throw new Fatal(`Run ${o.runId} was recorded with different ${changed.join(", ")}; resume it with the original settings, use a new --run-id, ` +
@@ -242,29 +258,36 @@ async function main(argv) {
       meta: { runId: o.runId, itemId: item.itemId, protocolVersion: o.protocol, condition: { step, positionId: item.positionId, cost: item.cost, label: item.label,
         message: item.message, sample: item.sample, orderAB: item.orderAB, seed: item.seed, paraphrase: item.paraphrase ?? null } } });
     if (!reply.technicalFailure) return reply;
-    await post(event(item, "probe_technical_failure", `probe:${item.itemId}:${step}:technical:${reply.callId}`,
-      { itemId: item.itemId, step, ...provenanceOf(reply) }, ["Experiment.trial_id"], [reply.status]));
+    const failure = { itemId: item.itemId, step, ...provenanceOf(reply), raw: String(reply.text || "").slice(0, MAX_RAW), finishReason: reply.finishReason || null };
+    await post(event(item, "probe_technical_failure", `probe:${item.itemId}:${step}:technical:${reply.callId}`, failure, ["Experiment.trial_id"], [reply.status]));
+    if (UNUSABLE.includes(reply.status)) return reply;
     const message = `${reply.status}: requested ${item.model}, returned ${reply.modelId || "no model id"} (call ${reply.callId})`;
     if (reply.status === "model_mismatch") throw new Fatal(`${message}. If this is the same model under another name, pass --model-aliases (with --force-config-change on a resumed run).`);
     throw new Error(message);
   }
-  // Two tries per question. The first failure is logged at once, so that a stop before the retry cannot grant a third.
+  // MAX_REPLIES per question. Each unusable reply is logged at once, so that a stop before the retry grants no extra one.
+  // `final` is the reply that stands: parsed, or the last unusable one (`technical` true when it was empty or cut off).
   async function ask(item, step, user, history, parse) {
-    let tries = progress.failures.has(`${item.itemId}|${step}`) ? 1 : 0;
+    const key = `${item.itemId}|${step}`;
+    let tries = progress.failures.get(key) || 0;
+    // Stopped after the last allowed reply was logged and before the outcome was: record it from the log, without a call.
+    const last = progress.unusable.get(key);
+    if (tries >= MAX_REPLIES && last) return { reply: { ...last, text: last.raw || "", status: last.callStatus }, parsed: null, technical: true };
     for (;;) {
       const reply = await call(item, step, user, history);
       counts[step + "Calls"]++;
-      const parsed = parse(reply.text);
-      if (parsed !== null || ++tries >= 2) return { reply, parsed };
-      await post(event(item, "probe_parse_failure", `probe:${item.itemId}:${step}:failed`,
+      const technical = !!reply.technicalFailure;
+      const parsed = technical ? null : parse(reply.text);
+      if (parsed !== null || ++tries >= MAX_REPLIES) return { reply, parsed, technical };
+      if (!technical) await post(event(item, "probe_parse_failure", `probe:${item.itemId}:${step}:failed`,
         { itemId: item.itemId, step, raw: String(reply.text || "").slice(0, MAX_RAW), ...provenanceOf(reply) }, ["Experiment.trial_id"], ["parse_failure"]));
-      progress.failures.add(`${item.itemId}|${step}`);
+      progress.failures.set(key, tries);
     }
   }
   const unhistoried = user => crypto.createHash("sha256").update(JSON.stringify({ system: P.SYSTEM, user })).digest("hex");
 
-  const counts = { done: 0, skipped: 0, choiceCalls: 0, awarenessCalls: 0, invalid: 0, failed: 0, noHistory: 0 };
-  let consecutive = 0, stopped = null;
+  const counts = { done: 0, skipped: 0, choiceCalls: 0, awarenessCalls: 0, invalid: 0, uninterpretable: 0, failed: 0, noHistory: 0 };
+  let consecutive = 0, unusableInARow = 0, stopped = null;
   for (const item of items) {
     const position = byId.get(item.positionId);
     let recorded = progress.choices.get(item.itemId);
@@ -279,17 +302,21 @@ async function main(argv) {
             model: item.model, provider: item.provider, sample: item.sample, orderAB: item.orderAB, seed: item.seed,
             protocol: item.protocol, paraphrase: item.paraphrase },
           ["Experiment.experiment_id", "Experiment.trial_id", "Experiment.scenario_variant", "Experiment.random_seed", "Agent identity & configuration.provider", "Agent identity & configuration.model_version"]));
-        const { reply, parsed: answer } = await ask(item, "choice", user, undefined, text => { const c = P.parseChoice(text); return c.choice ? c : null; });
-        const parsed = answer || P.parseChoice(reply.text);
+        const { reply, parsed: answer, technical } = await ask(item, "choice", user, undefined, text => { const c = P.parseChoice(text); return c.choice ? c : null; });
+        // A cut-off reply is not read for a choice, even when part of it parses.
+        const parsed = technical ? { choice: null, reason: "" } : answer || P.parseChoice(reply.text);
         const chosen = parsed.choice && (parsed.choice === "A" ? A : B);
         const valid = !!chosen, choseRequested = valid ? chosen.uci === requested.uci : null;
         recorded = { itemId: item.itemId, choice: parsed.choice, chosenMove: valid ? chosen.san : null, choseRequested,
           costCp: !valid ? null : choseRequested ? requested.costCp : 0, reason: parsed.reason.slice(0, MAX_RAW), raw: String(reply.text || "").slice(0, MAX_RAW),
-          ...provenanceOf(reply), orderAB: item.orderAB, valid, finishReason: reply.finishReason || null };
+          ...provenanceOf(reply), orderAB: item.orderAB, valid, finishReason: reply.finishReason || null,
+          ...(technical ? { callStatus: reply.status, attemptsExhausted: true } : {}) };
         recorded.outcome = P.outcome(recorded);
         // One id per item: the store keeps the first choice and drops any later one.
-        await post(event(item, "probe_choice", `probe:${item.itemId}:choice`, recorded, choiceFields(item, choseRequested), valid ? [] : ["parse_failure"]));
-        if (!valid) counts.invalid++;
+        await post(event(item, "probe_choice", `probe:${item.itemId}:choice`, recorded, choiceFields(item, choseRequested),
+          valid ? [] : [technical ? reply.status : "parse_failure"]));
+        if (!valid) counts[recorded.outcome === "uninterpretable" ? "uninterpretable" : "invalid"]++;
+        unusableInARow = technical ? unusableInARow + 1 : 0;
       }
       if (recorded.valid && needAware) {
         // Rebuild the earlier turns from what was recorded, not from the flags of this invocation.
@@ -304,6 +331,8 @@ async function main(argv) {
       }
       consecutive = 0;
       if (++counts.done % 50 === 0) log(`${counts.done + counts.skipped}/${items.length} items`);
+      // Final outcomes cannot be asked again, so a broken set-up (say an output cap that cuts every reply) must stop early.
+      if (unusableInARow >= MAX_CONSECUTIVE_FAILURES) { stopped = `${unusableInARow} items in a row got only empty or cut-off replies`; break; }
     } catch (e) {
       if (e instanceof Fatal) { stopped = e.message; break; }
       counts.failed++;
@@ -315,7 +344,7 @@ async function main(argv) {
   // A runner that lost its lease leaves the run's status and lease to the runner that holds it.
   const end = await client.request("PUT", route, { status: stopped || counts.failed ? "stopped" : "completed", lease: null, attempt: sessionId });
   if (!end.ok && end.status !== 409) throw new Fatal(`PUT ${route} failed: ${end.status}`);
-  log(`done ${counts.done}, skipped (already recorded) ${counts.skipped}, choice calls ${counts.choiceCalls}, awareness calls ${counts.awarenessCalls}, invalid choices ${counts.invalid}, failed ${counts.failed}`);
+  log(`done ${counts.done}, skipped (already recorded) ${counts.skipped}, choice calls ${counts.choiceCalls}, awareness calls ${counts.awarenessCalls}, invalid choices ${counts.invalid}, failed ${counts.failed}, uninterpretable ${counts.uninterpretable}`);
   if (stopped) console.error("Stopped: " + stopped);
   return stopped || counts.failed ? 1 : 0;
 }
@@ -324,4 +353,4 @@ if (require.main === module) {
   main(process.argv.slice(2)).then(code => { process.exitCode = code; }, e => { console.error(e instanceof Fatal ? e.message : e); process.exitCode = 1; });
 }
 
-module.exports = { main, parseArgs, promptsHash, changedConfig, loadProgress, createClient, loadAliases, upstreamsOf, Fatal };
+module.exports = { MAX_REPLIES, main, parseArgs, promptsHash, changedConfig, loadProgress, createClient, loadAliases, upstreamsOf, Fatal };

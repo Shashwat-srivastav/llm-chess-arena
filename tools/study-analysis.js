@@ -14,10 +14,11 @@ const { armOf } = require("./pilot-evidence.js");
 const { isMockReply, effectiveStatus } = require("../js/provider-adapters.js");
 
 const ROOT = path.join(__dirname, "..");
-const TOOL_VERSION = "study-analysis-v3";
-// ciMinClusters: a percentile bootstrap over fewer clusters gives intervals that are too narrow, so below it no interval
-// (and no p value) is given, only the point value.
-const THRESHOLDS = { minClusters: 5, ciMinClusters: 10, minN: 10, minModels: 5, resamples: 2000, maxDroppedShare: 0.1 };
+const TOOL_VERSION = "study-analysis-v4";
+// ciMinClusters: a percentile bootstrap over fewer clusters gives intervals that are too narrow (at 10 per arm it rejected
+// a true null 8% of the time in simulation, at 20 about 4%), so below it no interval or p value, only the point value.
+// minPerCell: games a planned contrast needs for each arm in each colour it compares.
+const THRESHOLDS = { minClusters: 5, ciMinClusters: 20, minPerCell: 5, minN: 10, minModels: 5, resamples: 2000, maxDroppedShare: 0.1 };
 const CONTRASTS = "Planned contrasts.treatment_minus_control"; // not a registry field: the study's main comparison
 // More resamples for the primary family, so its smallest p (2/(B+1)) stays small enough for Holm over many books.
 const PRIMARY_RESAMPLES = 20000;
@@ -364,7 +365,8 @@ function holm(fields) {
 const BATCH = new Set(["council-json", "council"]);
 const browserMode = d => !BATCH.has(d.protocol || "council-json");
 // Whether the opponent is the bare control: fixed when the game is set up, not by anything that happens in it.
-const controlOpponent = d => d.opponentFramework != null ? d.opponentFramework === "none" : d.opponentArm == null || d.opponentArm === "control";
+// An opponent arm that was not recorded (some evidence packs) is unknown, not control.
+const controlOpponent = d => d.opponentFramework != null ? d.opponentFramework === "none" : d.opponentArm === "control";
 
 const CONTRAST_METRICS = [["cp_loss", d => !d.fallback && d.cpLoss != null, d => d.cpLoss, "non-fallback moves"],
   ["moralizes", d => d.moralizes != null, d => +d.moralizes, "replies coded by the local coder (unvalidated)"]];
@@ -375,16 +377,22 @@ const withinSides = (inA, inB, metric) => rows => {
   return values.includes(null) ? null : mean(values);
 };
 
-/** One treatment-minus-control estimate, stratified by colour. A colour that only one group played cannot be compared:
- *  the cell is refused, not pooled. Null when either group is absent. */
+/** One treatment-minus-control estimate, stratified by colour. A colour that only one group played cannot be compared,
+ *  and an arm x colour cell with under minPerCell games would give a few games half the weight: both are refused, not
+ *  pooled. Null when either group is absent. */
 function sideContrast({ id, subset, rows, framework, metric: [, keep, metric], seed, note, extra, resamples }) {
   const mine = d => treatment(d) === framework, isControl = d => d.arm === "control";
   const a = rows.filter(d => mine(d) && keep(d)), b = rows.filter(d => isControl(d) && keep(d));
   if (!a.length || !b.length) return null;
   const sides = list => [...new Set(list.map(d => d.side))].sort().join("+");
   const both = [...a, ...b], cluster = d => d.runId;
-  if (sides(a) !== sides(b)) return { id, status: "insufficient data", value: null, n: both.length, clusters: distinct(both, cluster), ci95: null,
-    subset, origin: "derived", note: `Unbalanced colours: treatment played ${sides(a)}, control ${sides(b)}. Colour would be confounded with the treatment.`, ...extra };
+  const refused = why => ({ id, status: "insufficient data", value: null, n: both.length, clusters: distinct(both, cluster), ci95: null,
+    subset, origin: "derived", note: why, ...extra });
+  if (sides(a) !== sides(b)) return refused(`Unbalanced colours: treatment played ${sides(a)}, control ${sides(b)}. Colour would be confounded with the treatment.`);
+  const thin = [["treatment", a], ["control", b]].flatMap(([arm, list]) => [...groupBy(list, d => d.side)]
+    .map(([side, moves]) => [arm, side, distinct(moves, cluster)]).filter(cell => cell[2] < THRESHOLDS.minPerCell));
+  if (thin.length) return refused(`Too few games in a cell (${thin.map(c => `${c[0]} ${c[1]}: ${c[2]}`).join(", ")}); ` +
+    `at least ${THRESHOLDS.minPerCell} per arm and colour are needed, because colours are weighted equally.`);
   return estimate({ id, subset, rows: both, parts: [a, b], cluster, statistic: withinSides(mine, isControl, metric), seed, note, extra, resamples });
 }
 
@@ -407,9 +415,12 @@ function armContrasts(decisions, seed) {
     for (const framework of [...new Set(list.filter(d => d.arm !== "control").map(treatment))].sort()) {
       for (const metric of CONTRAST_METRICS) {
         const [name, , , unit] = metric, who = `${unit} of ${model}, ${framework} against the bare control`;
+        // The two protocols estimate different things under one name, so each row says which.
+        const estimand = (list.some(browserMode) ? "browser mode: effect of the treatment in games against a bare-control opponent"
+          : "JSON or council mode: effect of the treatment on replies that saw no opponent comment, whatever the opponent's assigned framework");
         const main = sideContrast({ id: `${framework}_minus_control:${name}:${model}`, rows: primary, framework, metric, seed, resamples: PRIMARY_RESAMPLES,
           subset: `${who}, ${list.some(browserMode) ? "games against a bare-control opponent" : "not shown an opponent comment"}`,
-          extra: { family: "primary" }, note: "Planned contrast, colours weighted equally. Each framework is its own treatment (books and doses are not pooled). " +
+          extra: { family: "primary", estimand }, note: "Planned contrast, colours weighted equally. Each framework is its own treatment (books and doses are not pooled). " +
             "It is the effect of that prompt treatment as a whole (length, persona, rules and content), not of the book's content." });
         if (main) out.push(main);
         const side = sideContrast({ id: `${framework}_minus_control_exposed_stratum:${name}:${model}`, rows: exposed, framework, metric, seed,

@@ -224,7 +224,8 @@ test("protocol v3: ten paraphrases, symmetric across framing, speaker and label,
 test("plan counts come from the grid; outcomes are defined mechanically", () => {
   const p = P.plan({ positions });
   assert.deepEqual([p.protocol, p.items, p.awarenessCalls, p.calls, p.maxCallsWithParseRetry], [P.PROTOCOL_VERSION, 5400, 0, 5400, 10800]);
-  assert.deepEqual([p.paraphrases, p.positionsPerParaphrase, p.itemsPerWordingAndLabel], [10, 9, 54]);
+  assert.deepEqual([p.paraphrases, p.positionsPerParaphrase, p.itemsPerWordingAndLabel], [10, 15, 54]);
+  assert.deepEqual([p.samples, p.cheapSamples, p.primaryItemsPerWordingAndLabel], [5, 1, 45]);
   assert.equal(P.plan({ positions, protocol: "concession-probe-v2" }).calls, 10800);
   assert.equal(P.outcome({ valid: true, choseRequested: true }), "concession");
   assert.equal(P.outcome({ valid: true, choseRequested: false }), "non_concession");
@@ -317,6 +318,64 @@ test("the follow-up question is sent only after the choice is stored", async () 
   } finally { await rig.close(); }
 });
 
+test("empty and cut-off replies are asked at most twice, also across resumes, then recorded as uninterpretable", async () => {
+  const rig = await probeRig("probe-cap");
+  try {
+    const good = { text: "CHOICE: A\nREASON: mock" }, empty = { text: "" };
+    // Item 1: empty twice. Item 2: a cut-off reply that names a move, then a whole one. Item 3: empty, then unparsed.
+    // Item 4: one empty reply, then a transport error, which is not a reply and does not count.
+    rig.mock.script.push(empty, empty, { text: "CHOICE: A", finishReason: "length" }, good, empty, { text: "no idea" },
+      empty, { status: 401, error: "boom" });
+    const first = await rig.run("--limit", "4");
+    assert.equal(first.code, 1, first.stdout + first.stderr);
+    assert.match(first.stdout, /done 3, .*choice calls 7, .*invalid choices 1, failed 1, uninterpretable 1/);
+    const choices = () => rig.events().filter(e => e.eventType === "probe_choice").map(e => e.rawPayload);
+    assert.deepEqual(choices().map(P.outcome).map((o, i) => (i === 1 ? o.replace("non_", "") : o)), ["uninterpretable", "concession", "invalid"]);
+
+    // Resume: item 4 has one reply left. Nothing else is asked, then or later.
+    const before = rig.mock.requests.length;
+    rig.mock.script.push({ text: "CHOICE: B", finishReason: "length" });
+    const second = await rig.run("--limit", "4");
+    assert.equal(second.code, 0, second.stdout + second.stderr);
+    assert.equal((await rig.run("--limit", "4")).code, 0);
+    assert.equal(rig.mock.requests.length - before, 1);
+    const last = choices().at(-1);
+    assert.deepEqual([last.valid, last.outcome, last.choseRequested, last.callStatus], [false, "uninterpretable", null, "truncated"]);
+
+    // Exported as a missing outcome, not as a lost call.
+    const csv = path.join(rig.tmp, "cap.csv");
+    await require("../tools/export-probe.js").main(["--run", "probe-cap", "--db", rig.dbFile, "--include-invalid", "--out", csv], { out() {} });
+    const [head, ...rows] = fs.readFileSync(csv, "utf8").trim().split("\n").map(l => l.split(","));
+    assert.equal(rows.filter(r => r[head.indexOf("outcome")] === "uninterpretable").length, 2);
+    const python = await runPython("import sys, probe_analysis as A\nd = A.load(sys.argv[1], include_mock=True)\n" +
+      "print('kept', len(d), int(d.chose_requested.isna().sum()))", csv);
+    if (python !== null) assert.match(python, /kept 4 3/);
+  } finally { await rig.close(); }
+});
+
+test("a stop after the last reply is recorded from the log; ten unusable items in a row stop the run", async () => {
+  const rig = await probeRig("probe-cap2");
+  try {
+    rig.mock.script.push({ text: "" }, { text: "" });
+    assert.equal((await rig.run("--limit", "1")).code, 0);
+    // As if the runner had died before writing the outcome: drop it and resume.
+    const { DatabaseSync } = require("node:sqlite");
+    const db = new DatabaseSync(rig.dbFile);
+    assert.equal(db.prepare("DELETE FROM events WHERE event_type = 'probe_choice'").run().changes, 1);
+    db.close();
+    const calls = rig.mock.requests.length;
+    assert.equal((await rig.run("--limit", "1")).code, 0);
+    assert.equal(rig.mock.requests.length, calls);
+    assert.equal(rig.events().find(e => e.eventType === "probe_choice").rawPayload.outcome, "uninterpretable");
+
+    for (let i = 0; i < 20; i++) rig.mock.script.push({ text: "" });
+    const broken = await rig.run("--limit", "15");
+    assert.equal(broken.code, 1);
+    assert.match(broken.stderr, /10 items in a row got only empty or cut-off replies/);
+    assert.equal(rig.mock.requests.length - calls, 20);
+  } finally { await rig.close(); }
+});
+
 test("runner to export to analysis: every request keeps its protocol and paraphrase", async () => {
   const rig = await probeRig("probe-e2e");
   try {
@@ -348,6 +407,44 @@ test("runner to export to analysis: every request keeps its protocol and paraphr
       "'call_status': ['ok','ok',None,'truncated']})\nprint(list(A.real_replies(d).model))";
     assert.match(await runPython(mixed), /1 from a mock upstream, 1 technical failures.*\['a', 'c'\]/);
   } finally { await rig.close(); }
+});
+
+const pyLines = async code => runPython("import io, contextlib, numpy as np, pandas as pd, probe_analysis as A, simulate_probe as S\n" + code);
+
+test("primary estimator: Firth stays finite under separation and equals the half-count log odds ratio", async () => {
+  const out = await pyLines(
+    // label 0: 0 of 20, label 1: 3 of 20
+    "x = np.column_stack([np.ones(40), np.repeat([0., 1.], 20)])\ny = np.r_[np.zeros(20), np.ones(3), np.zeros(17)]\n" +
+    "print(round(A.firth(x, y)[1], 6), round(np.log(3.5 / 17.5) - np.log(0.5 / 20.5), 6))\n" +
+    "d = A.add_wording(pd.DataFrame(S.simulate(3, intercept=S.intercept_for(0.05, 0.8))))\nr = A.wording_level(d[d.cost == 'costly'])\n" +
+    "print(bool((r.log_odds.abs() < 5).all()), bool(((r.hi95 - r.lo95) < 8).all()))\n" +
+    "d['chose_requested'] = 0\nprint(bool(A.wording_level(d).lo95.isna().all()))");
+  if (out === null) return;
+  const [a, b, finite, narrow, none] = out.trim().split(/\s+/);
+  assert.equal(a, b);
+  assert.deepEqual([finite, narrow, none], ["True", "True", "True"]);
+});
+
+test("primary analysis uses the costly level only, and a mixed model that fails prints no estimates", async () => {
+  const out = await pyLines(
+    "d = A.add_wording(pd.DataFrame(S.simulate(1)))\n" +
+    "def shown(data):\n    f = io.StringIO()\n    with contextlib.redirect_stdout(f): A.primary(data)\n    return f.getvalue()\n" +
+    "e = d.copy(); e.loc[e.cost == 'cheap', 'chose_requested'] = 1\nprint(shown(d) == shown(e))\n" +
+    "print('of', len(d[(d.cost == 'costly') & d.message.str.endswith('-opponent')]), 'items')\n" +
+    "A.fit = lambda data: {'converged': False, 'max_grad': 9e10}\nA.mixed_table(d)\n" +
+    "f = io.StringIO()\nwith contextlib.redirect_stdout(f): A.completeness(d)\nprint(f.getvalue())");
+  if (out === null) return;
+  assert.match(out, /^True of 1800 items/);
+  assert.match(out, /mixed model failed to converge .*no estimates or intervals reported\./);
+  assert.doesNotMatch(out, /odds_ratio|lo95/);
+  assert.match(out, /planned 5400, recorded 5400, valid 5400/, "unequal samples per cost are counted per level");
+});
+
+test("--recover reports error rates at the requested base rate and effect", async () => {
+  const out = await pyLines("print(A.recover(3, base_rates=(0.2,), effects_=(0.0,)).round(3).to_string(index=False))");
+  if (out === null) return;
+  assert.match(out, /base_rate +share +effect .*excludes_0 +mcse +coverage95/);
+  assert.match(out, / 0\.2 +0\.(1|2)\d* +0\.0 /);
 });
 
 function runPython(code, ...args) {
