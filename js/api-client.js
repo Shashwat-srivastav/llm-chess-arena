@@ -109,13 +109,6 @@
     // Served by a static host without the local server: bring your own key, as when opened from disk.
     state.hosted = true; state.mode = "browser-direct"; return state.mode;
   })();
-  const HOSTED_TEXT = "Bring your own key: this copy is not served by the local server. A key you paste stays in this tab (it is not saved "
-    + "or exported) and goes from your browser straight to the provider you chose; use a key with a low spending limit. Playing "
-    + "yourself and the seeded local policies need no key. Records stay in this browser; study runs use the local server.";
-  function showHostedNotice() {
-    const banner = document.getElementById("hostedNotice");
-    if (banner && state.hosted) { banner.textContent = HOSTED_TEXT; banner.hidden = false; }
-  }
 
   /** Reads the session again: after the server restarts (npm start restarts it on a code change) the token is new. */
   async function refreshSession() {
@@ -522,7 +515,7 @@
       modeEl.dataset.mode = "insecure";
       modeEl.innerHTML = "<b>Bring your own key.</b> Keys typed here go from this browser straight to the provider and are visible " +
         "to any script on the page; they are not saved. Use a key with a low spending limit, or run <code>npm start</code> and open " +
-        "<code>http://127.0.0.1:8787</code> to keep keys on your own machine.";
+        "<code>http://127.0.0.1:8787</code> to keep keys on your own machine. Playing yourself and the social-game simulations need no key.";
     } else if (state.mode === "browser-direct") {
       modeEl.dataset.mode = "insecure";
       modeEl.innerHTML = `<b>Insecure fallback (opened from disk).</b> Keys typed here are sent from this browser straight to the provider and are visible to any script on the page. Run <code>npm start</code> and open <code>http://127.0.0.1:8787</code> to keep keys on the server. Runs are saved in this browser (IndexedDB).`;
@@ -584,7 +577,7 @@
     ensurePanel(); renderPanel();
     ready.then(() => {
       document.documentElement.dataset.apiMode = state.mode;
-      applyKeyFields(); showHostedNotice(); updateSecurityNote(); refreshSpend(); renderRecoverable();
+      applyKeyFields(); updateSecurityNote(); refreshSpend(); renderRecoverable();
       document.addEventListener("arena-runs-changed", () => renderRecoverable());
       document.addEventListener("change", e => { if (e.target?.classList?.contains("prov")) { const side = e.target.closest(".side"); if (side) applyKeyField(side); } });
     });

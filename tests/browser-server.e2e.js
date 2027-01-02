@@ -77,8 +77,8 @@ const { createServer } = require("../server/server");
     hosted.on("pageerror", e => hostedErrors.push(String(e)));
     await hosted.goto(hostedUrl); await hosted.waitForFunction(() => document.documentElement.dataset.apiMode);
     check(await hosted.evaluate(() => document.documentElement.dataset.apiMode) === "browser-direct", "a static host gives bring-your-own-key mode");
-    check(await hosted.isVisible("#hostedNotice") && (await hosted.innerText("#hostedNotice")).includes("Bring your own key"),
-      "the hosted notice says keys are the visitor's own and stay in the tab");
+    check(await hosted.isVisible("#apiMode") && (await hosted.innerText("#apiMode")).includes("Bring your own key") && !(await hosted.$("#hostedNotice")),
+      "the key panel says keys are the visitor's own, once (no second banner)");
     check(await hosted.evaluate(() => [...document.querySelectorAll(".key")].every(k => !k.disabled && k.type === "password" && k.autocomplete === "off")),
       "a visitor can paste a key into a password field that is not autofilled");
     check(!(await hosted.isDisabled("#start")) && !(await hosted.isDisabled("#tourStart")), "matches and tournaments can be started");
