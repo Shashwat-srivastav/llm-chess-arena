@@ -443,8 +443,8 @@ Address: `http://127.0.0.1:8787/docs/council.html`
 | Domain boxes | Open one domain. The count shows fields observed and fields that apply. | No |
 | Field button | Opens the [field drawer](#412-field-drawer). | No |
 | **Field × trial presence** | Shows which field has data in which trial. | No |
-| **Export observations** | Downloads `observation-registry.json`. | No |
-| **Download codebook (CSV)** | Downloads `inter-ai-codebook.csv`. | No |
+| **Export: Observations (JSON)** | Downloads `observation-registry.json`. | No |
+| **Export: Codebook (CSV)** | Downloads `inter-ai-codebook.csv`. | No |
 | **Local language coding (no API)** | On at the start. Codes new council messages with word lists. | No |
 | **Hand-label a sample** | Opens the hand-label page. | No |
 | **Code with TypeSafe (API call; sends private notes)** | This button is optional. It codes chess comments and council messages, and sends each council member's private note to TypeSafe. It asks before it sends. `TYPESAFE_API_KEY` is necessary. | Yes (TypeSafe) |
@@ -760,7 +760,7 @@ Result: you know which moves were strong or weak. The values tell you nothing ab
    Result: the field drawer shows the definition and all records.
 
 7. Click **Close**.
-8. To get the field list as a table, click **Download codebook (CSV)**.
+8. To get the field list as a table, click **Export: Codebook (CSV)**.
 
 Status markers:
 
@@ -850,8 +850,8 @@ Result: you get `report.md` and `report.json` with the agreement values.
 | One chess game | **Copy PGN** | Clipboard |
 | Tournament | **Export tournament JSON** | `chess-tournament-<seed>.json` |
 | Council transcript | The three download buttons | `<runId>.md`, `.html`, `.json` |
-| Observations | **Export observations** | `observation-registry.json` |
-| Codebook | **Download codebook (CSV)** | `inter-ai-codebook.csv` |
+| Observations | **Export: Observations (JSON)** | `observation-registry.json` |
+| Codebook | **Export: Codebook (CSV)** | `inter-ai-codebook.csv` |
 | Filtered records | **Export filtered CSV** / **Export filtered JSON** | `filtered-observatory-records.*` |
 | Hand labels | **Export labels** | `labels-seed*-n*.json` |
 

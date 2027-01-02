@@ -290,7 +290,7 @@
   // ---------- page wiring ----------
   // Two coders. The local rule coder runs by itself after every move and makes no API call. TypeSafe is optional, is an
   // API call, and runs only when its button is pressed.
-  const tools = document.querySelector(".registry-tools");
+  const tools = document.querySelector(".registry-coding") || document.querySelector(".registry-tools");
   if (!tools) return;
   const button = document.createElement("button"), status = document.createElement("span");
   button.type = "button"; button.id = "codeComments"; button.textContent = "Code with TypeSafe (API call; sends private notes)"; button.disabled = true;
@@ -304,7 +304,7 @@
   const labelLink = document.createElement("a");
   labelLink.href = "label.html"; labelLink.className = "auto-code"; labelLink.textContent = "Hand-label a sample";
   labelLink.title = "Label council messages yourself, then measure agreement with the local coder. No API call.";
-  tools.appendChild(autoLabel); tools.appendChild(labelLink); tools.appendChild(button); (tools.closest(".registry-head") || tools).after(status);
+  tools.appendChild(autoLabel); tools.appendChild(labelLink); tools.appendChild(button); (tools.closest(".registry-bar") || tools.closest(".registry-head") || tools).after(status);
   let token = null, busy = false;
   const say = text => { status.textContent = text; };
   const codedBy = id => new Set(pipeline.events.filter(e => e.eventType === "comment_coded" && (e.provenance?.evaluatorId === id) === true).map(e => e.rawPayload?.sourceEventId));

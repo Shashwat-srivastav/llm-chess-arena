@@ -142,3 +142,16 @@ main>.card,.match-side>.card,main>.card.research,main>.card.observation-registry
 .side.chess-mode .policy,.side.chess-mode .policy-label{display:none}
 .builder-note{grid-column:1/-1}
 .human-comment small{display:block;margin-top:4px}
+
+/* Observation registry: title and filters on one row, then one toolbar with an Export group and a Language coding group. */
+.registry-head{align-items:end}.registry-head p{margin:0}.registry-head p a,.observation-registry .note a{color:var(--accent-text)}
+.registry-tools{flex-wrap:nowrap;max-width:620px;flex:1 1 420px}
+.registry-bar{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:center;margin:18px 0 6px;padding:12px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.registry-group{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.registry-group+.registry-group{padding-left:28px;border-left:1px solid var(--line)}
+.registry-group .group-label{font:600 var(--fs-micro) 'JetBrains Mono',ui-monospace,Consolas,Menlo,monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.registry-group button{min-height:40px;padding:8px 14px}
+.registry-group .auto-code{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;font:var(--fs-small) 'JetBrains Mono',ui-monospace,Consolas,Menlo,monospace;color:var(--ink)}
+.registry-group a.auto-code{color:var(--accent-text)}.registry-group .auto-code input{margin:0}
+@media(max-width:900px){.registry-tools{flex-wrap:wrap;max-width:none}.registry-group+.registry-group{padding-left:0;border-left:0}}
+.note a,.registry-head p a{color:var(--accent-text)}

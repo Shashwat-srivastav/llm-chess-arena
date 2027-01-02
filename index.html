@@ -152,7 +152,9 @@
   </details>
 </section>
 <section class="card observation-registry" id="observationRegistry">
-  <div class="registry-head"><div><h2>Observation registry</h2><p>Select a field to see every record behind it. <a href="guide.html#511-use-the-observation-registry">Guide</a></p></div><div class="registry-tools"><input id="observationSearch" aria-label="Filter observations" placeholder="Filter observations…"><select id="observationFilter" aria-label="Observation domain"><option value="all">All domains</option><option value="core">Core fields (defined)</option></select><button id="exportObservations">Export observations</button><button id="exportCodebook">Download codebook (CSV)</button></div></div>
+  <div class="registry-head"><div><h2>Observation registry</h2><p>Select a field to see every record behind it. <a href="guide.html#511-use-the-observation-registry">Guide</a></p></div><div class="registry-tools"><input id="observationSearch" aria-label="Filter observations" placeholder="Filter observations…"><select id="observationFilter" aria-label="Observation domain"><option value="all">All domains</option><option value="core">Core fields (defined)</option></select></div></div>
+  <div class="registry-bar"><div class="registry-group" role="group" aria-label="Export"><span class="group-label">Export</span><button id="exportObservations">Observations (JSON)</button><button id="exportCodebook">Codebook (CSV)</button></div>
+    <div class="registry-group registry-coding" role="group" aria-label="Language coding"><span class="group-label">Language coding</span></div></div>
   <div id="observationSummary" class="registry-summary"></div>
   <div id="observationGrid" class="observation-grid"></div>
 </section>
